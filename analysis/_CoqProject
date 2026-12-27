@@ -4,4 +4,8 @@
 -arg -notation-for-abbreviation,-register-all
 Signature.v
 Framework.v
+Leaves.v
 Worst.v
+Table.v
+Closure.v
+Solve.v

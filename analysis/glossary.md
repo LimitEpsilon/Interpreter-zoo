@@ -27,5 +27,25 @@ state into an abstract trace.
 **abstract evaluation**: the function of an analysis that runs a term in an abstract environment and
 an abstract state.
 
+**place**: a part of a program that can have values. Examples are the values of a term and the
+environments of a term.
+
+**atom**: 1 fact about the values at a place. It is a function, a constructor value, a binding, the
+empty module, an address or an abstract shadow.
+
+**abstract shadow**: an atom for an unknown value. It holds the places of its parts.
+
+**table**: the result of the closure analysis. It gives a set of atoms to each place.
+
+**enter**: the analysis enters a term when it applies the rule for this term.
+
+**obey**: a table obeys the rules when the rule holds for each term that it enters.
+
+**resolve**: a table resolves a second table when it has a value for each abstract shadow of the
+second table.
+
+**cover**: a place covers a value of the interpreter when it has an atom for the function, the
+constructor or the kind of this value.
+
 **describe**: an abstract trace describes an outcome when it is sound for a trace that has this
 outcome (`shows`).

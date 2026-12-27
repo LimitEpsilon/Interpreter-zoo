@@ -1,0 +1,209 @@
+\section{The Closure Analysis}\label{sec:closure}
+
+This section gives 1 modular analysis.
+It finds the functions and the constructor values that a term can give.
+It is the closure analysis of the first paper, for a language that also has constructors, a store, a choice and threads.
+
+The directory \rocq{analysis/} holds the definitions and the proofs.
+Table~\ref{tab:rocq-closure} gives the Rocq names.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{ll}
+    Statement                                                & Rocq (\rocq{analysis/})                                       \\
+    \hline
+    Definition~\ref{def:table} (table)                       & \rocq{tab}, \rocq{step}, \rocq{obeys}                         \\
+    Definition~\ref{def:resolves} (resolves)                 & \rocq{resolve}, \rocq{resolves}                               \\
+    Definition~\ref{def:cfa} (the analysis)                  & \rocq{cfa\_den}, \rocq{cfa\_link}, \rocq{cfa\_eval}           \\
+    Theorem~\ref{thm:cfasound} (soundness)                   & \rocq{cfa\_den\_ok}, \rocq{cfa\_link\_ok}, \rocq{cfa\_eval\_ok} \\
+    Lemma~\ref{lem:largest} (the largest table)              & \rocq{largest}, \rocq{resolves\_largest}, \rocq{obeys\_largest} \\
+    Theorem~\ref{thm:cfaprecise} (precision)                 & \rocq{cfa\_no\_loss}                                          \\
+    Theorem~\ref{thm:cfajoin} (separate analysis)            & \rocq{join\_ok}, \rocq{join\_no\_loss}                        \\
+    Theorem~\ref{thm:cfaresult} (the result)                 & \rocq{cfa\_result}, \rocq{solved\_result}
+  \end{tabular}
+  \caption{The statements about the closure analysis and their Rocq names.}
+  \label{tab:rocq-closure}
+\end{table}
+
+\subsection{Tables}
+
+A \emph{place} is a part of a program that can have values.
+The place $\mathsf{out}(e)$ has the values of the term $e$, and the place $\mathsf{env}(e)$ has its environments.
+There are also places for the field of a scrutinee, for the cells of the store and for the functions of the threads.
+
+An \emph{atom} is 1 fact about a value.
+The atom $\lambda x.e$ is a function, and the atom $x\mapsto p$ binds $x$ to the values at the place $p$.
+The atom $\Abs\ReadE(p,x)$ is the variable $x$ of an unknown environment at $p$.
+The atom $\Abs\CallE(p,q)$ is the result of the call of an unknown function at $p$, with an argument at $q$.
+The atom $\Abs\InitE$ is the unknown environment.
+
+\begin{defini}[Table]\label{def:table}
+  A \emph{table} $T$ gives a set of atoms $T(p)$ to each place $p$.
+  It also has a set of terms that the analysis enters, and a set of unknown computations.
+  A table \emph{obeys the rules} when the rule for each term of its set holds.
+\end{defini}
+
+These are the rules for a variable and for an application, without the condition that the subterms are in the set.
+\begin{itemize}
+  \item The rule for $x$ has 2 parts, with $p=\mathsf{env}(x)$ and $r=\mathsf{out}(x)$.
+        If $(x\mapsto q)\in T(p)$, then $T(q)\subseteq T(r)$.
+        If $T(p)$ has a shadow, then $\Abs\ReadE(p,x)\in T(r)$.
+  \item The rule for $e_1\:e_2$ also has 2 parts, with $p=\mathsf{out}(e_1)$, $q=\mathsf{out}(e_2)$ and $r=\mathsf{out}(e_1\:e_2)$.
+        If $(\lambda x.e)\in T(p)$, then $e$ is in the set of terms, $T(\mathsf{env}(\lambda x.e))\cup\{x\mapsto q\}\subseteq T(\mathsf{env}(e))$, and $T(\mathsf{out}(e))\subseteq T(r)$.
+        If $T(p)$ has a shadow, then $\Abs\CallE(p,q)$ is an unknown computation and $\Abs\CallE(p,q)\in T(r)$.
+\end{itemize}
+
+A shadow in a table is an instruction for the linking.
+The atom $\Abs\ReadE(p,x)$ says to read $x$ at the place $p$ after the values of $p$ are known.
+
+\begin{defini}[Resolves]\label{def:resolves}
+  The table $U$ \emph{resolves} the table $T$ at the place $r_0$ when it has a value for each unknown of $T$.
+  These are the conditions for each place $r$.
+  \begin{enumerate}
+    \item If an atom of $T(r)$ is not a shadow, then it is in $U(r)$.
+    \item If $\Abs\InitE\in T(r)$, then $U(r_0)\subseteq U(r)$.
+    \item If $\Abs\ReadE(p,x)\in T(r)$, then $U$ obeys the rule of a variable for $p$, $x$ and $r$.
+    \item If $\Abs\CallE(p,q)\in T(r)$, then $U$ obeys the rule of an application for $p$, $q$ and $r$.
+  \end{enumerate}
+\end{defini}
+
+There are similar conditions for a field, for the read of a cell, for an address, for a choice and for a yield.
+
+\begin{defini}[Closure analysis]\label{def:cfa}
+  An abstract environment is a pair $(T_0,r_0)$ of a table and a place.
+  \begin{enumerate}
+    \item The abstract denotation $\Abs{\sembracket{e}}$ is the smallest table that obeys the rules, has the term $e$ and has $\Abs\InitE$ at $\mathsf{env}(e)$.
+    \item The abstract linking $(T_0,r_0)\Absrel\semlink T$ is the smallest table that has $T_0$, resolves $T$ at $r_0$ and obeys the rules.
+    \item The abstract evaluation of $e$ in $(T_0,r_0)$ is the smallest table that has $T_0$, obeys the rules and has the term $e$.
+          It also has the atoms of $r_0$ at $\mathsf{env}(e)$.
+  \end{enumerate}
+\end{defini}
+
+The linking has no term of $T$ in its set.
+It enters only the body of a function that a resolved call reaches.
+So it does not analyze the term $e$ again.
+
+\subsection{Soundness}
+
+A table describes a value at a place.
+A function $\langle\lambda x.\sembracket{e},\sigma\rangle$ needs the atom $\lambda x.e$ at its place, and it needs a description of $\sigma$ at $\mathsf{env}(\lambda x.e)$.
+A shadow needs the atom with the places of its parts.
+A table is sound for a trace when it describes the value and the state of each leaf.
+
+\begin{thm}[Soundness]\label{thm:cfasound}
+  The abstract denotation, the abstract linking and the abstract evaluation are sound.
+\end{thm}
+
+So Theorem~\ref{thm:modular} applies to this analysis.
+The main step of the proof is that linking keeps the place of a value.
+That is, let $T$ describe $v$ at $p$, and let $U$ resolve $T$.
+Then $U$ describes the linked value at the same place $p$.
+
+\begin{thm}[The result of the interpreter]\label{thm:cfaresult}
+  Let $T$ be a table with the 3 properties of $\Abs{\sembracket{e}}$.
+  Let $(T_0,r_0)$ be sound for the environment, and let $U$ have $T_0$, resolve $T$ at $r_0$ and obey the rules.
+  If the interpreter gives the value $r$ for $e$, then $U(\mathsf{out}(e))$ has the function, the constructor or the kind of $r$.
+\end{thm}
+
+This theorem does not need the smallest tables.
+So a solver is correct when its tables pass a test.
+\rocq{analysis/Solve.v} has a solver and this test.
+
+\subsection{Precision}
+
+The linking of separate results loses no precision in comparison with the analysis of the whole program.
+The proof uses the largest table that a given table resolves.
+
+\begin{lem}[The largest table]\label{lem:largest}
+  Let $U$ obey the rules, and let $r_0$ be a place.
+  Let $L$ be the table that has an atom $a$ at $r$ when $U$ satisfies the condition of Definition~\ref{def:resolves} for $a$ and $r$.
+  Let $L$ have the set of terms of $U$.
+  Then $U$ resolves $L$ at $r_0$, and $L$ obeys the rules.
+\end{lem}
+
+\begin{thm}[Precision]\label{thm:cfaprecise}
+  Each fact of $(T_0,r_0)\Absrel\semlink\Abs{\sembracket{e}}$ is a fact of the abstract evaluation of $e$ in $(T_0,r_0)$.
+\end{thm}
+\begin{proof}
+  \step{1}{\assume{$W$ has $T_0$, obeys the rules, has the term $e$, and has the atoms of $r_0$ at $\mathsf{env}(e)$.}
+    \prove{$W$ resolves $\Abs{\sembracket{e}}$ at $r_0$.}}
+  \begin{proof}
+    \step{1.1}{Let $L$ be the largest table that $W$ resolves at $\mathsf{env}(e)$. $L$ obeys the rules, and it has the term $e$.}
+    \begin{proof}
+      \pf\ By Lemma~\ref{lem:largest}.
+    \end{proof}
+    \step{1.2}{$L$ has $\Abs\InitE$ at $\mathsf{env}(e)$.}
+    \begin{proof}
+      \pf\ The condition for $\Abs\InitE$ is $W(\mathsf{env}(e))\subseteq W(\mathsf{env}(e))$.
+    \end{proof}
+    \step{1.3}{Each fact of $\Abs{\sembracket{e}}$ is a fact of $L$.}
+    \begin{proof}
+      \pf\ By \stepref{1.1} and \stepref{1.2}, because $\Abs{\sembracket{e}}$ is the smallest table with these properties.
+    \end{proof}
+    \step{1.4}{$W$ resolves $\Abs{\sembracket{e}}$ at $\mathsf{env}(e)$.}
+    \begin{proof}
+      \pf\ By \stepref{1.3}, because $W$ resolves $L$ at $\mathsf{env}(e)$.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{1.4}, because $W(r_0)\subseteq W(\mathsf{env}(e))$.
+    \end{proof}
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ Let $W$ be the abstract evaluation. By \stepref{1}, $W$ has the properties of the abstract linking, and the abstract linking is the smallest table with these properties.
+  \end{proof}
+\end{proof}
+
+\begin{thm}[Separate analysis]\label{thm:cfajoin}
+  Let $T_1=\Abs{\sembracket{e_1}}$ and $T_2=\Abs{\sembracket{e_2}}$.
+  The table $(T_1,\mathsf{out}(e_1))\Absrel\semlink T_2$ is sound for the denotation of $e_1\synlink e_2$.
+  Each of its facts is a fact of $\Abs{\sembracket{e_1\synlink e_2}}$.
+\end{thm}
+
+The linking can also be more precise.
+An example is a pair with 2 parts.
+The first part reads $x$ from a module that binds $x$ to the constructor $\mathtt{C1}$.
+The second part applies the unknown function $h$ to $\mathtt{C2}$.
+Then link the pair with $h=\lambda x.x$.
+The linked table gives only $\mathtt{C1}$ to the first part.
+The analysis of the whole program gives $\mathtt{C1}$ and $\mathtt{C2}$ to it.
+The cause is that the 2 occurrences of the term $x$ have the same place.
+The linking does not apply the rules to the first part again.
+
+\subsection{Differences from the First Paper}
+
+\begin{itemize}
+  \item \textbf{The work of the linking.}
+        In the first paper, a resolved call applies the abstract semantics to the whole table.
+        So the linking analyzes each term of the table again.
+        Here the linking applies the rules only to the bodies that it enters.
+  \item \textbf{The table of a linked term.}
+        The first paper links a table entry by entry.
+        This table has no entry for the body of a function that the linking enters.
+        The table here has these entries, because the linking enters the body.
+  \item \textbf{Precision.}
+        Theorems~\ref{thm:cfaprecise} and \ref{thm:cfajoin} are an addition.
+  \item \textbf{Program points.}
+        A program point here is a term, so equal subterms share a place.
+        The first paper gives a label to each subterm.
+\end{itemize}
+
+\subsection{Limits}
+
+\begin{itemize}
+  \item \textbf{Subterms.}
+        The theorems are about the result of a term.
+        They do not say that the table has each environment in which a run enters a subterm.
+        This statement needs a collecting semantics with program points.
+        A closure of the shadow semantics holds the denotation of its body, and 2 different terms can have the same denotation.
+        So a closure does not give its program point.
+  \item \textbf{Hidden variables.}
+        A table has no order for the bindings of an environment.
+        So the open term $(\lambda x.x)\:\mathtt{C1}$ gives $\mathtt{C1}$ or the unknown $x$.
+        The rules of the first paper have the same limit.
+  \item \textbf{Branches.}
+        The rule for a $\mathtt{case}$ enters each branch.
+        A rule that depends on the constructors of the scrutinee is more precise, but the proof of Lemma~\ref{lem:largest} does not apply to it.
+\end{itemize}

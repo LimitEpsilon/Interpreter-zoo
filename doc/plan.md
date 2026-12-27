@@ -7,7 +7,8 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 references are at the end.
 
 Steps 1, 2, 4 and 6 are done. The author decided to skip step 3, because it adds nothing
-fundamental to the semantics. The next step is step 5 or step 7.
+fundamental to the semantics. Step 7 has its first analysis, the closure analysis. The next work is
+the statement about subterms in step 7.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -44,8 +45,9 @@ difficult when the dependence graph is not known in a modular way (its section 8
 are higher-order functions and virtual methods. The shadow semantics gives an exact meaning to
 the unknown part in this case.
 
-The paper claims soundness only. It does not claim that a modular analysis is as precise as the
-analysis of the whole term.
+The framework claims soundness only. It does not claim that each modular analysis is as precise as
+the analysis of the whole term. For the closure analysis, Rocq has a proof of this statement
+(`cfa_no_loss` in `analysis/Table.v`).
 
 ## The rule for the design
 
@@ -472,12 +474,37 @@ The first paper has 2 analyses for this step:
 
 Work (document, and Rocq for 1 method or more):
 
-- Start from the closure analysis of the first paper. State it as an instance of step 6. The worst
-  case is in `analysis/Worst.v`.
+- Prove that the closure analysis is sound for each subterm that a run enters. The text below has
+  the open point.
 - For each method, derive `denote♯` and `link♯` from the soundness conditions of step 6.
 - For each method, show that the result is the known analysis, or state the difference.
 - Derive an abstract linking that does not run the shadows again, as in [BJ03]. This is the
   hardest case. It shows that the work of linking is a property of the abstraction.
+
+The closure analysis is in `analysis/Table.v`, `analysis/Closure.v` and `analysis/Solve.v`. Section
+5 of [main.pdf](main.pdf) has the statements and the differences from the first paper. The proof
+satisfies the 2 conditions of step 6 directly, and it does not use the signature. These are the
+results:
+
+- The abstract linking is sound, and it applies the rules only to the bodies that it enters. In the
+  first paper, a resolved call analyzes the whole table again.
+- The linking of separate results is at least as precise as the analysis of the whole program. For
+  some programs it is more precise.
+- A solver computes the tables, and a test proves each table.
+
+Open points for the closure analysis:
+
+- **Subterms.** The theorems are about the result of a term. The collecting semantics of the first
+  paper has each subterm of a run. For this statement a closure must give its program point. A
+  closure of `state/` holds the denotation of its body, so it does not give the term. There are 2
+  solutions:
+  1. The theorem assumes that each function of the program has a different parameter name. Then the
+     name gives the program point. The semantics needs no change.
+  2. The closure holds the term also. Then the semantics has a part that adequacy does not need.
+- **Hidden variables.** A table does not say that a parameter hides an unknown variable with the
+  same name. So the open term `(λx. x) C1` gives `C1` or an unknown value. An abstract shadow for an
+  environment can hold the set of the hidden names.
+- **Branches.** The rule for a `case` enters each branch.
 
 Done when: the document has the 4 derivations, and 1 or more is an instance in Rocq.
 
