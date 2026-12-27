@@ -1,53 +1,98 @@
 # Plan: modular analysis as an abstraction of the shadow semantics
 
-This plan is for a paper, and for the Rocq work that the paper needs. It starts from the
-development in [../denot/](../denot/). The terms are the terms of
-[../denot/glossary.md](../denot/glossary.md), and the section "Terms of the plan" adds some. The
+This plan is for a paper, and for the Rocq work that the paper needs. It starts from 2
+developments. [../denot/](../denot/) has the module language. [../state/](../state/) adds a store, a
+choice and threads. The terms are the terms of [../denot/glossary.md](../denot/glossary.md) and
+[../state/glossary.md](../state/glossary.md). The section "Terms of the plan" adds some. The
 references are at the end.
+
+Steps 1, 2, 4 and 6 are done. The author decided to skip step 3, because it adds nothing
+fundamental to the semantics. The next step is step 5 or step 7.
+
+2 earlier texts of the author are the source of many parts:
+
+- The **first paper** is "A Modular Static Analysis Framework via Shadow Semantics", in the
+  repository `modular`. It has the framework, a closure analysis, and a sketch of the shadow
+  semantics with memory (`cfa.tex`, "Analysis Sketch for Imperative Programs").
+- The **type-state sketch** is in the repository `snt`, in `type-state-analysis/main.tex`. It has
+  a bottom-up analysis for commands with a heap and no functions.
+
+The plan has 3 parts:
+
+- Part A adds a store and threads to the shadow semantics (steps 1 to 4).
+- Part B shows that modular analyses are abstractions of the shadow semantics (steps 5 to 9).
+- Part C compares the shadow semantics with LAGC semantics and with other work (steps 10 and 11).
 
 ## The claim
 
-The paper makes 1 claim. A modular analysis is an abstraction of the shadow semantics. The claim
+The paper makes 1 claim. The key definition of a modular analysis is a sound abstraction of
+linking. Linking is a definition on open terms, and shadows make this definition possible. The claim
 has 3 parts.
 
 1. The shadow semantics is the standard semantics of an open term. It gives the term a meaning
-   before an environment exists, and it loses no result.
+   before an environment and a store exist, and it loses no result.
 2. Each known method of modular analysis is an abstraction of the shadow semantics. The
    abstraction has 2 functions, an abstract denotation and an abstract linking.
 3. The claim helps to design an analysis. The paper shows 1 analysis that the known methods do
    not give.
 
 The language of the paper has functions, modules, recursive bindings, a store and threads.
-`denot/` has the first 3. Steps 6 and 7 add the store and the threads.
+`state/` has all of them.
+
+Higher-order functions are the difficult case. [CC02] says that separate analysis is very
+difficult when the dependence graph is not known in a modular way (its section 8.5). Its examples
+are higher-order functions and virtual methods. The shadow semantics gives an exact meaning to
+the unknown part in this case.
 
 The paper claims soundness only. It does not claim that a modular analysis is as precise as the
 analysis of the whole term.
 
+## The rule for the design
+
+The shadow semantics must be adequate and minimal. So each shadow, each node of a trace and each
+guard must have a reason in the proof of adequacy. A case that only an analysis needs is a step
+of this analysis. It is not a part of the semantics.
+
 ## The base
 
-`denot/` proves these facts with no axiom.
+`denot/` and `state/` prove these facts with no axiom.
 
 | Fact | Rocq | Use in the paper |
 |---|---|---|
-| `denote n e` is a structural recursion on `e`, and it takes no environment. | `denote` in `Semantics.v` | The analysis of a term does not read the terms that bind its free variables. |
-| Linking a closed environment into the denotation gives the value of the interpreter, and no other value. | `adequacy_fwd`, `adequacy_bwd` | The shadow semantics loses no result. |
-| 2 linkings have the same result as 1 linking. | `call_a`, `call_b`, `ap_a`, `ap_b` in `LinkLink.v` | The order of the linkings does not change what an analysis is sound for. |
-| A binding is recursive, also through a free variable. | `separate_knot` in `Examples.v` | The claim includes recursive modules. |
+| `denote n e` is a structural recursion on `e`. It takes no environment and no state. | `denote` in `Semantics.v` | The analysis of a term does not read the terms that bind its free variables. |
+| Linking a closed environment and a state into the denotation gives the result of the interpreter, and no other result. | `adequacy` in `state/` | The shadow semantics loses no result. |
+| The denotation of a term has a result in a world exactly when the interpreter has a result there. | `denote_adequate` in `state/` | An analysis can be sound for each environment and each state, before linking. |
+| A program with threads has the final states of the interpreter, for each finite schedule. | `schedule_adequate` in `state/` | An analysis of 1 thread is sound for each run of the other threads. |
+| 2 linkings have the same result as 1 linking. | `link_link` in `state/`, `call_a` and `call_b` in `denot/` | The order of the linkings does not change what an analysis is sound for. |
+| A binding is recursive, also through a free variable and through the store. | `separate_knot` in `denot/`, `escape_result` in `state/` | The claim includes recursive modules. |
+| The cases of a read lose nothing, and 2 allocations of a term do not alias. | `split_exact`, `own_apart` in `state/` | An analysis of the store can split the cases. |
 
-These facts are about the result and the cost of a finished trace. They say nothing about the
-spine of a trace. Step 2 needs facts about the spine.
+`link_link` has 1 limit. An outer world gives a value to each unknown that remains after the 2
+linkings. The fact of `denot/` has no such condition.
+
+`own_apart` also has 1 limit. It needs the condition that no unknown computation makes the store
+smaller. A history without a yield has this property.
+
+These facts are about the outcome of a trace. They say nothing about the calls during a run.
 
 ## Terms of the plan
 
-**shadow semantics**: the denotation and the linking of `denot/`.
+**shadow semantics**: the denotation and the linking of `state/`. Without a store it is `denot/`.
 
 **standard semantics**: the semantics that an analysis abstracts.
 
 **result function**: the function of a term that takes each closed environment `σ` to the value
-of the term in `σ`. It is the usual `λσ. ⟦e⟧σ`.
+of the term in `σ`. It is the usual `λσ. ⟦e⟧σ`. With a store it also takes the state.
 
 **modular analysis**: an analysis of an open term that does not read the terms that bind its
 free variables.
+
+**transition trace**: the list of the pairs of stores of a thread [B96]. Each pair has the store
+after a yield and the store at the next yield.
+
+**call record**: the body and the environment of 1 call.
+
+**collecting semantics**: the shadow semantics with a call record for each call.
 
 **semantic operation**: an operation on values that `denote` and linking use. The read of a
 variable and the application are examples.
@@ -58,163 +103,348 @@ domain with 1 function for each semantic operation.
 **free instance**: the instance of the shadow semantics. An operation computes on a known value,
 and it makes a shadow on a shadow. Each unknown is a **generator**.
 
-**abstract value**, **abstract trace**: an element of the domain of an analysis. It stands for a
-set of values, or for a set of traces. The **top value** `⊤` stands for each value.
+**abstract value**, **abstract state**, **abstract trace**: an element of the domain of an
+analysis. It stands for a set of values, of states or of traces. The **top value** `⊤` stands for
+each value.
 
 **sound**: an abstract value is sound for a value when the set that it stands for contains the
-value. The same word applies to traces.
+value. The same word applies to states and to traces.
 
 **abstract denotation**: the function `denote♯` of an analysis. It gives an abstract trace for a
 term.
 
-**abstract linking**: the function `link♯` of an analysis. It links an abstract environment into
-an abstract trace.
+**abstract linking**: the function `link♯` of an analysis. It links an abstract environment and
+an abstract state into an abstract trace.
 
 **derive**: get `denote♯` and `link♯` from the soundness conditions by calculation.
-
-**call record**: the body and the environment of 1 call.
-
-**collecting semantics**: the shadow semantics with a call record for each call.
 
 **depth**: the number of `Read`, `Call` and `Dstr` around the unknown environment of a shadow.
 
 **method**: each of the 4 basic methods of modular analysis in [CC02].
 
-**location**: the name of a cell that holds a value. The **store** gives the value of each
-location. A **write** changes the value of 1 location.
+# Part A. The semantics
 
-**unknown store**: the store that a denotation does not have.
+## Step 1. The unknown state (done)
 
-**thread**: a term that runs at the same time as other terms and shares the store with them.
+A denotation has 2 unknowns, that is an environment and a state. Section 2 of
+[main.pdf](main.pdf) has the types, the equations of linking, and the statements. It also has an
+abstract state for the worst-case method and for the type-state analysis.
 
-**choice node**: a node of a trace with 2 traces, for 2 possible runs.
+### The form
 
-## Step 1. The shadow semantics and the result function
+| Form | Kind | Meaning |
+|---|---|---|
+| `Init` | computation | the unknown environment and the unknown state |
+| `Call s v m` | computation | the call of `s` at `v` in `m` |
+| `Ans c` | shadow | the value of the computation `c`, that is `c.v` |
+| `Deref m a` | shadow | the value of the cell `a` in `m` |
+| `New c k` | shadow | the address of allocation number `k` after `c` |
+| `Pick c k` | shadow | the answer of choice number `k` after `c` |
+| `st_ans c` | state | the state after `c`, that is `c.m` |
+| `st_mt ω` | state | the empty store with the oracle `ω` |
+| `st_ref m v`, `st_put m a v`, `st_flip m` | state | the state `m` after an allocation, a write or a choice |
+
+`Init`, `Call`, `Deref` and the selectors `c.v` and `c.m` come from the first paper. `New`, `Pick`
+and the form of a state as a history are additions.
+
+### The decisions
+
+- **Addresses.** An address is `New c k`. Linking computes it from the state, so linking renames no
+  address.
+- **Aliases.** `Deref m a` holds the state `m`, and linking compares the addresses later. A trace
+  has no node for an alias.
+- **Choices.** `Pick c k` is a function of the state. So 2 copies of a call shadow get the same
+  answer. A choice node in the trace does not have this property, and it breaks adequacy.
+- **Guards.** Only a demand that can have no answer has a guard. Step 4 adds the yield to these 4
+  demands:
+  - the read of a variable,
+  - an unknown call,
+  - the read of a cell or the write to a cell,
+  - the use of an unknown value as a module.
+- **Anchors in the state.** In `x = e1; e2`, the recursive value of `x` replaces the anchor in the
+  state after `e1`.
+- **The start state.** `denote` takes no state. For a later subterm, the denotation links the
+  state after the earlier subterm into the denotation of the later subterm.
+
+### Corrections to the sketches
+
+The sketches of the first paper and of the type-state analysis were not in Rocq. The proofs show
+these gaps:
+
+| Sketch | Gap | Form in `state/` |
+|---|---|---|
+| `Deref(S.m, a)` holds only the unknown state. | A write that is not decided can change the cell. | `Deref m a` holds the state with its writes. |
+| An address comes from an infinite set. | Linking must rename the addresses of 2 parts that run apart. | `New c k` |
+| A memory is a set of cells for each partition into aliases. | The partition is not necessary for adequacy, and the number of partitions grows fast. | 1 history. `split` gives the partitions. |
+| The memory of a recursive binding is not given. | The store can hold the anchor after its scope ends. | The recursive value replaces it. |
+| A demand leaves no mark. | A term with no value gets a result when it does not use the answer. | A guard for each demand that can fail. |
+| The read of a heap `([y],t) :: m` at `[x]` continues with a read at `[y]`. | It must continue with a read at `[x]`. | `split` |
+
+### Open points
+
+- **Size.** A leaf holds `c.v` and `c.m`, and each of them holds the computation `c`. So the size of
+  a leaf doubles with each nested unknown call. The first paper writes `c` 1 time and gives it a
+  name. A trace can bind a name for `c`, and linking then runs each call 1 time. This is near to
+  the interaction trees of [XZH+20]. Adequacy does not need it.
+- **Traces with no result.** `Bot` holds no state. Steps 3 and 10 need the calls and the states of
+  a run that is not finished. Decide if `Bot` holds the state.
+
+## Step 2. A store (done)
+
+`state/` has the terms `ref e`, `!e` and `e := e` of the first paper, and a choice. It proves
+adequacy and the fact about 2 linkings with no axiom.
+
+- The proof is 1 induction for each direction. The relation "stands for" connects a value with
+  unknowns to a value of the interpreter in a world. The fact about 2 linkings is an instance of
+  the same 2 theorems.
+- `Examples.v` has the 3 examples of the first paper. They are the unknown call, the swap, and
+  linking into memory.
+- A program outside the repository compared linking with the interpreter on random programs. After
+  the last change of the definitions it ran 600,000 programs, and it found no difference.
+- A test on a prototype removed the guards 1 at a time. Each time, some program got a wrong
+  result. This is evidence that the guards are minimal, not a proof.
+
+Open points:
+
+- After an unknown call, each read of a cell from before the call is a shadow. This is exact, but
+  an analysis loses precision there.
+- A delayed read holds each write before it. An analysis must select the writes to keep.
+
+## Step 3. The collecting semantics (skipped)
+
+The plan does not need this step for the other steps of Part A. An analysis of control flow needs
+it in step 7. The text below is for this use.
+
+An analysis of control flow abstracts the calls of a term, not only its result. The state holds
+each unknown call, but it does not hold the calls of known functions. In `denot/` a call leaves a
+guard with the environment of the body. In `state/` a call of a known function leaves nothing.
+
+A state is a history. So a call record can be 1 more operation of the history, for example
+`st_call m b σ`. The reads of the state ignore it. This form is an extension of the semantics
+for the analysis of control flow. By the rule for the design it stays outside `state/`.
+
+Work (Rocq):
+
+- Add the call record to the state.
+- Make the interpreter give the same call records.
+- Prove adequacy for call records. That is, after the lift, the 2 semantics give the same call
+  records.
+- Prove that 2 linkings and 1 linking give the same call records.
+
+The kinds of failure have the same status. The semantics has 1 form for "no result". It does not
+separate a wrong operation, a use of a dead anchor and a lack of fuel. The author decided that an
+analysis that reports a kind of failure builds a collecting semantics that separates the kinds.
+So the semantics of `state/` gets no error value.
+
+Open points:
+
+- A term with no value also makes calls. So the collecting semantics must take the call records
+  of each fuel, not only the call records of a finished trace.
+- In a history, the recursive value replaces an anchor that leaves its scope. So a call record holds
+  no dead anchor. Check this with the interpreter.
+- A different form is a separate node of the trace for each call record.
+- The collecting semantics of the first paper is a table. It gives the pairs of an environment and
+  a value for each subterm. Check that call records are sufficient for the closure analysis of the
+  first paper.
+
+Done when: the 2 facts about call records are proved with no axiom.
+
+## Step 4. Threads (done)
+
+`state/` has the terms `fork e` and `yield`. Section 3 of [main.pdf](main.pdf) has the equations,
+the statements and the proofs.
+
+### The review of multirelations
+
+Commit `aaef419` has a semantics with multirelations. There a trace relates an input to sets of
+results, as a greatest fixed point. It was the second option for threads. The review tested it with
+small proofs in Rocq outside the repository. The result is that a multirelation is not the
+semantics of a thread. There are 4 reasons:
+
+- **It is not adequate for a term without a result.** The call of a closure makes no step in the
+  trace. So the greatest fixed point relates `(λx. x x) (λx. x x)` to each trace.
+- **It is not minimal.** Linking keeps a union of sets of results. So the multirelation is an
+  ordinary relation between an input and 1 result.
+- **Copies of a shadow do not agree.** When a call has 2 results, linking selects a result for each
+  copy of its shadow. The interpreter runs the call 1 time.
+- **It does not give the parallel composition.** `x := 1; yield; x := 2` and `x := 2` have the same
+  relation. In parallel with `y := !x`, only the first can write 1 to `y`. The same holds for each
+  multirelation that is a function of this relation. [FS15] has the same limit in an algebra. There
+  the parallel composition of 2 up-closed multirelations is only their meet.
+
+A multirelation is useful 1 level higher. The semantics has 1 result for each oracle and each
+schedule. These 2 statements are then predicates on the set of schedules:
+
+- Some schedule gives a result with the property `P`.
+- Each schedule gives a result with the property `P`.
+
+So a multirelation can be the domain of an analysis.
+
+### The form
+
+| Form | Kind | Meaning |
+|---|---|---|
+| `Others m` | computation | the run of the other threads from the state `m` |
+| `st_fork m v` | state | the state `m` after the start of a thread with the function `v` |
+| `st_next m m1` | state | the state `m`, with the state `m1` for the next yield |
+
+### The decisions
+
+- **The terms.** `fork` and `yield` are sufficient. A part of a thread without a yield is atomic,
+  so an atomic block is not a term. A parallel composition that waits for its 2 results is a program
+  with a cell and a loop. `Examples.v` has it.
+- **The guard.** A yield is a demand, because it can have no answer. Without an answer the thread
+  stops at this guard. The guard holds the state that the thread gives to the other threads.
+- **No order of the threads in a denotation.** The denotation of a thread does not include the other
+  threads. `Exec.v` runs a program for a schedule, and it links the answers of the other threads.
+- **How a thread continues.** A turn runs the thread again from its start, with 1 more state in its
+  script. A script is the list of stores of a transition trace. So the semantics needs no function
+  that continues a thread.
+- **Recursive bindings.** The author decided to accept `x = f (λ_. x)` for an unknown `f`. The
+  semantics needs no change for this. Linking completes the binding when `f` does not yield. When
+  `f` shows `x` to other threads at a yield, the use of this copy fails.
+- **The reference.** `Resume.v` is an interpreter that stops a thread and continues it. It does not
+  run a part of a thread 2 times. `schedule_adequate` compares the semantics with this
+  interpreter.
+
+### What the proofs showed
+
+- The 3 theorems for 1 thread keep their form. A result becomes an outcome, that is "done" or
+  "stop".
+- The rule for a yield needs a world that is not empty. Without this condition, "stands for" in the
+  empty world is not the equality with the lift. Then the proof does not give the theorem for a
+  program without unknowns.
+- 2 allocations of a term are different cells only when no unknown computation makes the store
+  smaller. A world can give each store to a yield, so this is a condition of `own_apart`.
+- The start of a thread needs no guard, also when the function of the thread is unknown.
+
+A program outside the repository compared the semantics with the 2 interpreters on random programs
+and random schedules. It ran 1,109,246 programs with 3,457,639 turns. The semantics and the
+interpreter of `Resume.v` always agreed.
+
+### Limits
+
+- **A yield before a recursive binding is complete.** The variable has no value at this time. So
+  its copy in the store or in a started thread becomes the dead anchor. It stays dead, and its use
+  fails. In the random tests, this is the only difference from an interpreter that writes the
+  value to a shared place later.
+- **Schedules.** The theorem is about each finite schedule. It says nothing about fairness.
+
+# Part B. The analyses
+
+## Step 5. The shadow semantics and the result function
 
 The ordinary denotational semantics gives an open term its result function. A reader will ask
-why the result function is not the standard semantics. The answer has 3 parts:
+why the result function is not the standard semantics. The answer is linking, and it has 3 parts:
 
-- An analysis cannot abstract a function space without a representation of its elements.
-- The denotation is an exact, inductive representation of the result function, and linking
-  applies it to an environment.
-- So an abstraction is a structural recursion on traces.
+- The key definition of a modular analysis is a sound abstraction of linking. The parts of a
+  program are open, so linking must apply to open terms.
+- The result function takes only a closed environment and a closed state. Its application is not a
+  linking of 2 open terms. A shadow holds an unknown part as data, so linking can take open inputs
+  and can give an open result.
+- An analysis abstracts data. So the abstract linking is a function on abstract shadows, and an
+  analysis derives it from the exact linking.
 
-Step 3 gives the same answer in the form of an algebra. The shadow semantics is the free
-instance of the semantic operations.
+The first paper already reads a shadow as a function, see step 1. Step 6 gives the same answer in
+the form of an algebra. The shadow semantics is the free instance of the semantic operations.
 
 A function summary [SP81] is an abstraction of the result function. Thus it is also an
 abstraction of the shadow semantics.
 
 Work (document only):
 
-- State the result function with the interpreter `ev`.
-- State adequacy as an application. That is, linking applies the denotation to an environment.
+- State the result function with the interpreter.
+- State adequacy as an application. That is, linking applies the denotation to an environment and
+  a state.
 - Give 1 abstraction that is simple on traces and has no direct definition on the result
-  function. The analysis of step 5 is a candidate.
+  function. The analysis of step 8 is a candidate.
+
+An analysis can relate its abstract values directly to the values of the interpreter in each
+environment and state. Then the proof of `eval♯` does not use shadows. This is not an objection to
+the claim. Such an analysis has no definition of `link♯`, so it cannot link 2 abstract results.
 
 Done when: the document has the statement and the argument. No Rocq work is necessary, because
-`adequacy_fwd` and `adequacy_bwd` hold for each closed environment.
+adequacy holds for each closed environment and each state.
 
-## Step 2. The collecting semantics
-
-An analysis of control flow abstracts the calls of a term, not only its result. The traces of
-`denot/` keep the result and the guards. The guard of a call holds the environment of the body,
-but it does not hold the body.
-
-Work (Rocq):
-
-- Add the body to the guard of each call. Then the guard is a call record.
-- Make the interpreter give the same call records.
-- Prove adequacy for call records. That is, after the lift, the 2 semantics give the same call
-  records.
-- Prove that 2 linkings and 1 linking give the same call records.
-
-Open points:
-
-- A term with no value also makes calls. So the collecting semantics must take the call records
-  of each fuel, not only the call records of a finished trace.
-- Linking kills an anchor in the spine when the anchor leaves its scope. So a call record can
-  hold the dead anchor. Decide what an analysis reads from such a call record.
-- A different form is a separate node of the trace for each call record. Select 1 form before
-  the proofs start.
-
-Done when: `denot/` proves the 2 facts about call records with no axiom.
-
-## Step 3. The framework
+## Step 6. The framework (done)
 
 The framework says 1 time what an analysis is and when it is sound. Each analysis of the later
-steps is an instance.
+steps uses it. The files are in [../analysis/](../analysis/).
 
-`denote` and linking use values through a small set of semantic operations:
+### The form
 
-- the read of a variable (`rd`), which forces a weak value (`force`),
-- the application (`ap`),
-- the field of a constructor value (`ds`),
-- the selection of a branch,
-- the call of a body (`call`),
-- `bind`, and the constructors of values.
+The form is the theorem "Correct modular analysis" of the first paper. An analysis has a relation
+"sound" with the traces of the shadow semantics, and it satisfies 2 conditions:
 
-So the framework is a signature of these operations. An instance of the signature gives a
-semantics:
+1. The abstract evaluation `eval♯` is sound (`eval_sound`).
+2. The abstract linking `link♯` is sound (`link_sound`).
 
-- The shadow semantics is the free instance. Its generator is the unknown environment.
-- Linking is the map from the free instance that sends the generator to an environment.
-- An analysis is an instance with abstract values. `denote♯` is `denote` at this instance.
+The second condition is the key. By the theorem `link_key`, `eval♯` can be `link♯` after `denote♯`.
+Then condition 1 follows from condition 2 and from the soundness of `denote♯`.
+
+2 parts are different from the first paper:
+
+- The evaluation of `e` in `σ` and `m` is the linking of `σ` and `m` into the denotation of `e`.
+- The proof uses `link_link` in the place of the Advance Lemma. The Advance Lemma is an inclusion
+  between sets of results, but `link_link` is exact. So a loss of precision comes only from the
+  abstraction.
+
+The denotation uses values and states through a signature of semantic operations. An instance of
+the signature gives a semantics:
+
+- The shadow semantics is the free instance. The theorem `free_denote` says that the denotation in
+  this instance is `denote`.
+- An analysis is an instance with abstract values and abstract states. `denote♯` is the denotation
+  in this instance. It is sound when each operation is sound (`ops_sound`).
 
 The free algebra domain of [LL24] is the model for this form. The parts correspond in this way:
 
 | [LL24] | Shadow semantics |
 |---|---|
 | the signature `entry`, `apply`, `join`, `widen` | the semantic operations |
-| the generic analysis `analyse(D)` | `denote` over the signature |
-| the term `Entry` | the unknown environment `Init` |
-| the term `Apply(R, s)` | the shadows `Read s x`, `Call s v` and `Dstr s c i` |
+| the generic analysis `analyse(D)` | the denotation in an instance |
+| the term `Entry` | the unknown environment and the unknown state |
+| the term `Apply(R, s)` | the shadows, for example `Read s x` and `Call s v m` |
 | the functor `Q`, which computes when a query gives the value | an operation computes on a known value |
 | the concretization, which maps each term to an operation on sets of states | linking, which maps each shadow to an operation on values |
 | the generated program | the trace |
-| the forward simulation and the backward simulation | `adequacy_fwd` and `adequacy_bwd` |
+| the forward simulation and the backward simulation | adequacy, in its 2 directions |
 
 [LL24] has no counterpart of linking, because no part of it replaces `Entry` in a result.
 
-The soundness conditions are:
+### The decisions
 
-1. `denote♯ e` is sound for `denote n e` at each fuel `n`.
-2. Assume that `σ♯` is sound for `σ` and that `t♯` is sound for `t`. Then `link♯ σ♯ t♯` is
-   sound for the trace of linking `σ` into `t`, at each fuel.
+- **The operations.** There is about 1 operation for each form of a term. It applies after the
+  subterms have values.
+- **Fixed points.** `denote♯` is a structural recursion on the term. So a fixed point of an analysis
+  is inside `link♯`. The analysis of a term reads no other term.
+- **Closures.** The operation for a function gets the body as a term, and it gets the abstract
+  denotation of the body. So an abstract closure can hold a summary, as in the first paper.
+- **Anchors.** An abstract value holds no anchor. 1 operation gives the entry of a recursive
+  binding, and it hides the anchor.
+- **Entries.** An instance has a separate type for the entries of an environment.
+- **Traces.** An analysis selects the parts of a trace that its relation describes, for example
+  the leaves or the stops.
+- **The word "free".** It is a name. There is no theorem that gives 1 map to each instance.
 
-Condition 1 follows from 1 condition for each semantic operation. That is, the abstract
-operation is sound for the operation of the free instance.
+### The theorems
 
-Work (Rocq, in a file such as `denot/Abstract.v`):
+| Theorem | Statement |
+|---|---|
+| `link_key` | A sound `link♯` and a sound `denote♯` give a sound `eval♯`. |
+| `modular` | `link♯ σ₀♯ m₀♯ (eval♯ e σ♯ m♯)` describes the outcome of `e`. |
+| `orders` | The 2 orders of 2 linkings describe the same outcome. |
+| `linked` | The 2 parts of a linked program can have separate analyses. |
+| `denote_shows` | `denote♯ e` describes the outcome of `e` in each environment and state. |
 
-- Write the signature, and write `denote` over the signature.
-- Show that `denote` at the free instance is the `denote` of `Semantics.v`.
-- Write the relation "sound" and the conditions as the parameters of a section.
-- Prove the main theorem: `link♯ σ♯ (denote♯ e)` is sound for the value of `e` in `σ`. The proof
-  uses the 2 conditions and then adequacy.
-- Prove that an analysis can link 3 abstract denotations in each order. `call_a` and `call_b`
-  say that the 2 orders are sound for the same result.
-- Let an abstract closure hold a term, not a body. This is correct because each body of a
-  well-formed value is the denotation of a term (`wfb`).
+`Worst.v` is the worst-case analysis as an instance. It shows that the conditions are possible to
+satisfy. Its theorem `worst_result` is about each environment and each state of an open term.
 
-Open points:
-
-- The denotation of a binding closes an anchor and kills it. Decide if the signature has these
-  2 operations, or if an abstract value holds no anchor.
-- An entry of an environment holds a weak value (`wvl`). Decide if an instance has a separate
-  domain for weak values, or if an abstract entry holds an abstract value.
-- The word "free" is a name, not a theorem. The theorem would give, for each instance and
-  each environment, 1 map from the free instance that keeps the operations. Decide if the paper
-  needs this theorem.
-
-Done when: the 2 theorems hold in Rocq for results. The same theorems for call records come
-after step 2.
-
-## Step 4. The 4 methods
+## Step 7. The 4 methods
 
 [CC02] names 4 basic methods of modular analysis. Part 2 of the claim says that each method is
-an abstraction of the shadow semantics. The table is a first draft. Check it against [CC02]
-before the work starts.
+an abstraction of the shadow semantics. The names of the methods agree with [CC02]. The columns
+about shadows and linking are a draft.
 
 | Method | Abstraction of a shadow | What `link♯` does | Analysis to compare |
 |---|---|---|---|
@@ -223,20 +453,38 @@ before the work starts.
 | symbolic relational | the shadow itself | runs each shadow on abstract values | [SP81] |
 | simplification | the shadow, in a constraint | solves the constraints | [FF99] |
 
+2 parts of [CC02] are important for this step:
+
+- The symbolic relational method gives a name to each external object and delays each external
+  effect (section 7). A user of the part binds the names and runs the delayed effects. This is
+  near to a shadow and its linking. So the shadow semantics gives this method an exact standard
+  semantics with higher-order functions.
+- When the dependence graph is not known, the delayed form can become the simplification method
+  (section 8.5). Then only an abstraction makes the analysis fast. So the paper claims an exact
+  base for an analysis, not a fast analysis.
+
+The first paper has 2 analyses for this step:
+
+- A closure analysis with a sound abstract linking. It keeps abstract shadows for each program
+  point, and its linking is a least fixed point of inequalities. Its form is near to the
+  simplification method.
+- A function summary with call strings, as in [SP81].
+
 Work (document, and Rocq for 1 method or more):
 
-- Check the table against [CC02].
-- For each method, derive `denote♯` and `link♯` from the soundness conditions of step 3.
+- Start from the closure analysis of the first paper. State it as an instance of step 6. The worst
+  case is in `analysis/Worst.v`.
+- For each method, derive `denote♯` and `link♯` from the soundness conditions of step 6.
 - For each method, show that the result is the known analysis, or state the difference.
 - Derive an abstract linking that does not run the shadows again, as in [BJ03]. This is the
-  hardest case. It shows that the cost of linking is a property of the abstraction.
+  hardest case. It shows that the work of linking is a property of the abstraction.
 
 Done when: the document has the 4 derivations, and 1 or more is an instance in Rocq.
 
 Risk: the derivation for [BJ03] can fail. Then the paper states the limit. That is, the claim
 holds only for the methods that run the shadows again.
 
-## Step 5. An analysis with a bound on the depth of shadows
+## Step 8. An analysis with a bound on the depth of shadows
 
 The analysis has a parameter `k`. A shadow with a depth above `k` becomes the top value. With
 `k = 0` the analysis is the worst-case method. With no bound it is the symbolic relational
@@ -244,91 +492,116 @@ method. So 2 of the known methods are the 2 ends of 1 parameter.
 
 Work (Rocq):
 
-- Define the depth of a shadow and the analysis, as an instance of step 3.
+- Extend the depth to the unknown state. A state can hold a chain of unknown calls.
+- Define the analysis as an instance of step 6.
 - Prove the 2 soundness conditions. The main theorem then comes from the framework.
 - Run the analysis on the terms of `Examples.v` with `k` = 0, 1 and 2. Show a term for which
   `k = 1` gives a smaller abstract value than `k = 0`.
 
 Done when: the instance is in Rocq, and the examples compute with `vm_compute`.
 
-## Step 6. A store
+## Step 9. An analysis of the store, and an analysis of threads
 
-The language gets locations and a store. Then an analysis of the heap is an abstraction of the
-shadow semantics. The sketch of a bottom-up type-state analysis has the design for commands
-without functions. The sketch is in the repository `snt`, in `type-state-analysis/main.tex`.
+Each addition of Part A needs an analysis that uses it.
 
-- A store is a list of writes on top of the unknown store. An environment has the same form,
-  with entries on top of a shadow.
-- A read compares its location with the location of each write. When the 2 locations can be
-  equal or different, the read has 2 cases, each with a condition.
-- A read that gets to the unknown store gives a shadow.
+- **The store, with a split by conditions.** The type-state sketch is an instance. An abstract
+  state is a list of writes with a type-state for each address, and a set of conditions on the
+  addresses. `split_exact` in `state/Alias.v` proves that the split into conditions is exact.
+- **The store, with an assumption about aliases.** The first paper analyzes the swap with the
+  assumption that `x` and `y` do not alias. Linking then checks the assumption. The abstract state
+  gives a set of abstract values to each `*x`.
+- **The store, with an inference.** The first paper compares linking with bi-abduction [CDOY09].
+  A summary from the unknown state needs no inference. A summary from a known state needs a state
+  that linking can add. Decide if the paper derives this analysis.
+- **The threads.** A thread-modular analysis is a candidate, for example [M14]. It analyzes 1
+  thread with a set of the writes of the other threads. This set is an abstraction of the
+  computations `Others m`. Check [M14] before the work starts.
 
-Work (Rocq):
+Work:
 
-- Add terms that allocate, read and write a location.
-- Make the unknown store a second generator. A denotation takes no environment and no store.
-- Let a leaf hold a value and a store. Let a call shadow hold the store at the call.
-- Add a branch node for the comparison of 2 locations. Linking selects the branch.
-- Keep the locations of a term apart from the locations of the unknown store. The names and the
-  renamings of `Nominal.v` are a base for this.
-- Extend the interpreter. Prove adequacy and the fact about 2 linkings with the store.
-- Derive the type-state analysis of the sketch as an instance of step 3.
+- Derive the type-state analysis from the soundness conditions, and write the instance in Rocq.
+- Derive the analysis of the swap in the document.
+- Derive the analysis of threads in the document.
+
+Done when: the type-state analysis is an instance in Rocq, and the document has the derivations
+for the swap and for threads.
+
+# Part C. The comparison
+
+## Step 10. LAGC semantics
+
+LAGC semantics [DHH+24] is the nearest framework. It also separates an abstract local level from
+a concrete global level. The facts in this step come from the preprint of 2022. Check them
+against the TOPLAS version.
+
+| Topic | LAGC semantics | Shadow semantics after Part A |
+|---|---|---|
+| an open program | The local level evaluates 1 statement to the next continuation marker. The marker holds the code of the rest, and the global level evaluates this code in a concrete state. | The denotation is for the whole open term. |
+| an unknown | A symbolic variable. The global level maps it to a concrete value. | A shadow. Linking also takes an environment that is open. |
+| functions | A global table of methods. A method can be recursive, but it is not a value. | Functions and modules are values. |
+| the store | Program variables, and fields that are private to an object. | Addresses are values. |
+| other threads | The marker keeps the code, and the global level runs it after the other threads. | A shadow for the state after each yield. |
+| a run with no end | An infinite trace. | No value. |
+| the states during a run | The trace has each state. | A run of a schedule has the state after each turn. |
+| messages and futures | Events, with a condition on the trace. | None. |
+
+The paper makes 3 statements from this table:
+
+1. **Linking.** The shadow semantics links an open denotation with an open environment, and 2
+   linkings agree with 1. The preprint has no counterpart of this fact.
+2. **A finite form of transition traces.** The preprint rejects the transition traces of [B96],
+   because they are infinitely large objects. It keeps the code in their place. A shadow for the
+   state after a yield stands for each possible store. So the denotation at 1 fuel is finite, and
+   it holds no code.
+3. **The language.** Functions and modules are values, and 2 functions can share a cell.
+
+The paper does not claim messages, futures or infinite runs. It says "more expressive" only for
+the part of LAGC that it translates.
+
+Work:
+
+- Translate the language of section 5 of the preprint. It has loops, shared variables, a parallel
+  composition, atomic blocks and procedure calls.
+- State the theorem. That is, each finite global trace has a schedule for which the translated
+  term goes through the same states, and the converse.
+- Prove the theorem in the document. Decide if the proof is also in Rocq. An Isabelle
+  mechanization of sections 2, 3 and 5 exists.
 
 Open points:
 
-- The answer of a call shadow has a value and a store. So the store after an unknown call is a
-  shadow, and each later read gives a shadow.
-- The number of comparisons grows with the number of writes. The semantics keeps each branch. An
-  abstraction can join the branches.
-- With a store, a recursive value is also possible through a location. The anchors stay for the
-  bindings.
-- Decide if a location is a value or 1 more form of weak value.
+- An assignment is 1 atomic step in LAGC, also when it reads 2 variables. A candidate for the
+  translation is a yield between 2 statements. Then each statement is 1 turn, and the states of
+  the LAGC trace are the states after the turns. So the theorem can need no decision about `Bot`.
+- An atomic block is then a part without a yield.
+- A procedure call starts a thread and does not wait for it. Its translation is `fork`.
 
-Done when: `denot/` proves adequacy and the fact about 2 linkings with the store, with no axiom.
-The type-state analysis is an instance of the framework.
+Done when: the document has the table, the translation and the proof.
 
-## Step 7. Threads
-
-The language gets threads. For the denotation of 1 thread, the other threads are unknown, as the
-environment is. This is the idea of the 2 levels of [DHH+24].
-
-Design points:
-
-- A term has more than 1 result. So a trace needs a choice node, and each fact about the result
-  becomes a fact about the set of results.
-- At each point where a different thread can run, the store changes in an unknown way. So the
-  denotation of a thread has a shadow for the store at each such point. Linking with the other
-  threads resolves these shadows.
-- Commit `aaef419` of this repository has a form of the semantics with multirelations. It is a
-  second option for the set of results.
-
-Work (Rocq and document):
-
-- Select the terms for threads. A parallel composition is an example.
-- Add the choice node. State the result of a trace as a set.
-- Make the interpreter give a set of results.
-- Prove adequacy and the fact about 2 linkings for sets of results.
-- Translate a concurrent language of [DHH+24]. Show that its local semantics and its global
-  semantics agree with the denotation and with linking.
-
-Done when: `denot/` proves the 2 facts for sets of results, and the document has the
-translation.
-
-Risk: this step is the largest. The proofs about 2 linkings are the longest part of `denot/`,
-and each proof changes. If the paper becomes too long, this step is a second paper.
-
-## Step 8. Related work
+## Step 11. Related work
 
 The paper must give a position for each of these.
 
-- **LAGC semantics [DHH+24].** It has the same 2 levels. A local semantics has symbolic values,
-  and a global composition makes the values concrete. It is for concurrent imperative languages.
-  It has no function values and no recursive modules. After steps 6 and 7 the shadow semantics
-  has the store and the threads also. The translation of step 7 supports the claim that the
-  shadow semantics is more expressive.
+- **LAGC without continuations [K19].** This is the nearest work to step 4. The meaning of a
+  method is a set of symbolic traces for each possible heap. After each suspension the rest of the
+  method runs in a fresh symbolic heap. The global level is an operational semantics, and the
+  systems have finite traces only. The language has active objects, and no function values. The
+  paper must say that the idea of an unknown store after a yield is not its own.
+- **Transition traces [B96] and higher-order languages [BHN16], [DKL22], [DKL25].** A denotational
+  semantics for functions, a store and threads exists. So the paper does not claim this
+  combination.
+  - [DKL22] and [DKL25] have functions as values, but no recursion. [DKL22] has fixed finite sets
+    of addresses and values.
+  - [DKL22] reports that [BHN16] has recursion and abstract addresses, and that its denotations
+    are infinite.
+  - In [B96] and [DKL22] a trace has concrete stores. In the shadow semantics 1 trace stands for
+    each possible store. The paper adds this finite form, linking, and the use for analysis.
+- **Cooperative threads [AP10].** This text has a semantics for threads with `yield`. It says that
+  code with preemption is code with a yield at each point, for a strong memory model. Its language
+  has no functions as values and no references. So `yield` as the only point of a switch is not
+  an idea of the paper.
 - **Compilation by abstract interpretation [LL24].** The analysis is generic in a domain
   signature. The free algebra over the signature gives a program as the result of the analysis.
-  A shadow is a term of such a free algebra, see step 3. The language of [LL24] has no function
+  A shadow is a term of such a free algebra, see step 6. The language of [LL24] has no function
   calls and no memory. Its only unknown is the store at the start, and it does not link 2
   results.
 - **Interaction trees [XZH+20].** An open program is a tree with call events, and a handler does
@@ -341,33 +614,39 @@ The paper must give a position for each of these.
   - linking as a function on denotations,
   - the fact about 2 linkings,
   - recursive modules,
+  - the unknown state,
   - the use for analysis.
-- **Function summaries [SP81].** See step 1.
-- **Symbolic execution with opaque values [THV12].** It is the interface method of step 4.
-- **Heap analyses [CDOY09], [MRV12].** After step 6 they are candidates for step 4.
+- **Function summaries [SP81].** See step 5.
+- **Symbolic execution with opaque values [THV12].** It is the interface method of step 7.
+- **Heap analyses [CDOY09], [MRV12].** They are candidates for step 9.
 
 ## Order of the work
 
-1. Step 3 for results, then the worst-case method of step 4, then step 5. This is the smallest
-   test of the claim.
-2. Step 1.
-3. Step 6, with the type-state analysis.
-4. Step 2, then the other methods of step 4.
-5. Step 7.
-6. Step 8.
+The steps are in the order of the work, with these exceptions:
+
+- Step 5 and the table of step 10 are document work. They can start at any time.
+- Step 7 needs step 3 only for the analyses of control flow.
 
 ## Decisions for the author
 
-- The number of papers: step 7 in the first paper, or in a second paper.
-- The number of passes: steps 2, 6 and 7 each change the traces and the proofs about 2 linkings.
-  The changes can come in 1 pass or in 3.
-- The form of a call record: in the guard of the call, or in a separate node.
-- The number of derivations of step 4 that have an instance in Rocq.
+- The size of a leaf: keep the copies of an unknown computation, or bind a name for it in the trace.
+- The state of a trace with no result: `Bot` alone, or `Bot` with a state.
+- The form of a call record, if step 7 needs it: an operation of the history, or a node of the
+  trace.
+- The derivations of steps 7 and 9 that have an instance in Rocq.
+- The proof of step 10: in the document only, or also in Rocq.
 
 ## References
 
-The references come from memory and from searches. Check each one before the paper cites it.
+This plan uses the text of [K19], parts of [AP10], [CC02], [DKL22] and [FS15], and the preprint of
+[DHH+24]. The
+other references come from memory and from searches. Check each one before the paper cites it.
 
+- [AP10] M. Abadi, G. Plotkin. A model of cooperative threads. arXiv 1009.2405, 2010.
+- [B96] S. Brookes. Full abstraction for a shared-variable parallel language. Information and
+  Computation 127(2), 1996.
+- [BHN16] N. Benton, M. Hofmann, V. Nigam. Effect-dependent transformations for concurrent
+  programs. PPDP 2016.
 - [BJ03] A. Banerjee, T. Jensen. Modular control-flow analysis with rank 2 intersection types.
   Mathematical Structures in Computer Science 13(1), 2003.
 - [CC02] P. Cousot, R. Cousot. Modular static program analysis. CC 2002, LNCS 2304.
@@ -376,11 +655,20 @@ The references come from memory and from searches. Check each one before the pap
 - [D96] O. Danvy. Type-directed partial evaluation. POPL 1996.
 - [DHH+24] C. C. Din, R. Hähnle, L. Henrio, E. B. Johnsen, V. K. I Pun, S. L. Tapia Tarifa.
   Locally abstract, globally concrete semantics of concurrent programming languages. TOPLAS
-  46(1), 2024.
+  46(1), 2024. The preprint is arXiv 2202.12195, 2022.
+- [DKL22] Y. Dvir, O. Kammar, O. Lahav. An algebraic theory for shared-state concurrency. APLAS
+  2022, LNCS 13658.
+- [DKL25] Y. Dvir, O. Kammar, O. Lahav. A Brookes-style denotational semantics for
+  release/acquire concurrency. TOPLAS, 2025.
 - [FF99] C. Flanagan, M. Felleisen. Componential set-based analysis. TOPLAS 21(2), 1999.
+- [FS15] H. Furusawa, G. Struth. Taming multirelations. arXiv 1501.05147, 2015.
 - [HIT25] HITrees: higher-order interaction trees. arXiv 2510.14558, 2025.
+- [K19] E. Kamburjan. Behavioral program logic and LAGC semantics without continuations
+  (technical report). arXiv 1904.13338, 2019.
 - [LL24] D. Lesbre, M. Lemerre. Compiling with abstract interpretation. PLDI 2024, PACMPL 8,
   article 162.
+- [M14] A. Miné. Relational thread-modular static value analysis by abstract interpretation.
+  VMCAI 2014.
 - [MRV12] R. Madhavan, G. Ramalingam, K. Vaswani. Modular heap analysis for higher-order
   programs. SAS 2012.
 - [SP81] M. Sharir, A. Pnueli. Two approaches to interprocedural data flow analysis. In Program

@@ -31,3 +31,10 @@ term has 2 unknowns, that is an environment and a state. The directory proves
 that the semantics agrees with an interpreter, for each finite schedule of the
 threads. See [state/README.md](state/README.md), and sections 2 and 3 of
 [doc/main.pdf](doc/main.pdf).
+
+## The framework for modular analyses ([analysis/](analysis/))
+
+The conditions for a sound modular analysis, as an abstraction of the semantics
+of `state/`. The directory proves that an analysis can analyze the parts of a
+program separately and link the results. See
+[analysis/README.md](analysis/README.md).

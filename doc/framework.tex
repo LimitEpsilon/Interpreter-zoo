@@ -1,0 +1,232 @@
+\section{Modular Analysis}\label{sec:framework}
+
+The key definition of a modular analysis is a sound abstraction of linking.
+A modular analysis analyzes the parts of a program separately, and these parts are open terms.
+Then it combines the abstract results of the parts.
+So the operation that it abstracts must apply to open terms.
+
+Linking is this operation, and shadows make its definition possible.
+A shadow holds an unknown part as data.
+So linking can take an open environment, an open state and an open trace, and its result can be open.
+The usual meaning of an open term is a function on closed environments.
+The application of this function needs a closed environment, so it does not combine 2 open parts.
+
+The directory \rocq{analysis/} holds the definitions and the proofs.
+Table~\ref{tab:rocq-framework} gives the Rocq names.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{ll}
+    Statement                                                & Rocq (\rocq{analysis/})                                  \\
+    \hline
+    Definition~\ref{def:sound} (sound analysis)              & \rocq{link\_sound}, \rocq{eval\_sound}                   \\
+    Definition~\ref{def:describes} (describes)               & \rocq{gives}, \rocq{shows}                               \\
+    Lemma~\ref{lem:linkkey} (evaluation from linking)        & \rocq{link\_key}                                         \\
+    Theorem~\ref{thm:modular} (modular analysis)             & \rocq{modular}, \rocq{orders}                            \\
+    Lemma~\ref{lem:free} (free instance)                     & \rocq{sig}, \rocq{den\_in}, \rocq{free}, \rocq{free\_denote} \\
+    Theorem~\ref{thm:operations} (soundness from operations) & \rocq{ops\_sound}, \rocq{denote\_sound}, \rocq{denote\_shows} \\
+    Theorem~\ref{thm:linked} (a linked program)              & \rocq{linked}                                            \\
+    Theorem~\ref{thm:worst} (the worst case)                 & \rocq{worst\_ok}, \rocq{worst\_link}, \rocq{worst\_result}
+  \end{tabular}
+  \caption{The statements about modular analyses and their Rocq names.}
+  \label{tab:rocq-framework}
+\end{table}
+
+\subsection{A Sound Analysis}
+
+An analysis has a set $\Abs{\Ctx}$ of abstract environments, a set $\Abs{\Mem}$ of abstract states and a set $\Abs{\Trace}$ of abstract traces.
+For each set it has a function $\gamma$.
+$\gamma(\Abs\sigma)$ is a set of environments, $\gamma(\Abs{m})$ is a set of states, and $\gamma(\Abs{t})$ is a set of traces.
+The elements of these sets can be open.
+An abstract object is \emph{sound} for each element of its set.
+Section~\ref{sec:abstract-state} gives 1 form of $\gamma$.
+There $\gamma(\Abs{v})$ is the set of each $v$ for which $\Abs{v}$ is sound.
+
+\begin{defini}[Sound analysis]\label{def:sound}
+  An analysis has 2 functions.
+  \begin{enumerate}
+    \item The \emph{abstract denotation} $\Abs{\sembracket{e}}\in\Abs\Trace$ is sound when $\den{e}{n}\in\gamma(\Abs{\sembracket{e}})$ for each $e$ and $n$.
+    \item The \emph{abstract linking} $(\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{t}\in\Abs\Trace$ is sound under this condition.
+          If $\sigma\in\gamma(\Abs\sigma)$, $m\in\gamma(\Abs{m})$ and $t\in\gamma(\Abs{t})$, then $(\sigma,m)\lk{n}t\in\gamma((\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{t})$ for each $n$.
+  \end{enumerate}
+\end{defini}
+
+The \emph{abstract evaluation} of $e$ in $\Abs\sigma$ and $\Abs{m}$ is $(\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{\sembracket{e}}$.
+
+\begin{lem}[Evaluation from linking]\label{lem:linkkey}
+  Let the 2 functions of an analysis be sound, and let $\bot\in\gamma(\Abs{t})$ for each $\Abs{t}$.
+  If $\sigma\in\gamma(\Abs\sigma)$ and $m\in\gamma(\Abs{m})$, then $\runb{n}(\sigma,m,\sembracket{e})\in\gamma((\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{\sembracket{e}})$ for each $n$.
+\end{lem}
+\begin{proof}
+  \pf\ $\runb{0}(\sigma,m,\sembracket{e})$ is $\bot$, and $\runb{n+1}(\sigma,m,\sembracket{e})$ is $(\sigma,m)\lk{n}\den{e}{n}$.
+\end{proof}
+
+\begin{defini}[Describes]\label{def:describes}
+  An abstract trace $\Abs{t}$ \emph{describes} an outcome of the interpreter in the world $W$ when some $t\in\gamma(\Abs{t})$ has this outcome in $W$.
+\end{defini}
+
+\begin{thm}[Modular analysis]\label{thm:modular}
+  Let the abstract linking and the abstract evaluation of an analysis be sound.
+  Let $\sigma_0\in\gamma(\Abs\sigma_0)$, $m_0\in\gamma(\Abs{m}_0)$, $\sigma\in\gamma(\Abs\sigma)$ and $m\in\gamma(\Abs{m})$.
+  Let $\sigma_0\stands{W}\rho_0$ and $m_0\stands{W}\mu_0$.
+  Let $\sigma\stands{(\rho_0,\mu_0)}\rho$ and $m\stands{(\rho_0,\mu_0)}\mu$.
+  \begin{enumerate}
+    \item $(\Abs\sigma_0,\Abs{m}_0)\Absrel\semlink((\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{\sembracket{e}})$ describes the outcome of $e$ in $\rho$ and $\mu$, in the world $W$.
+    \item Let $\sigma_1\in\gamma(\Abs\sigma_1)$ and $m_1\in\gamma(\Abs{m}_1)$ with $\sigma_1\stands{W}\rho$ and $m_1\stands{W}\mu$.
+          Then $(\Abs\sigma_1,\Abs{m}_1)\Absrel\semlink\Abs{\sembracket{e}}$ describes the same outcome in $W$.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{m1}{\pflet{$t=\runb{n}(\sigma,m,\sembracket{e})$ and $t'=(\sigma_0,m_0)\lk{n}t$, for a fuel $n$.}}
+  \step{m2}{$t\in\gamma((\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{\sembracket{e}})$, and $t'\in\gamma((\Abs\sigma_0,\Abs{m}_0)\Absrel\semlink((\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{\sembracket{e}}))$.}
+  \begin{proof}
+    \pf\ The abstract evaluation is sound, and then the abstract linking is sound.
+  \end{proof}
+  \step{m3}{From some fuel, $t'$ has the outcome of $e$ in the world $W$.}
+  \begin{proof}
+    \pf\ By Theorem~\ref{thm:outcome} for 2 linkings.
+  \end{proof}
+  \step{m4}{Statement 2 holds.}
+  \begin{proof}
+    \pf\ The abstract evaluation is sound.
+    By Theorem~\ref{thm:outcome}, $\runb{n}(\sigma_1,m_1,\sembracket{e})$ has the outcome of $e$ in $W$ from some fuel.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{m2}, \stepref{m3} and \stepref{m4}.
+  \end{proof}
+\end{proof}
+
+Statement 1 first runs $e$ in inputs with unknowns, and then it gives the unknowns.
+Statement 2 first links the inputs, and then it runs $e$.
+So an analysis can link the parts of a program in each order.
+
+Step $\langle1\rangle3$ of this proof loses nothing.
+So each loss of precision comes from the 2 functions of the analysis.
+The theorem does not compare the precision of the 2 orders.
+
+\subsection{An Analysis from Its Operations}
+
+The equations of the denotation use values, states and traces only through a small set of operations.
+Examples are the application, the read of a cell, the selection of a branch, and the run of a subterm.
+A \emph{signature} is these operations with their types.
+An \emph{instance} gives 5 sets and 1 function for each operation.
+The \emph{denotation in an instance} $A$ is the result of the equations with the functions of $A$.
+
+\begin{lem}[Free instance]\label{lem:free}
+  Let the \emph{free instance} at the fuel $n$ have the domains and the operations of the shadow semantics.
+  The denotation of $e$ in this instance is $\den{e}{n}$.
+\end{lem}
+\begin{proof}
+  \pf\ By induction on $e$.
+  The equations for a list of fields use that $\bindt$ is associative.
+\end{proof}
+
+An analysis is an instance with abstract values and abstract states.
+Then $\Abs{\sembracket{e}}$ is the denotation of $e$ in this instance.
+
+\begin{thm}[Soundness from operations]\label{thm:operations}
+  Let each operation of an instance be sound for the operation of the free instance at each fuel.
+  Then $\Abs{\sembracket{e}}$ is sound for each $e$.
+  It describes the outcome of $e$ in $\rho$ and $\mu$ in the world $(\rho,\mu)$, for each $\rho$ and $\mu$.
+\end{thm}
+\begin{proof}
+  \step{o1}{$\den{e}{n}\in\gamma(\Abs{\sembracket{e}})$ for each $n$.}
+  \begin{proof}
+    \pf\ By induction on $e$ with Lemma~\ref{lem:free}.
+    Each case is the condition on its operations.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{o1}.
+    By step $\langle1\rangle3$ of the proof of Theorem~\ref{thm:fwd-state}, $\den{e}{n}$ has the outcome in the world $(\rho,\mu)$ from some fuel.
+  \end{proof}
+\end{proof}
+
+3 decisions give the operations their form.
+\begin{itemize}
+  \item \textbf{Subterms.}
+        An operation on a subterm gets the term and its denotation.
+        So the abstract denotation is a recursion on the term, and each fixed point of an analysis is in its linking.
+        An abstract closure can hold the abstract denotation of its body as a function summary.
+  \item \textbf{Anchors.}
+        1 operation gives the entry of a recursive binding.
+        So an abstract value holds no anchor.
+  \item \textbf{Runs.}
+        The run of a subterm is linking.
+        So a sound abstract linking gives this operation, by Lemma~\ref{lem:linkkey}.
+\end{itemize}
+
+\begin{thm}[A linked program]\label{thm:linked}
+  Let the operations and the abstract linking of an instance be sound.
+  Let $\sigma\in\gamma(\Abs\sigma)$, $m\in\gamma(\Abs{m})$, $\sigma\stands{W}\rho$ and $m\stands{W}\mu$.
+  Take the abstract evaluation of $e_1$ in $\Abs\sigma$ and $\Abs{m}$.
+  Use its module and its state as the inputs of the abstract linking into $\Abs{\sembracket{e_2}}$.
+  The result describes the outcome of $e_1\synlink e_2$ in $\rho$ and $\mu$, in the world $W$.
+\end{thm}
+\begin{proof}
+  \step{p1}{\pflet{$t_n$ be the trace of 2 runs at the fuel $n$.
+    The first runs $e_1$ in $\sigma$ and $m$.
+    The second runs $e_2$ in the module and the state of the first.}}
+  \step{p2}{From some fuel, $t_n$ has the outcome of $e_1\synlink e_2$ in $W$.}
+  \begin{proof}
+    \pf\ By Theorem~\ref{thm:outcome} for $e_1$.
+    If $e_1$ stops, then $t_n$ stops in the same state.
+    If $e_1$ is done, use Theorem~\ref{thm:outcome} for $e_2$.
+  \end{proof}
+  \step{p3}{The abstract result is sound for $t_n$.}
+  \begin{proof}
+    \pf\ By Theorem~\ref{thm:operations} for $e_1$ and $e_2$, and by the soundness of the abstract linking.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{p2} and \stepref{p3}.
+  \end{proof}
+\end{proof}
+
+The abstract denotation of $e_2$ does not depend on $e_1$.
+So the analysis of a client does not read the module that it uses.
+
+\subsection{The Worst Case as an Instance}
+
+The worst-case method says nothing about a shadow.
+Its abstract values are $\top$ and $C/k$.
+$\top$ is sound for each value, and $C/k$ is sound for each value $C\:\overline{v}$ with $k$ fields.
+An abstract trace is an abstract value for all leaves, or $\bot$ when there is no leaf.
+The abstract linking is the identity on abstract traces.
+
+\begin{thm}[The worst case]\label{thm:worst}
+  The operations and the linking of this instance are sound.
+  Let $\Abs{\sembracket{e}}=C/k$, and let $\rho$ and $\mu$ be locally closed.
+  If the interpreter gives a value for $e$ in $\rho$ and $\mu$, then its constructor is $C$.
+\end{thm}
+\begin{proof}
+  \step{w1}{The abstract linking is sound.}
+  \begin{proof}
+    \pf\ Linking into $C\:\overline{v}$ keeps the constructor and the number of fields.
+    Linking into a branch node selects 1 of its branches.
+  \end{proof}
+  \step{w2}{The operations are sound.}
+  \begin{proof}
+    \pf\ An application, a read of a variable and a read of a cell give $\top$.
+    A branch on $\top$ gives the least abstract trace above the traces of all branches.
+    The run of a subterm is sound by \stepref{w1} and Lemma~\ref{lem:linkkey}.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{w2} and Theorem~\ref{thm:operations}, some leaf of $\den{e}{n}$ stands for the value.
+    This leaf has the constructor $C$, so the value has the constructor $C$.
+  \end{proof}
+\end{proof}
+
+\subsection{Limits}
+
+\begin{itemize}
+  \item \textbf{Calls.}
+        The theorems are about the outcome of a term.
+        An analysis of control flow is about each call during a run, so it needs a collecting semantics.
+  \item \textbf{Failure.}
+        The semantics has 1 form for ``no result''.
+        An analysis that reports a kind of failure needs a collecting semantics that separates the kinds.
+\end{itemize}
