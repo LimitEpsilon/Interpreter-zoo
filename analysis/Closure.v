@@ -28,14 +28,15 @@
     - The proof of [run_ok_all] uses the table [largest]. The denotation of the body of a
       function has the unknown environment at its start. The largest table describes
       this denotation, and linking it gives the facts of the table of the caller.
-    - The theorems are about the result of a term. They do not say that the table has
-      each environment in which a run enters a subterm.
+    - The theorems are about the result of a term. [Points.v] has the theorems about
+      the subterms that a run enters.
     - A closure of the domain holds the denotation of its body, and not the term. So
-      [covers] gives a term with the same denotation. *)
+      [covers] gives a label and a term with the same denotation. The parameter name
+      gives the label. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
   StandsFor Ops Unique Observer Forward Backward Adequacy.
-From Analysis Require Import Signature Framework Leaves Table.
+From Analysis Require Import Signature Framework Leaves Label Table.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -71,7 +72,8 @@ Section describes.
   with dv (Δ : list place) (v : vl) (p : place) {struct v} : Prop :=
     match v with
     | vl_exp σ => de Δ σ p | vl_sh s => ds Δ s p
-    | vl_clos x b σ => ∃ e, b = den e ∧ at_ t p (a_clos x e) ∧ de Δ σ (p_env (Fn x e))
+    | vl_clos x b σ => ∃ ℓ e, (x = par ℓ ∧ b = den (er e)) ∧ at_ t p (a_clos ℓ e) ∧
+        de Δ σ (p_env ℓ)
     | vl_cstr c vs => ∃ ps, at_ t p (a_con c ps) ∧ dl Δ vs ps
     | vl_ad _ => at_ t p a_ad
     end
@@ -114,7 +116,7 @@ Ltac dcase := match goal with
   | H : _ ∧ _ |- _ => destruct H | H : ∃ _, _ |- _ => destruct H
   | H : False |- _ => destruct H
   end.
-Ltac dgo := repeat dcase; eauto 7 with dd.
+Ltac dgo := repeat dcase; eauto 9 with dd.
 
 (** A larger table, more places of names and a longer list keep the description. *)
 Lemma d_mono t u Φ Ψ (I : incl t u) :
@@ -184,7 +186,8 @@ Proof.
     + exists a_mt. split; auto; discriminate.
     + destruct (ds_unk _ _ _ _ _ H) as [a K]. exists (a_sh a). split; auto; discriminate.
     + destruct H as [(q & _ & K) _]. exists (a_bd x q). split; auto; discriminate.
-  - right. destruct H as (e & _ & K & _). exists (a_clos x e). split; auto; discriminate.
+  - right. destruct H as (ℓ & e & _ & K & _). exists (a_clos ℓ e).
+    split; auto; discriminate.
   - right. destruct H as (ps & K & _). exists (a_con c ps). split; auto; discriminate.
 Qed.
 
@@ -383,8 +386,8 @@ Proof. destruct o; simpl; auto. Qed.
 Section link.
   Context (en : nv → st → body → trace (vl * st)) (lk : nv → st → vl → trace vl).
   Context (t u : tab) (r0 : place) (L : resolves t u r0).
-  Context (Hen : ∀ Φ σ m e, go u e → de u Φ [] σ (p_env e) → dm u Φ [] m →
-    leaves (good u Φ (p_out e)) (en σ m (den e))).
+  Context (Hen : ∀ Φ σ m e, go u e → de u Φ [] σ (p_env (lab e)) → dm u Φ [] m →
+    leaves (good u Φ (p_out (lab e))) (en σ m (den (er e)))).
   Context (Hlk : ∀ Φ σ m v p, de u Φ [] σ r0 → dm u Φ [] m → dv t Φ [] v p →
     leaves (fun v => dv u Φ [] v p) (lk σ m v)).
 
@@ -396,7 +399,7 @@ Section link.
     intros [E1 E2] Hf Ha Hm. destruct f as [σ|s|x b σ|c vs|k]; simpl; auto.
     - pose proof (ds_unk _ _ _ _ _ Hf) as K. split; [|intros r [_ G]];
         exists (c_call p q); simpl; auto 10.
-    - destruct Hf as (e & -> & A & Hs). destruct (E1 _ _ A) as (G & S & B).
+    - destruct Hf as (ℓ & e & [-> ->] & A & Hs). destruct (E1 _ _ A) as (G & S & B).
       eapply leaves_imp; [|apply Hen; [exact G| |exact Hm]].
       + intros y [Hy1 Hy2]. split; auto. intros r [G1 _].
         eapply dv_flows; [|exact Hy1]. apply (G1 _ _ A).
@@ -478,8 +481,8 @@ Section link.
     - intros [i|ℓ] p H; simpl; auto.
     - intros σ IH p H. eapply leaves_bind; [apply (IH _ H)|]. simpl. auto.
     - intros s IH p H. apply (IH _ H).
-    - intros x b σ IH p (e & -> & A & H). eapply leaves_bind; [apply (IH _ H)|].
-      intros σ' Hσ'. simpl. exists e. split; [auto|split; auto]. exact (La _ _ A).
+    - intros x b σ IH p (ℓ & e & E & A & H). eapply leaves_bind; [apply (IH _ H)|].
+      intros σ' Hσ'. simpl. exists ℓ, e. split; [exact E|split; auto]. exact (La _ _ A).
     - intros c vs IH p (ps & A & H). eapply leaves_bind; [apply (IH _ H)|].
       intros vs' Hvs'. simpl. exists ps. split; auto. exact (La _ _ A).
     - intros k p H. exact (La _ _ H).
@@ -511,8 +514,8 @@ End link.
 
 (** Linking keeps the place of each leaf. *)
 Lemma d_link_tr en lk t u r0 (L : resolves t u r0)
-  (Hen : ∀ Φ σ m e, go u e → de u Φ [] σ (p_env e) → dm u Φ [] m →
-    leaves (good u Φ (p_out e)) (en σ m (den e)))
+  (Hen : ∀ Φ σ m e, go u e → de u Φ [] σ (p_env (lab e)) → dm u Φ [] m →
+    leaves (good u Φ (p_out (lab e))) (en σ m (den (er e))))
   (Hlk : ∀ Φ σ m v p, de u Φ [] σ r0 → dm u Φ [] m → dv t Φ [] v p →
     leaves (fun v => dv u Φ [] v p) (lk σ m v)) Φ σ m r :
   de u Φ [] σ r0 → dm u Φ [] m →
@@ -537,169 +540,180 @@ Qed.
 Definition no (ℓ : nat) (p : place) : Prop := False.
 (** The statement for the linking into a denotation, at the fuel [n]. *)
 Definition run_ok (n : nat) : Prop := ∀ u, obeys u → ∀ Φ σ m e, go u e →
-  de u Φ [] σ (p_env e) → dm u Φ [] m → leaves (good u Φ (p_out e)) (linkb n σ m (den e)).
+  de u Φ [] σ (p_env (lab e)) → dm u Φ [] m →
+    leaves (good u Φ (p_out (lab e))) (linkb n σ m (den (er e))).
+
+(** A list of places has the length of the list of values. *)
+Lemma dl_len t Φ vs : ∀ ps, dl t Φ [] vs ps → List.length ps = vlen vs.
+Proof.
+  induction vs as [|v vs IH] using vls_ind1; intros [|p ps]; simpl; try tauto.
+  intros [_ H]. f_equal. auto.
+Qed.
 
 Section denote.
   Context (n : nat) (R : run_ok n) (t : tab) (C : obeys t) (B : base t c_init).
   (** The analysis enters [e] in the unknown environment. *)
-  Definition starts (e : tm) : Prop := go t e ∧ at_ t (p_env e) (a_sh (s_ans c_init)).
+  Definition starts (e : ltm) : Prop :=
+    go t e ∧ at_ t (p_env (lab e)) (a_sh (s_ans c_init)).
   Local Notation Good := (good t no).
   (** The unknown environment and the unknown state are described. *)
-  Lemma d_E0 Φ e : starts e → de t Φ [] E0 (p_env e).
+  Lemma d_E0 Φ e : starts e → de t Φ [] E0 (p_env (lab e)).
   Proof. intros [_ H]. simpl. exists c_init. simpl. auto. Qed.
   Lemma d_M0 Φ : dm t Φ [] M0.
   Proof. simpl. exists c_init. simpl. auto. Qed.
   Lemma here_starts E e : starts E → here t E e → starts e.
   Proof. intros [_ H] [G S]. split; auto. Qed.
   Lemma d_run Φ m e : starts e → dm t Φ [] m →
-    leaves (good t Φ (p_out e)) (linkb n E0 m (fun k => denote k e)).
+    leaves (good t Φ (p_out (lab e))) (linkb n E0 m (fun k => denote k (er e))).
   Proof. intros H Hm. apply (R t C); auto; [apply H|apply d_E0, H]. Qed.
 
   (** The rules for the variables of a pattern. *)
   Lemma d_bindV e c xs e' ps vs : starts e' → List.length ps = List.length xs →
     dl t no [] vs ps → (∀ i x, nth_error xs i = Some x →
-      at_ t (p_env e') (a_bd x (p_fld e c i)) ∧
-      (∀ q, nth_error ps i = Some q → flows t q (p_fld e c i))) →
-    de t no [] (bindV xs vs E0) (p_env e').
+      at_ t (p_env (lab e')) (a_bd x (p_fld (lab e) c i)) ∧
+      (∀ q, nth_error ps i = Some q → flows t q (p_fld (lab e) c i))) →
+    de t no [] (bindV xs vs E0) (p_env (lab e')).
   Proof.
     intros St. assert (∀ j xs ps vs, List.length ps = List.length xs → dl t no [] vs ps →
-      (∀ i x, nth_error xs i = Some x → at_ t (p_env e') (a_bd x (p_fld e c (j + i))) ∧
-        (∀ q, nth_error ps i = Some q → flows t q (p_fld e c (j + i)))) →
-      de t no [] (bindV xs vs E0) (p_env e')) as K; [|exact (K 0 xs ps vs)].
+      (∀ i x, nth_error xs i = Some x →
+        at_ t (p_env (lab e')) (a_bd x (p_fld (lab e) c (j + i))) ∧
+        (∀ q, nth_error ps i = Some q → flows t q (p_fld (lab e) c (j + i)))) →
+      de t no [] (bindV xs vs E0) (p_env (lab e'))) as K; [|exact (K 0 xs ps vs)].
     clear xs ps vs. intros j xs. revert j.
     induction xs as [|x xs IH]; intros j ps vs Hl D H.
     - simpl. apply (d_E0 no e' St).
     - destruct ps as [|p ps]; [discriminate|]. destruct vs as [|v vs]; [destruct D|].
       destruct D as [D1 D2]. cbn [bindV]. split.
       + destruct (H 0 x eq_refl) as [A S]. rewrite Nat.add_0_r in A, S.
-        exists (p_fld e c j). split; auto.
+        exists (p_fld (lab e) c j). split; auto.
         eapply dv_flows; [apply S; reflexivity|exact D1].
       + apply (IH (S j) ps vs); auto. intros i y N. specialize (H (S i) y N).
         rewrite Nat.add_succ_r in H. exact H.
   Qed.
-  Lemma d_bindD e c xs e' s : starts e' → ds t no [] s (p_out e) →
-    (∀ i x, nth_error xs i = Some x → at_ t (p_env e') (a_bd x (p_fld e c i)) ∧
-      flds t (p_out e) c i (p_fld e c i)) →
-    de t no [] (bindD xs s c 0 E0) (p_env e').
+  Lemma d_bindD e c xs e' s : starts e' → ds t no [] s (p_out (lab e)) →
+    (∀ i x, nth_error xs i = Some x →
+      at_ t (p_env (lab e')) (a_bd x (p_fld (lab e) c i)) ∧
+      flds t (p_out (lab e)) c i (p_fld (lab e) c i)) →
+    de t no [] (bindD xs s c 0 E0) (p_env (lab e')).
   Proof.
     intros St D. assert (∀ xs j, (∀ i x, nth_error xs i = Some x →
-      at_ t (p_env e') (a_bd x (p_fld e c (j + i))) ∧
-      flds t (p_out e) c (j + i) (p_fld e c (j + i))) →
-      de t no [] (bindD xs s c j E0) (p_env e')) as K; [|exact (K xs 0)].
+      at_ t (p_env (lab e')) (a_bd x (p_fld (lab e) c (j + i))) ∧
+      flds t (p_out (lab e)) c (j + i) (p_fld (lab e) c (j + i))) →
+      de t no [] (bindD xs s c j E0) (p_env (lab e'))) as K; [|exact (K xs 0)].
     clear xs. induction xs as [|x xs IH]; intros j H.
     - apply (d_E0 no e' St).
     - cbn [bindD]. split.
       + destruct (H 0 x eq_refl) as [A [_ F]]. rewrite Nat.add_0_r in A, F.
-        exists (p_fld e c j). split; auto. simpl. exists (p_out e). split; auto.
+        exists (p_fld (lab e) c j). split; auto. simpl. exists (p_out (lab e)).
+        split; auto.
         apply F. eapply ds_unk, D.
       + apply IH. intros i y N. specialize (H (S i) y N).
         rewrite Nat.add_succ_r in H. exact H.
   Qed.
-  Lemma dl_len Φ vs : ∀ ps, dl t Φ [] vs ps → List.length ps = vlen vs.
-  Proof.
-    induction vs as [|v vs IH] using vls_ind1; intros [|p ps]; simpl; try tauto.
-    intros [_ H]. f_equal. auto.
-  Qed.
 
   (** The leaves of the denotation are at the place of the term. *)
   Lemma d_denote :
-    (∀ e, starts e → leaves (Good (p_out e)) (denote n e)) ∧
-    (∀ es m, (∀ e, In e (tms_list es) → starts e) → dm t no [] m →
-      leaves (fun x => dl t no [] (fst x) (map p_out (tms_list es)) ∧ dm t no [] (snd x))
-        (denote_list n es m)) ∧
+    (∀ e, starts e → leaves (Good (p_out (lab e))) (denote n (er e))) ∧
+    (∀ es m, (∀ e, In e (ltms_list es) → starts e) → dm t no [] m →
+      leaves (fun x => dl t no [] (fst x) (map (fun e => p_out (lab e)) (ltms_list es)) ∧
+        dm t no [] (snd x))
+        (denote_list n (ers es) m)) ∧
     (∀ bs E e m, starts E → dm t no [] m →
-      (∀ c xs e', In (c, xs, e') (brs_list bs) → here t E e' ∧
-        flows t (p_out e') (p_out E) ∧
-        ∀ i x, nth_error xs i = Some x → at_ t (p_env e') (a_bd x (p_fld e c i)) ∧
-          flds t (p_out e) c i (p_fld e c i)) →
-      (∀ c vs, dv t no [] (vl_cstr c vs) (p_out e) →
-        leaves (Good (p_out E)) (denote_sel n c vs m bs)) ∧
-      (∀ s, ds t no [] s (p_out e) →
-        Forall (fun b => leaves (Good (p_out E)) (snd b)) (denote_brs n s m bs))).
+      (∀ c xs e', In (c, xs, e') (lbrs_list bs) → here t E e' ∧
+        flows t (p_out (lab e')) (p_out (lab E)) ∧
+        ∀ i x, nth_error xs i = Some x →
+          at_ t (p_env (lab e')) (a_bd x (p_fld (lab e) c i)) ∧
+          flds t (p_out (lab e)) c i (p_fld (lab e) c i)) →
+      (∀ c vs, dv t no [] (vl_cstr c vs) (p_out (lab e)) →
+        leaves (Good (p_out (lab E))) (denote_sel n c vs m (erb bs))) ∧
+      (∀ s, ds t no [] s (p_out (lab e)) →
+        Forall (fun b => leaves (Good (p_out (lab E))) (snd b))
+          (denote_brs n s m (erb bs)))).
   Proof.
-    apply tm_mutind.
-    - intros x H. pose proof (C _ (proj1 H)) as S. simpl. unfold demand. simpl.
-      split; [|apply d_M0]. simpl. exists (p_env (Var x)). split; [apply (d_E0 no _ H)|].
+    apply ltm_mutind.
+    - intros ℓ x H. pose proof (C _ (proj1 H)) as S. simpl. unfold demand. simpl.
+      split; [|apply d_M0]. simpl. exists (p_env ℓ). split; [apply (d_E0 no _ H)|].
       apply S. eexists. apply H.
-    - intros x e _ H. pose proof (C _ (proj1 H)) as S. simpl. split; [|apply d_M0].
-      simpl. exists e. split; [reflexivity|]. split; [exact S|]. apply (d_E0 no _ H).
-    - intros e1 IH1 e2 IH2 H. destruct (C _ (proj1 H)) as (S1 & S2 & S3 & S4).
-      cbn [denote]. eapply leaves_bind; [apply IH1, (here_starts _ _ H S1)|].
+    - intros ℓ e _ H. pose proof (C _ (proj1 H)) as S. simpl. split; [|apply d_M0].
+      simpl. exists ℓ, e. split; [auto|]. split; [exact S|]. apply (d_E0 no _ H).
+    - intros ℓ e1 IH1 e2 IH2 H. destruct (C _ (proj1 H)) as (S1 & S2 & S3 & S4).
+      cbn [er denote]. eapply leaves_bind; [apply IH1, (here_starts _ _ H S1)|].
       intros [f m1] [Hf Hm1]. eapply leaves_bind;
         [apply d_run; [apply (here_starts _ _ H S2)|exact Hm1]|].
       intros [a m2] [Ha Hm2]. unfold app. eapply leaves_bind.
       + apply (d_ap (linkb n) t); [|exact S3|exact Hf|exact Ha|exact Hm2].
         intros Φ σ m e. apply (R t C).
-      + intros [v m'] [K1 K2]. assert (Good (p_out (App e1 e2)) (v, m')) as G.
+      + intros [v m'] [K1 K2]. assert (Good (p_out ℓ) (v, m')) as G.
         { split; auto. }
         destruct f; try exact G. apply leaves_demand. exact G.
-    - intros e1 IH1 e2 IH2 H. destruct (C _ (proj1 H)) as (S1 & S2 & S3 & S4).
-      cbn [denote]. eapply leaves_bind; [apply IH1, (here_starts _ _ H S1)|].
+    - intros ℓ e1 IH1 e2 IH2 H. destruct (C _ (proj1 H)) as (S1 & S2 & S3 & S4).
+      cbn [er denote]. eapply leaves_bind; [apply IH1, (here_starts _ _ H S1)|].
       intros [v m1] [Hv Hm1]. eapply leaves_bind;
         [apply leaves_oret; intros σ E; exact (d_to_nv _ _ _ _ _ Hv E)|].
       intros σ Hσ. apply leaves_demand. eapply leaves_imp; [|apply (R t C no)]; auto.
       + intros x. apply good_flows, S4.
       + eapply de_flows; eauto.
-    - intros H. pose proof (C _ (proj1 H)) as S. simpl. split; [exact S|apply d_M0].
-    - intros x e1 IH1 e2 IH2 H.
-      destruct (C _ (proj1 H)) as (S1 & S2 & S3 & S4 & S5 & S6). cbn [denote].
-      set (Φ := fun (ℓ : nat) q => ℓ = 1 ∧ q = p_out e1).
-      eapply leaves_bind with (P := good t Φ (p_out e1)).
+    - intros ℓ H. pose proof (C _ (proj1 H)) as S. simpl. split; [exact S|apply d_M0].
+    - intros ℓ x e1 IH1 e2 IH2 H.
+      destruct (C _ (proj1 H)) as (S1 & S2 & S3 & S4 & S5 & S6). cbn [er denote].
+      set (Φ := fun (i : nat) q => i = 1 ∧ q = p_out (lab e1)).
+      eapply leaves_bind with (P := good t Φ (p_out (lab e1))).
       { unfold killg. eapply leaves_tmap; [|intros a Ha; exact Ha].
         apply (R t C); [apply S1| |apply d_M0]. split.
-        - exists (p_out e1). split; [right; split; auto|exact S3].
+        - exists (p_out (lab e1)). split; [right; split; auto|exact S3].
         - apply d_E0, (here_starts _ _ H S1). }
       intros [v1 m1] [Hv1 Hm1]. simpl in Hv1, Hm1. cbv zeta.
       set (u := wvl_mu (su_vl (cl 1) 0 v1)).
-      assert (dw t no [] u (p_out e1)) as Hu.
+      assert (dw t no [] u (p_out (lab e1))) as Hu.
       { simpl. eapply d_close; [| | |exact Hv1]; [discriminate|intros q [_ X]; exact X|].
-        intros ℓ q X [Y _]. tauto. }
+        intros i q X [Y _]. tauto. }
       eapply leaves_bind.
       { apply (R t C no _ _ e2); [apply S2| |].
-        - split; [exists (p_out e1); auto|]. apply d_E0, (here_starts _ _ H S2).
-        - eapply d_plug; [|discriminate|exact Hu|exact Hm1]. intros ℓ q X. exact X. }
+        - split; [exists (p_out (lab e1)); auto|]. apply d_E0, (here_starts _ _ H S2).
+        - eapply d_plug; [|discriminate|exact Hu|exact Hm1]. intros i q X. exact X. }
       intros [v2 m2] [Hv2 Hm2]. eapply leaves_bind;
         [apply leaves_oret; intros σ E; exact (d_to_nv _ _ _ _ _ Hv2 E)|].
       intros σ Hσ. apply leaves_demand. split; [|exact Hm2]. cbn [fst]. split.
-      + exists (p_out e1). auto.
+      + exists (p_out (lab e1)). auto.
       + eapply de_flows; [exact S5|exact Hσ].
-    - intros c es IH H. destruct (C _ (proj1 H)) as (S1 & S2). cbn [denote].
+    - intros ℓ c es IH H. destruct (C _ (proj1 H)) as (S1 & S2). cbn [er denote].
       eapply leaves_bind; [apply IH; [|apply d_M0]|].
       + intros e He. apply (here_starts _ _ H), S1, He.
-      + intros [vs m] [K1 K2]. split; [|exact K2]. exists (map p_out (tms_list es)). auto.
-    - intros e IH bs IHb H. destruct (C _ (proj1 H)) as (S1 & S2). cbn [denote].
+      + intros [vs m] [K1 K2]. split; [|exact K2].
+        exists (map (fun e => p_out (lab e)) (ltms_list es)). auto.
+    - intros ℓ e IH bs IHb H. destruct (C _ (proj1 H)) as (S1 & S2). cbn [er denote].
       eapply leaves_bind; [apply IH, (here_starts _ _ H S1)|]. intros [v m] [Hv Hm].
-      destruct (IHb (Case e bs) e m H Hm S2) as [K1 K2]. destruct v; simpl; auto.
-      apply (leaves_match _ s (denote_brs n s m bs)). apply K2. exact Hv.
-    - intros e IH H. destruct (C _ (proj1 H)) as (S1 & S2 & S3). cbn [denote].
+      destruct (IHb (LCase ℓ e bs) e m H Hm S2) as [K1 K2]. destruct v; simpl; auto.
+      apply (leaves_match _ s (denote_brs n s m (erb bs))). apply K2. exact Hv.
+    - intros ℓ e IH H. destruct (C _ (proj1 H)) as (S1 & S2 & S3). cbn [er denote].
       eapply leaves_bind; [apply IH, (here_starts _ _ H S1)|]. intros [v m] [Hv Hm].
       split; [apply d_new; auto|]. simpl. split; auto. eapply dv_flows; eauto.
-    - intros e IH H. destruct (C _ (proj1 H)) as (S1 & S2). cbn [denote].
+    - intros ℓ e IH H. destruct (C _ (proj1 H)) as (S1 & S2). cbn [er denote].
       eapply leaves_bind; [apply IH, (here_starts _ _ H S1)|]. intros [a m] [Ha Hm].
       pose proof (d_look _ _ _ _ _ _ Ha S2 Hm) as K. unfold dr.
       cbn [fst snd] in K. destruct (look m a) as [v|s|]; [|cbn [bind]|exact I].
       + split; [exact K|exact Hm].
       + apply leaves_demand. split; [exact K|exact Hm].
-    - intros e1 IH1 e2 IH2 H. destruct (C _ (proj1 H)) as (S1 & S2 & S3 & S4 & S5).
-      cbn [denote]. eapply leaves_bind; [apply IH1, (here_starts _ _ H S1)|].
+    - intros ℓ e1 IH1 e2 IH2 H. destruct (C _ (proj1 H)) as (S1 & S2 & S3 & S4 & S5).
+      cbn [er denote]. eapply leaves_bind; [apply IH1, (here_starts _ _ H S1)|].
       intros [a m1] [Ha Hm1]. eapply leaves_bind;
         [apply d_run; [apply (here_starts _ _ H S2)|exact Hm1]|].
       intros [v m2] [Hv Hm2]. eapply leaves_bind; [apply any|]. intros v' _.
-      assert (Good (p_out (Put e1 e2)) (v, st_put m2 a v)) as G.
+      assert (Good (p_out ℓ) (v, st_put m2 a v)) as G.
       { split; [eapply dv_flows; eauto|]. simpl. split; [exact Hm2|].
-        split; [exists (p_out e1); auto|eapply dv_flows; eauto]. }
+        split; [exists (p_out (lab e1)); auto|eapply dv_flows; eauto]. }
       destruct (look m2 a); try exact G. apply leaves_demand. exact G.
-    - intros H. pose proof (C _ (proj1 H)) as S. split.
+    - intros ℓ H. pose proof (C _ (proj1 H)) as S. split.
       + apply d_pick; [apply d_M0|exact S].
       + apply d_M0.
-    - intros e IH H. destruct (C _ (proj1 H)) as (S1 & S2 & S3). cbn [denote].
+    - intros ℓ e IH H. destruct (C _ (proj1 H)) as (S1 & S2 & S3). cbn [er denote].
       eapply leaves_bind; [apply IH, (here_starts _ _ H S1)|]. intros [v m] [Hv Hm].
       split; [exists []; simpl; auto|]. simpl. split; auto. eapply dv_flows; eauto.
-    - intros H. destruct (C _ (proj1 H)) as (S1 & S2 & S3). cbn [denote].
+    - intros ℓ H. destruct (C _ (proj1 H)) as (S1 & S2 & S3). cbn [er denote].
       apply leaves_demand. split; exists c_others; simpl; repeat split; auto;
         exists c_init; simpl; auto.
     - intros m _ Hm. simpl. auto.
-    - intros e IH es IHs m H Hm. cbn [denote_list].
+    - intros e IH es IHs m H Hm. cbn [ers denote_list].
       eapply leaves_bind; [apply d_run; [apply H; left; auto|exact Hm]|].
       intros [v m1] [Hv Hm1].
       eapply leaves_bind; [apply IHs; [intros e' He'; apply H; right; auto|exact Hm1]|].
@@ -710,18 +724,18 @@ Section denote.
       { intros c0 xs0 e0 Hi. apply H. right. exact Hi. }
       destruct (H c xs e' (or_introl eq_refl)) as (S1 & S2 & S3).
       pose proof (here_starts _ _ HE S1) as St. split.
-      + intros c0 vs Hv. cbn [denote_sel].
+      + intros c0 vs Hv. cbn [erb denote_sel].
         destruct (String.eqb_spec c0 c) as [->|]; [|apply K1, Hv].
         destruct (Nat.eqb_spec (vlen vs) (List.length xs)) as [Hl|]; [|apply K1, Hv].
         cbn [andb].
         eapply leaves_imp; [|apply (R t C no)]; [intros x; apply good_flows, S2|..].
         * apply St.
         * destruct Hv as (ps & A & D). apply (d_bindV e c xs e' ps vs St); auto.
-          -- rewrite (dl_len _ _ _ D). exact Hl.
+          -- rewrite (dl_len t _ _ _ D). exact Hl.
           -- intros i x N. destruct (S3 i x N) as [A' F]. split; auto.
              intros q Nq. exact (proj1 F ps q A Nq).
         * exact Hm.
-      + intros s Hs. cbn [denote_brs]. constructor; [|apply K2, Hs]. cbn [snd].
+      + intros s Hs. cbn [erb denote_brs]. constructor; [|apply K2, Hs]. cbn [snd].
         eapply leaves_imp; [|apply (R t C no)]; [intros x; apply good_flows, S2|..].
         * apply St.
         * apply (d_bindD e c xs e' s St Hs S3).
@@ -751,14 +765,15 @@ Proof.
   induction n as [n IH] using lt_wf_ind. destruct n as [|n]; intros u C Φ σ m e G Hσ Hm.
   - rewrite linkb_0. exact I.
   - rewrite linkb_S.
-    apply (d_link_tr (linkb n) (linkv n) (largest u (p_env e)) u (p_env e)); auto.
+    apply (d_link_tr (linkb n) (linkv n) (largest u (p_env (lab e))) u (p_env (lab e)));
+      auto.
     + apply resolves_largest.
     + intros Ψ σ1 m1 e1. apply (IH n); auto.
     + apply lk_ok; auto using resolves_largest.
-    + assert (starts (largest u (p_env e)) e) as St.
+    + assert (starts (largest u (p_env (lab e))) e) as St.
       { split; [exact G|]. intros a K. exact K. }
       eapply leaves_imp; [|exact (proj1 (d_denote n (IH n (Nat.lt_succ_diag_r n))
-        (largest u (p_env e)) (obeys_largest _ _ C) I) e St)].
+        (largest u (p_env (lab e))) (obeys_largest _ _ C) I) e St)].
       intros x [H1 H2]. split.
       * eapply dv_mono; [| | |exact H1]; auto with dd. intros ? ? _ [].
       * eapply dm_mono; [| | |exact H2]; auto with dd. intros ? ? _ [].
@@ -778,7 +793,7 @@ Proof.
   - eapply dm_mono; eauto with dd.
 Qed.
 (** The abstract denotation is sound at each fuel. *)
-Theorem cfa_den_ok e n : cgt (denote n e) (cfa_den e).
+Theorem cfa_den_ok e n : cgt (denote n (er e)) (cfa_den e).
 Proof.
   destruct (least_den e) as (G & S & B & C).
   exact (proj1 (d_denote n (run_ok_all n) _ C B) e (conj G S)).
@@ -795,31 +810,32 @@ Proof.
   - eapply dm_mono; [exact I2| | |exact Hm]; auto with dd.
 Qed.
 (** The abstract evaluation is sound. *)
-Theorem cfa_eval_ok : eval_sound cge cgm cgt cfa_eval.
+Theorem cfa_eval_ok : eval_sound er cge cgm cgt cfa_eval.
 Proof.
   intros n e σ m σ' m' H1 H2.
   apply (leaves_good _ _ _ _ (proj2 (cfa_no_loss e σ' m'))).
-  apply (link_key cge cgm cgt cfa_den cfa_link); auto;
+  apply (link_key er cge cgm cgt cfa_den cfa_link); auto;
     [intros a; exact I| |exact cfa_link_ok].
   intros k e'. apply cfa_den_ok.
 Qed.
 
 (** ** Separate analysis of the 2 parts of a link *)
 
-(** The cfa_result for [Link e1 e2], from the results for [e1] and for [e2]. *)
+(** The result for [Link e1 e2], from the results for [e1] and for [e2]. *)
 Definition join (t1 t2 : ares) : ares := cfa_link t1 (fst t1) t2.
 (** The separate analysis is sound. *)
-Theorem join_ok e1 e2 n : cgt (denote n (Link e1 e2)) (join (cfa_den e1) (cfa_den e2)).
+Theorem join_ok ℓ e1 e2 n : cgt (denote n (er (LLink ℓ e1 e2)))
+  (join (cfa_den e1) (cfa_den e2)).
 Proof.
   cbn [denote]. eapply leaves_bind; [apply (cfa_den_ok e1 n)|]. intros [v m1] [Hv Hm].
   eapply leaves_bind; [apply leaves_oret; intros σ E; exact (d_to_nv _ _ _ _ _ Hv E)|].
   intros σ Hσ. apply leaves_demand.
-  apply (link_key cge cgm cgt cfa_den cfa_link);
+  apply (link_key er cge cgm cgt cfa_den cfa_link);
     [intros a; exact I|intros k e; apply cfa_den_ok|
     exact cfa_link_ok|exact Hσ|exact Hm].
 Qed.
 (** The separate analysis is at least as precise as the analysis of the link. *)
-Theorem join_no_loss e1 e2 (T := cfa_den (Link e1 e2))
+Theorem join_no_loss ℓ e1 e2 (T := cfa_den (LLink ℓ e1 e2))
   (J := join (cfa_den e1) (cfa_den e2)) :
   incl (fst J) (fst T) ∧ flows (fst T) (snd J) (snd T).
 Proof.
@@ -828,21 +844,21 @@ Proof.
     assert (incl (fst (cfa_den e1)) w) as I1.
     { apply lfp_incl. split; [apply H1|split; [apply H1, S|auto]]. }
     apply lfp_incl. split; [|split; [|split]]; auto.
-    apply (resolves_down _ _ (p_env e2)); auto.
-    apply (resolves_incl _ (largest w (p_env e2))); [|apply resolves_largest].
+    apply (resolves_down _ _ (p_env (lab e2))); auto.
+    apply (resolves_incl _ (largest w (p_env (lab e2)))); [|apply resolves_largest].
     apply lfp_incl. split; [|split; [|split]]; simpl; auto using obeys_largest.
     intros a K. exact K.
   - intros a K w Hw. destruct Hw as (G & S & B & C). apply (C _ G). apply K.
     split; [|split; [|split]]; auto.
 Qed.
 
-(** ** The cfa_result of the interpreter *)
+(** ** The result of the interpreter *)
 
 (** The place [p] has the constructor, the function or the kind of the value [r]. *)
 Definition covers (t : tab) (p : place) (r : rvl) : Prop :=
   match r with
   | r_exp rnil => at_ t p a_mt | r_exp (rcons x _ _) => ∃ q, at_ t p (a_bd x q)
-  | r_clos x e _ => ∃ e', den e' = den e ∧ at_ t p (a_clos x e')
+  | r_clos x e _ => ∃ ℓ e', (x = par ℓ ∧ den e = den (er e')) ∧ at_ t p (a_clos ℓ e')
   | r_cstr c _ => ∃ ps, at_ t p (a_con c ps) | r_ad _ => at_ t p a_ad
   end.
 (** A described value gives the kind of the value that it stands for, or the place is
@@ -855,7 +871,7 @@ Proof.
     + right. split; [eapply ds_unk, D|]. intros ->. eapply (R_empty J), H.
     + destruct D as [(q & _ & D) _]. eauto.
   - right. split; [eapply ds_unk, D|]. intros ->. eapply (R_empty J), H.
-  - destruct D as (e' & E & A & _). eauto.
+  - destruct D as (ℓ & e' & E & A & _). eauto.
   - destruct D as (ps & A & _). eauto.
   - auto.
 Qed.
@@ -866,20 +882,22 @@ Proof.
   intros (T & G & J & F). destruct (done_leaf _ _ _ _ _ _ F G) as ([v m] & [L _] & D & _).
   eapply dv_covers; eauto.
 Qed.
-(** Each table that obeys the rules describes the cfa_result. *)
+(** Each table that obeys the rules describes the result. *)
 Theorem cfa_result t1 u σ m ρ μ σ' m' k e r μ' : means None σ m ρ μ → cge σ σ' →
   cgm m m' →
-  is_den e t1 → is_link σ' m' t1 u → ev k e ρ μ = Some (Done r μ') → covers u (p_out e) r.
+  is_den e t1 → is_link σ' m' t1 u → ev k (er e) ρ μ = Some (Done r μ') →
+    covers u (p_out (lab e)) r.
 Proof.
   intros M H1 H2 D L E. destruct L as (I1 & I2 & L & C).
   assert (incl (fst (cfa_link σ' m' (cfa_den e))) u) as I.
   { apply lfp_incl. split; [|split; [|split]]; auto.
     eapply resolves_incl; [|exact L]. apply lfp_incl, D. }
-  destruct (eval_shows cge cgm cgt (fun e σ' m' => cfa_link σ' m' (cfa_den e))) with
+  destruct (eval_shows er cge cgm cgt (fun e σ' m' => cfa_link σ' m' (cfa_den e))) with
     (W := @None (renv * rst)) (σ := σ) (m := m) (ρ := ρ) (μ := μ) (σ' := σ') (m' := m')
     (k := k) (e := e) (o := Done r μ') as (T & G & F); auto; [|exact Logic.I|].
   - apply link_key;
       [intros a; exact Logic.I|intros n e'; apply cfa_den_ok|exact cfa_link_ok].
-  - destruct (shows_covers None (u, p_out e) r μ') as [K|[_ K]]; [|exact K|congruence].
+  - destruct (shows_covers None (u, p_out (lab e)) r μ') as [K|[_ K]];
+      [|exact K|congruence].
     exists T. split; [|exact F]. apply (leaves_good _ _ _ _ I), G.
 Qed.

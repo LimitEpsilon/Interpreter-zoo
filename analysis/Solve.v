@@ -15,8 +15,9 @@
     - [den_solved], [link_solved], [eval_solved]: a list that passes the test is a table
       with the property of the analysis.
     - [solved_result]: 2 lists that pass the test cover the result of the interpreter.
-    - The examples show a separate analysis that is more precise than the analysis of
-      the whole program.
+    - [solved_points]: 2 lists that pass the test cover each subterm that a run enters.
+    - The examples import a stored table with a shift of its labels, and they show the
+      loss of precision without the shift.
 
     ** Notes
 
@@ -24,22 +25,22 @@
       table is the smallest table. The test is sufficient for soundness. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference StandsFor.
-From Analysis Require Import Framework Table Closure.
+From Analysis Require Import Framework Label Table Closure Shift Points Program Import.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 
 (** Equality is decidable. *)
-Lemma tm_dec : ∀ a b : tm, {a = b} + {a ≠ b}
-with tms_dec : ∀ a b : tms, {a = b} + {a ≠ b}
-with brs_dec : ∀ a b : branches, {a = b} + {a ≠ b}.
+Lemma ltm_dec : ∀ a b : ltm, {a = b} + {a ≠ b}
+with ltms_dec : ∀ a b : ltms, {a = b} + {a ≠ b}
+with lbrs_dec : ∀ a b : lbrs, {a = b} + {a ≠ b}.
 Proof.
-  - decide equality; apply string_dec.
+  - decide equality; try apply string_dec; apply Nat.eq_dec.
   - decide equality.
   - decide equality; [apply (list_eq_dec string_dec)|apply string_dec].
 Defined.
 Lemma place_dec (a b : place) : {a = b} + {a ≠ b}.
-Proof. decide equality; try apply tm_dec; [apply Nat.eq_dec|apply string_dec]. Defined.
+Proof. decide equality; try apply string_dec; apply Nat.eq_dec. Defined.
 Lemma acomp_dec (a b : acomp) : {a = b} + {a ≠ b}.
 Proof. decide equality; apply place_dec. Defined.
 Lemma ashd_dec (a b : ashd) : {a = b} + {a ≠ b}.
@@ -49,17 +50,17 @@ Proof.
 Defined.
 Lemma atom_dec (a b : atom) : {a = b} + {a ≠ b}.
 Proof.
-  decide equality; try apply string_dec; try apply tm_dec; try apply place_dec;
-    try apply ashd_dec. apply (list_eq_dec place_dec).
+  decide equality; try apply string_dec; try apply ltm_dec; try apply place_dec;
+    try apply ashd_dec; try apply Nat.eq_dec. apply (list_eq_dec place_dec).
 Defined.
 
 (** The facts of a table. *)
-Inductive fact := f_at (p : place) (a : atom) | f_base (c : acomp) | f_go (e : tm)
+Inductive fact := f_at (p : place) (a : atom) | f_base (c : acomp) | f_go (e : ltm)
   | f_pad (p : place).
 Lemma fact_dec (a b : fact) : {a = b} + {a ≠ b}.
 Proof.
   decide equality; try apply atom_dec; try apply place_dec; try apply acomp_dec;
-    apply tm_dec.
+    apply ltm_dec.
 Defined.
 
 (** The table of a list of facts. *)
@@ -83,10 +84,11 @@ Section need.
     | _ => false end) l.
   Definition if_open (f : fact) : list fact := if isopn then [f] else [].
   Definition n_enters (p q : place) : list fact := flat_map (fun a => match a with
-    | a_clos x e => f_go e :: f_at (p_env e) (a_bd x q) :: cp (p_env (Fn x e)) (p_env e)
+    | a_clos x e => f_go e :: f_at (p_env (lab e)) (a_bd (par x) q) :: cp (p_env x)
+      (p_env (lab e))
     | a_sh _ => [f_base (c_call p q)] | _ => [] end) (atoms p).
   Definition n_gives (p q r : place) : list fact := flat_map (fun a => match a with
-    | a_clos _ e => cp (p_out e) r | a_sh _ => [f_at r (a_sh (s_ans (c_call p q)))]
+    | a_clos _ e => cp (p_out (lab e)) r | a_sh _ => [f_at r (a_sh (s_ans (c_call p q)))]
     | _ => [] end) (atoms p).
   Definition n_reads (p : place) (x : var) (r : place) : list fact :=
     flat_map (fun a => match a with
@@ -106,37 +108,42 @@ Section need.
       (f_at r (a_sh s_pick)).
   Definition n_waits (r : place) : list fact :=
     [f_at r (a_con "unit" []); f_at r (a_sh (s_ans c_others))].
-  Definition n_here (E e : tm) : list fact := f_go e :: cp (p_env E) (p_env e).
-  Fixpoint n_xs (e e' : tm) (c : cstr) (i : nat) (xs : list var) : list fact :=
+  Definition n_here (E e : ltm) : list fact :=
+    f_go e :: cp (p_env (lab E)) (p_env (lab e)).
+  Fixpoint n_xs (e e' : ltm) (c : cstr) (i : nat) (xs : list var) : list fact :=
     match xs with
     | [] => []
-    | x :: xs => f_at (p_env e') (a_bd x (p_fld e c i)) ::
-        n_flds (p_out e) c i (p_fld e c i) ++ n_xs e e' c (S i) xs
+    | x :: xs => f_at (p_env (lab e')) (a_bd x (p_fld (lab e) c i)) ::
+        n_flds (p_out (lab e)) c i (p_fld (lab e) c i) ++ n_xs e e' c (S i) xs
     end.
   (** The facts that the rule for a term needs. *)
-  Definition n_step (E : tm) : list fact :=
+  Definition n_step (E : ltm) : list fact :=
+    let out := p_out (lab E) in
     match E with
-    | Var x => n_reads (p_env E) x (p_out E)
-    | Fn x e => [f_at (p_out E) (a_clos x e)]
-    | App e1 e2 => n_here E e1 ++ n_here E e2 ++ n_enters (p_out e1) (p_out e2) ++
-        n_gives (p_out e1) (p_out e2) (p_out E)
-    | Link e1 e2 => n_here E e1 ++ f_go e2 :: cp (p_out e1) (p_env e2) ++
-        cp (p_out e2) (p_out E)
-    | Mt => [f_at (p_out E) a_mt]
-    | Bind x e1 e2 => n_here E e1 ++ n_here E e2 ++ f_at (p_env e1) (a_bd x (p_out e1)) ::
-        f_at (p_env e2) (a_bd x (p_out e1)) :: cp (p_out e2) (p_out E) ++
-        [f_at (p_out E) (a_bd x (p_out e1))]
-    | Cstr c es => flat_map (n_here E) (tms_list es) ++
-        [f_at (p_out E) (a_con c (map p_out (tms_list es)))]
-    | Case e bs => n_here E e ++ flat_map (fun '(c, xs, e') => n_here E e' ++
-        cp (p_out e') (p_out E) ++ n_xs e e' c 0 xs) (brs_list bs)
-    | Ref e => n_here E e ++ cp (p_out e) p_cell ++ n_news (p_out E)
-    | Get e => n_here E e ++ n_derefs (p_out E)
-    | Put e1 e2 => n_here E e1 ++ n_here E e2 ++ f_pad (p_out e1) ::
-        cp (p_out e2) p_cell ++ cp (p_out e2) (p_out E)
-    | Flip => n_picks (p_out E)
-    | Fork e => n_here E e ++ cp (p_out e) p_thr ++ [f_at (p_out E) (a_con "unit" [])]
-    | Yield => f_base c_others :: n_waits (p_out E)
+    | LVar _ x => n_reads (p_env (lab E)) x out
+    | LFn ℓ e => [f_at (p_out ℓ) (a_clos ℓ e)]
+    | LApp _ e1 e2 => n_here E e1 ++ n_here E e2 ++
+        n_enters (p_out (lab e1)) (p_out (lab e2)) ++
+        n_gives (p_out (lab e1)) (p_out (lab e2)) out
+    | LLink _ e1 e2 => n_here E e1 ++ f_go e2 :: cp (p_out (lab e1)) (p_env (lab e2)) ++
+        cp (p_out (lab e2)) out
+    | LMt _ => [f_at out a_mt]
+    | LBind _ x e1 e2 => n_here E e1 ++ n_here E e2 ++
+        f_at (p_env (lab e1)) (a_bd x (p_out (lab e1))) ::
+        f_at (p_env (lab e2)) (a_bd x (p_out (lab e1))) :: cp (p_out (lab e2)) out ++
+        [f_at out (a_bd x (p_out (lab e1)))]
+    | LCstr _ c es => flat_map (n_here E) (ltms_list es) ++
+        [f_at out (a_con c (map (fun e => p_out (lab e)) (ltms_list es)))]
+    | LCase _ e bs => n_here E e ++ flat_map (fun '(c, xs, e') => n_here E e' ++
+        cp (p_out (lab e')) out ++ n_xs e e' c 0 xs) (lbrs_list bs)
+    | LRef _ e => n_here E e ++ cp (p_out (lab e)) p_cell ++ n_news out
+    | LGet _ e => n_here E e ++ n_derefs out
+    | LPut _ e1 e2 => n_here E e1 ++ n_here E e2 ++ f_pad (p_out (lab e1)) ::
+        cp (p_out (lab e2)) p_cell ++ cp (p_out (lab e2)) out
+    | LFlip _ => n_picks out
+    | LFork _ e => n_here E e ++ cp (p_out (lab e)) p_thr ++
+        [f_at out (a_con "unit" [])]
+    | LYield _ => f_base c_others :: n_waits out
     end.
   Definition n_obeys : list fact :=
     flat_map (fun f => match f with f_go E => n_step E | _ => [] end) l.
@@ -247,8 +254,8 @@ Section holds.
   Lemma here_ok E e : n_here l E e ⊑ l → here T E e.
   Proof. intros H. apply cons_l in H as [H1 H2]. split; [exact H1|apply cp_ok, H2]. Qed.
   Lemma xs_ok e e' c xs : ∀ j, n_xs l e e' c j xs ⊑ l → ∀ i x, nth_error xs i = Some x →
-    at_ T (p_env e') (a_bd x (p_fld e c (j + i))) ∧
-      flds T (p_out e) c (j + i) (p_fld e c (j + i)).
+    at_ T (p_env (lab e')) (a_bd x (p_fld (lab e) c (j + i))) ∧
+      flds T (p_out (lab e)) c (j + i) (p_fld (lab e) c (j + i)).
   Proof.
     induction xs as [|y xs IH]; intros j H [|i] x N; try discriminate; simpl in H, N;
       apply cons_l in H as [H1 H]; apply app_l in H as [H2 H3].
@@ -318,12 +325,12 @@ Proof.
 Qed.
 
 (** The facts that the 3 functions need. *)
-Definition n_den (e : tm) (l : list fact) : list fact :=
-  f_go e :: f_at (p_env e) (a_sh (s_ans c_init)) :: f_base c_init :: n_obeys l.
+Definition n_den (e : ltm) (l : list fact) : list fact :=
+  f_go e :: f_at (p_env (lab e)) (a_sh (s_ans c_init)) :: f_base c_init :: n_obeys l.
 Definition n_link (t0 : list fact) (r0 : place) (m t l : list fact) : list fact :=
   n_incl t0 ++ n_incl m ++ n_resolves l r0 t ++ n_obeys l.
-Definition n_eval (e : tm) (t0 : list fact) (r0 : place) (m l : list fact) : list fact :=
-  n_incl t0 ++ n_incl m ++ f_go e :: cp l r0 (p_env e) ++ n_obeys l.
+Definition n_eval (e : ltm) (t0 : list fact) (r0 : place) (m l : list fact) : list fact :=
+  n_incl t0 ++ n_incl m ++ f_go e :: cp l r0 (p_env (lab e)) ++ n_obeys l.
 (** A list that passes the test has the property of the function. *)
 Lemma den_solved e l : solved (n_den e) l = true → is_den e (tab_of l).
 Proof.
@@ -347,16 +354,16 @@ Proof.
 Qed.
 
 (** The tables that the solver computes. *)
-Definition den_run (e : tm) : list fact := solve 40 (n_den e) [].
+Definition den_run (e : ltm) : list fact := solve 40 (n_den e) [].
 Definition link_run (t0 : list fact) (r0 : place) (m t : list fact) : list fact :=
   solve 40 (n_link t0 r0 m t) [].
-Definition eval_run (e : tm) (t0 : list fact) (r0 : place) (m : list fact) : list fact :=
+Definition eval_run (e : ltm) (t0 : list fact) (r0 : place) (m : list fact) : list fact :=
   solve 40 (n_eval e t0 r0 m) [].
 (** The 2 tables of a separate analysis cover the result of the interpreter. *)
 Theorem solved_result t0 r0 m0 l1 l σ m ρ μ k e r μ' : means None σ m ρ μ →
   cge σ (tab_of t0, r0) → cgm m (tab_of m0) → solved (n_den e) l1 = true →
-  solved (n_link t0 r0 m0 l1) l = true → ev k e ρ μ = Some (Done r μ') →
-  covers (tab_of l) (p_out e) r.
+  solved (n_link t0 r0 m0 l1) l = true → ev k (er e) ρ μ = Some (Done r μ') →
+  covers (tab_of l) (p_out (lab e)) r.
 Proof.
   intros M H1 H2 S1 S2 E.
   exact (cfa_result _ _ σ m ρ μ _ _ k e r μ' M H1 H2 (den_solved _ _ S1)
@@ -364,49 +371,111 @@ Proof.
     E).
 Qed.
 
+(** The functions of a list of facts are functions of the program. *)
+Definition owned (code : nat → option ltm) (l : list fact) : bool :=
+  forallb (fun f => match f with
+    | f_at _ (a_clos i b) =>
+      match code i with Some c => if ltm_dec c b then true else false | None => false end
+    | _ => true end) l.
+Lemma owned_ok code l : owned code l = true → owns code (tab_of l).
+Proof.
+  unfold owned. rewrite forallb_forall. intros H p i b K. specialize (H _ K). simpl in H.
+  destruct (code i) as [c|]; [|discriminate]. destruct (ltm_dec c b) as [->|]; auto.
+  discriminate.
+Qed.
+(** The 2 tables of a separate analysis cover each subterm that a run enters. *)
+Theorem solved_points code e t0 r0 m0 l1 l σ m ρ μ e' ρ' μ' : means None σ m ρ μ →
+  cge σ (tab_of t0, r0) → cgm m (tab_of m0) → solved (n_den e) l1 = true →
+  solved (n_link t0 r0 m0 l1) l = true → owned code l1 = true → owned code l = true →
+  reach code e ρ μ e' ρ' μ' → covers_at (tab_of l) e' ρ' μ'.
+Proof.
+  intros M H1 H2 S1 S2 O1 O2 R.
+  exact (points code _ _ _ _ σ m ρ μ e e' ρ' μ' (den_solved _ _ S1)
+    (link_solved _ _ _ _ _ S2) (owned_ok _ _ O1) (owned_ok _ _ O2) M H1 H2 R).
+Qed.
+
 (** ** Examples *)
 
+(** The labelled term of a source term. The labels start at 0. *)
+Definition number (e : tm) : ltm := fst (num [] 0 e).
+(** The relabelled facts of a list. *)
+Definition rf (s : nat → nat) (f : fact) : fact :=
+  match f with
+  | f_at p a => f_at (rp s p) (ra s a) | f_base c => f_base (rc s c)
+  | f_go e => f_go (rl s e) | f_pad p => f_pad (rp s p)
+  end.
 (** A constructor without fields. *)
 Definition con0 (c : cstr) : tm := Cstr c tnil.
-(** The first part reads [x] from a module that it has. The second part calls the
-    unknown function [h]. *)
-Definition part1 : tm := Link (Bind "x" (con0 "C1") Mt) (Var "x").
-Definition part2 : tm := App (Var "h") (con0 "C2").
-Definition two : tm := Cstr "pair" (tcons part1 (tcons part2 tnil)).
-(** The table of the open term. The function [h] is unknown, so its call is an
-    abstract shadow. *)
-Definition two_open : list fact := Eval vm_compute in den_run two.
-Example two_open_ok : solved (n_den two) two_open = true ∧
-  atoms two_open (p_out part1) = [a_con "C1" []] ∧
-  atoms two_open (p_out part2) =
-    [a_sh (s_ans (c_call (p_out (Var "h")) (p_out (con0 "C2"))))].
+(** The client is a pair. The first part reads [x] from a module that it has. The
+    second part calls the unknown function [h]. *)
+Definition client : ltm := number (Cstr "pair" (tcons
+  (Link (Bind "x" (con0 "C1") Mt) (Var "x"))
+  (tcons (App (Var "h") (con0 "C2")) tnil))).
+(** The labels of the client. The label 1 is the first part, and the label 6 is the
+    second part. *)
+Example client_is : client = LCstr 0 "pair" (lcons
+  (LLink 1 (LBind 2 "x" (LCstr 3 "C1" lnil) (LMt 4)) (LVar 5 "x"))
+  (lcons (LApp 6 (LVar 7 "h") (LCstr 8 "C2" lnil)) lnil)).
+Proof. reflexivity. Qed.
+(** The library binds [h] to the identity. Its labels also start at 0. *)
+Definition library : ltm := number (Bind "h" (Fn "x" (Var "x")) Mt).
+Example library_is : library = LBind 0 "h" (LFn 1 (LVar 2 (par 1))) (LMt 3).
+Proof. reflexivity. Qed.
+(** The table of the client does not use the library. The function [h] is unknown, so
+    its call is an abstract shadow. *)
+Definition client_tab : list fact := Eval vm_compute in den_run client.
+Example client_ok : solved (n_den client) client_tab = true ∧
+  atoms client_tab (p_out 1) = [a_con "C1" []] ∧
+  atoms client_tab (p_out 6) = [a_sh (s_ans (c_call (p_out 7) (p_out 8)))].
 Proof. vm_compute. auto. Qed.
-(** An environment that binds [h] to the identity. Its place is [p_out Mt]. *)
-Definition idf : tm := Fn "x" (Var "x").
-Definition env_h : list fact :=
-  [f_at (p_out Mt) (a_bd "h" (p_out idf)); f_at (p_out Mt) a_mt;
-   f_at (p_out idf) (a_clos "x" (Var "x")); f_at (p_env idf) a_mt].
-(** The linking gives the result of the call. The first part keeps 1 constructor. *)
-Definition two_linked : list fact :=
-  Eval vm_compute in link_run env_h (p_out Mt) [] two_open.
-Example two_linked_ok : solved (n_link env_h (p_out Mt) [] two_open) two_linked = true ∧
-  atoms two_linked (p_out part1) = [a_con "C1" []] ∧
-  atoms two_linked (p_out part2) = [a_con "C1" []; a_con "C2" []].
+(** The table of the library does not use the client. The library starts in the empty
+    environment. *)
+Definition empty_tab : list fact := [f_at (p_env 0) a_mt].
+Definition library_tab : list fact :=
+  Eval vm_compute in eval_run library empty_tab (p_env 0) [].
+Example library_ok :
+  solved (n_eval library empty_tab (p_env 0) []) library_tab = true ∧
+  atoms library_tab (p_out 1) = [a_clos 1 (LVar 2 (par 1))].
 Proof. vm_compute. auto. Qed.
-(** The analysis of the whole program is less precise. The body of [h] and the first
-    part have the same subterm [Var "x"], so the 2 values of [x] go to both parts. *)
-Definition two_whole : list fact :=
-  Eval vm_compute in eval_run two env_h (p_out Mt) [].
-Example two_whole_ok : solved (n_eval two env_h (p_out Mt) []) two_whole = true ∧
-  atoms two_whole (p_out part1) = [a_con "C1" []; a_con "C2" []] ∧
-  atoms two_whole (p_out part2) = [a_con "C1" []; a_con "C2" []].
+(** The import of the library. The client has 9 labels, so the shift is 9. The linking
+    then gives the result of the call, and the first part keeps its 1 constructor. *)
+Definition moved_tab : list fact := Eval vm_compute in map (rf (shift 9)) library_tab.
+Definition linked_tab : list fact :=
+  Eval vm_compute in link_run moved_tab (p_out 9) moved_tab client_tab.
+Example linked_ok :
+  solved (n_link moved_tab (p_out 9) moved_tab client_tab) linked_tab = true ∧
+  atoms linked_tab (p_out 1) = [a_con "C1" []] ∧
+  atoms linked_tab (p_out 6) = [a_con "C2" []].
 Proof. vm_compute. auto. Qed.
+(** The analysis of the client with the known library gives the same facts for the 2
+    parts. *)
+Definition whole_tab : list fact :=
+  Eval vm_compute in eval_run client moved_tab (p_out 9) moved_tab.
+Example whole_ok :
+  solved (n_eval client moved_tab (p_out 9) moved_tab) whole_tab = true ∧
+  atoms whole_tab (p_out 1) = [a_con "C1" []] ∧
+  atoms whole_tab (p_out 6) = [a_con "C2" []].
+Proof. vm_compute. auto. Qed.
+(** Without the shift, the 2 modules share the labels 0 to 3. The linked table then
+    mixes their places. Its result has all facts of the correct result, but it is less
+    precise. *)
+Definition mixed_tab : list fact :=
+  Eval vm_compute in link_run library_tab (p_out 0) library_tab client_tab.
+Example mixed_ok :
+  solved (n_link library_tab (p_out 0) library_tab client_tab) mixed_tab = true ∧
+  atoms mixed_tab (p_out 1) = [a_clos 1 (LVar 2 (par 1)); a_con "C1" []] ∧
+  atoms mixed_tab (p_out 6) = [a_bd "x" (p_out 3); a_mt; a_con "C2" []].
+Proof. vm_compute. auto. Qed.
+(** The functions of the 2 modules have distinct labels after the shift. *)
+Example distinct_ok : NoDup (map fst (flat_map fns [client; rl (shift 9) library])) ∧
+  owned (assoc (flat_map fns [client; rl (shift 9) library])) linked_tab = true.
+Proof. vm_compute. split; [repeat constructor; simpl; tauto|reflexivity]. Qed.
 (** The table does not say that a parameter hides an unknown binding. So the result of
     this open term has an unknown value also. *)
-Definition hides : tm := App idf (con0 "C1").
+Definition hides : ltm := number (App (Fn "x" (Var "x")) (con0 "C1")).
 Example hides_ok : solved (n_den hides) (den_run hides) = true ∧
-  atoms (den_run hides) (p_out hides) =
-    [a_con "C1" []; a_sh (s_read (p_env (Var "x")) "x")].
+  atoms (den_run hides) (p_out 0) =
+    [a_con "C1" []; a_sh (s_read (p_env 2) (par 1))].
 Proof. vm_compute. auto. Qed.
 (** 2 different terms can have the same trace at each fuel. So a denotation does not
     give its program point. *)

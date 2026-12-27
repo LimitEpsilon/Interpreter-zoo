@@ -24,27 +24,27 @@
 
     ** Notes
 
-    - Program points are terms. So 2 equal subterms share their places.
-    - A rule has no condition about the constructor of a scrutinee. It enters XX
+    - A program point is a label. The rules permit 2 subterms with the same label. Then
+      these subterms share their places. The table is sound, but it is less precise.
+    - [a_clos ℓ e] has the body [e] of the function with the label [ℓ]. The parameter
+      of this function is [par ℓ].
+    - A rule has no condition about the constructor of a scrutinee. It enters
+      each branch. The theorem about the largest table needs this property.
     - The atoms of an environment have no order. So a table does not say that a
       parameter hides an unknown binding with the same name. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics.
+From Analysis Require Import Label.
 Import ListNotations.
 Local Open Scope string_scope.
 
-(** The terms of a list, and the branches of a list of branches. *)
-Fixpoint tms_list (es : tms) : list tm :=
-  match es with tnil => [] | tcons e es => e :: tms_list es end.
-Fixpoint brs_list (bs : branches) : list (cstr * list var * tm) :=
-  match bs with brnil => [] | brcons c xs e bs => (c, xs, e) :: brs_list bs end.
-
-(** The places of a program. [p_out e] has the values of [e], and [p_env e] has its
-    environments. [p_fld e c i] has field [i] of the constructor [c] of the scrutinee
-    [e]. [p_cell] has the values of all cells. [p_thr] has the functions of all
+(** The places of a program. [p_out ℓ] has the values of the term with the label [ℓ],
+    and [p_env ℓ] has its environments. [p_fld ℓ c i] has field [i] of the constructor
+    [c] of the scrutinee with the label [ℓ]. [p_cell] has the values of all cells.
+    [p_thr] has the functions of all
     threads. *)
 Inductive place :=
-  | p_out (e : tm) | p_env (e : tm) | p_fld (e : tm) (c : cstr) (i : nat)
+  | p_out (ℓ : nat) | p_env (ℓ : nat) | p_fld (ℓ : nat) (c : cstr) (i : nat)
   | p_cell | p_thr.
 (** The abstract computations. [c_call p q] is a call of a function at [p] with an
     argument at [q]. *)
@@ -56,12 +56,12 @@ Inductive ashd :=
 (** The atoms. They are a function, a constructor value, a binding, the empty module,
     an address and a shadow. *)
 Inductive atom :=
-  | a_clos (x : var) (e : tm) | a_con (c : cstr) (ps : list place)
+  | a_clos (ℓ : nat) (e : ltm) | a_con (c : cstr) (ps : list place)
   | a_bd (x : var) (p : place) | a_mt | a_ad | a_sh (s : ashd).
 (** A table. [at_] gives the atoms of a place. [base] has the computations that are
     unknown. [go] has the terms that the analysis enters. [pad] has the places of the
     addresses of the writes. *)
-Record tab := { at_ : place → atom → Prop; base : acomp → Prop; go : tm → Prop;
+Record tab := { at_ : place → atom → Prop; base : acomp → Prop; go : ltm → Prop;
   pad : place → Prop }.
 
 Section rules.
@@ -76,11 +76,11 @@ Section rules.
   (** The table has the calls of the functions at [p] with the argument at [q]. *)
   Definition enters (p q : place) : Prop :=
     (∀ x e, at_ t p (a_clos x e) →
-      go t e ∧ flows (p_env (Fn x e)) (p_env e) ∧ at_ t (p_env e) (a_bd x q)) ∧
+      go t e ∧ flows (p_env x) (p_env (lab e)) ∧ at_ t (p_env (lab e)) (a_bd (par x) q)) ∧
     (unk p → base t (c_call p q)).
   (** The results of these calls are at [r]. *)
   Definition gives (p q r : place) : Prop :=
-    (∀ x e, at_ t p (a_clos x e) → flows (p_out e) r) ∧
+    (∀ x e, at_ t p (a_clos x e) → flows (p_out (lab e)) r) ∧
     (unk p → at_ t r (a_sh (s_ans (c_call p q)))).
   (** The variable [x] of the environments at [p] is at [r]. *)
   Definition reads (p : place) (x : var) (r : place) : Prop :=
@@ -99,36 +99,42 @@ Section rules.
     at_ t r (a_con "true" []) ∧ at_ t r (a_con "false" []) ∧
       (opn → at_ t r (a_sh s_pick)).
   (** The analysis enters [e] in the environments of [E]. *)
-  Definition here (E e : tm) : Prop := go t e ∧ flows (p_env E) (p_env e).
+  Definition here (E e : ltm) : Prop := go t e ∧ flows (p_env (lab E)) (p_env (lab e)).
   (** The value after a yield is at [r]. *)
   Definition waits (r : place) : Prop :=
     at_ t r (a_con "unit" []) ∧ at_ t r (a_sh (s_ans c_others)).
 
   (** The rule for each term. *)
-  Definition step (E : tm) : Prop :=
+  Definition step (E : ltm) : Prop :=
     match E with
-    | Var x => reads (p_env E) x (p_out E)
-    | Fn x e => at_ t (p_out E) (a_clos x e)
-    | App e1 e2 => here E e1 ∧ here E e2 ∧ enters (p_out e1) (p_out e2) ∧
-        gives (p_out e1) (p_out e2) (p_out E)
-    | Link e1 e2 => here E e1 ∧ go t e2 ∧ flows (p_out e1) (p_env e2) ∧
-        flows (p_out e2) (p_out E)
-    | Mt => at_ t (p_out E) a_mt
-    | Bind x e1 e2 => here E e1 ∧ here E e2 ∧ at_ t (p_env e1) (a_bd x (p_out e1)) ∧
-        at_ t (p_env e2) (a_bd x (p_out e1)) ∧ flows (p_out e2) (p_out E) ∧
-        at_ t (p_out E) (a_bd x (p_out e1))
-    | Cstr c es => (∀ e, In e (tms_list es) → here E e) ∧
-        at_ t (p_out E) (a_con c (map p_out (tms_list es)))
-    | Case e bs => here E e ∧ ∀ c xs e', In (c, xs, e') (brs_list bs) →
-        here E e' ∧ flows (p_out e') (p_out E) ∧ ∀ i x, nth_error xs i = Some x →
-          at_ t (p_env e') (a_bd x (p_fld e c i)) ∧ flds (p_out e) c i (p_fld e c i)
-    | Ref e => here E e ∧ flows (p_out e) p_cell ∧ news (p_out E)
-    | Get e => here E e ∧ derefs (p_out E)
-    | Put e1 e2 => here E e1 ∧ here E e2 ∧ pad t (p_out e1) ∧ flows (p_out e2) p_cell ∧
-        flows (p_out e2) (p_out E)
-    | Flip => picks (p_out E)
-    | Fork e => here E e ∧ flows (p_out e) p_thr ∧ at_ t (p_out E) (a_con "unit" [])
-    | Yield => base t c_others ∧ waits (p_out E)
+    | LVar _ x => reads (p_env (lab E)) x (p_out (lab E))
+    | LFn ℓ e => at_ t (p_out ℓ) (a_clos ℓ e)
+    | LApp _ e1 e2 => here E e1 ∧ here E e2 ∧ enters (p_out (lab e1)) (p_out (lab e2)) ∧
+        gives (p_out (lab e1)) (p_out (lab e2)) (p_out (lab E))
+    | LLink _ e1 e2 => here E e1 ∧ go t e2 ∧ flows (p_out (lab e1)) (p_env (lab e2)) ∧
+        flows (p_out (lab e2)) (p_out (lab E))
+    | LMt _ => at_ t (p_out (lab E)) a_mt
+    | LBind _ x e1 e2 => here E e1 ∧ here E e2 ∧
+      at_ t (p_env (lab e1)) (a_bd x (p_out (lab e1))) ∧
+        at_ t (p_env (lab e2)) (a_bd x (p_out (lab e1))) ∧
+          flows (p_out (lab e2)) (p_out (lab E)) ∧
+        at_ t (p_out (lab E)) (a_bd x (p_out (lab e1)))
+    | LCstr _ c es => (∀ e, In e (ltms_list es) → here E e) ∧
+        at_ t (p_out (lab E)) (a_con c (map (fun e => p_out (lab e)) (ltms_list es)))
+    | LCase _ e bs => here E e ∧ ∀ c xs e', In (c, xs, e') (lbrs_list bs) →
+        here E e' ∧ flows (p_out (lab e')) (p_out (lab E)) ∧
+          ∀ i x, nth_error xs i = Some x →
+          at_ t (p_env (lab e')) (a_bd x (p_fld (lab e) c i)) ∧
+            flds (p_out (lab e)) c i (p_fld (lab e) c i)
+    | LRef _ e => here E e ∧ flows (p_out (lab e)) p_cell ∧ news (p_out (lab E))
+    | LGet _ e => here E e ∧ derefs (p_out (lab E))
+    | LPut _ e1 e2 => here E e1 ∧ here E e2 ∧ pad t (p_out (lab e1)) ∧
+      flows (p_out (lab e2)) p_cell ∧
+        flows (p_out (lab e2)) (p_out (lab E))
+    | LFlip _ => picks (p_out (lab E))
+    | LFork _ e => here E e ∧ flows (p_out (lab e)) p_thr ∧
+      at_ t (p_out (lab E)) (a_con "unit" [])
+    | LYield _ => base t c_others ∧ waits (p_out (lab E))
     end.
   (** The table obeys the rule of each term that it enters. *)
   Definition obeys : Prop := ∀ E, go t E → step E.
@@ -361,10 +367,10 @@ Proof. intros (?&?&?) (?&?&?). repeat split; auto. Qed.
 Definition aenv : Type := tab * place.
 Definition ares : Type := tab * place.
 (** The tables for an open term. They start with the unknown environment. *)
-Definition is_den (e : tm) (u : tab) : Prop :=
-  go u e ∧ at_ u (p_env e) (a_sh (s_ans c_init)) ∧ base u c_init ∧ obeys u.
+Definition is_den (e : ltm) (u : tab) : Prop :=
+  go u e ∧ at_ u (p_env (lab e)) (a_sh (s_ans c_init)) ∧ base u c_init ∧ obeys u.
 (** The abstract denotation. *)
-Definition cfa_den (e : tm) : ares := (lfp (is_den e), p_out e).
+Definition cfa_den (e : ltm) : ares := (lfp (is_den e), p_out (lab e)).
 (** The tables for a linking. They have the facts of the environment and of the state,
     and they resolve the table [t]. They also obey the rules for each function that a
     resolved call enters. *)
@@ -374,11 +380,11 @@ Definition is_link (σ : aenv) (m : tab) (t : tab) (u : tab) : Prop :=
 Definition cfa_link (σ : aenv) (m : tab) (t : ares) : ares :=
   (lfp (is_link σ m (fst t)), snd t).
 (** The tables for a term in a known environment and in a known state. *)
-Definition is_eval (e : tm) (σ : aenv) (m : tab) (u : tab) : Prop :=
-  incl (fst σ) u ∧ incl m u ∧ go u e ∧ flows u (snd σ) (p_env e) ∧ obeys u.
+Definition is_eval (e : ltm) (σ : aenv) (m : tab) (u : tab) : Prop :=
+  incl (fst σ) u ∧ incl m u ∧ go u e ∧ flows u (snd σ) (p_env (lab e)) ∧ obeys u.
 (** The abstract evaluation. *)
-Definition cfa_eval (e : tm) (σ : aenv) (m : tab) : ares :=
-  (lfp (is_eval e σ m), p_out e).
+Definition cfa_eval (e : ltm) (σ : aenv) (m : tab) : ares :=
+  (lfp (is_eval e σ m), p_out (lab e)).
 
 (** The 3 smallest tables have the 3 properties. *)
 Lemma least_den e : is_den e (lfp (is_den e)).
@@ -405,8 +411,8 @@ Theorem cfa_no_loss e σ m : snd (cfa_link σ m (cfa_den e)) = snd (cfa_eval e �
 Proof.
   split; [reflexivity|]. simpl. apply h_incl. intros w (I1 & I2 & G & S & C).
   apply lfp_incl. split; [|split; [|split]]; auto.
-  apply (resolves_down _ _ (p_env e)); auto.
-  apply (resolves_incl _ (largest w (p_env e))); [|apply resolves_largest].
+  apply (resolves_down _ _ (p_env (lab e))); auto.
+  apply (resolves_incl _ (largest w (p_env (lab e)))); [|apply resolves_largest].
   apply lfp_incl. split; [|split; [|split]]; simpl; auto using obeys_largest.
   intros a K. exact K.
 Qed.

@@ -20,20 +20,42 @@ Table~\ref{tab:rocq-closure} gives the Rocq names.
     Lemma~\ref{lem:largest} (the largest table)              & \rocq{largest}, \rocq{resolves\_largest}, \rocq{obeys\_largest} \\
     Theorem~\ref{thm:cfaprecise} (precision)                 & \rocq{cfa\_no\_loss}                                          \\
     Theorem~\ref{thm:cfajoin} (separate analysis)            & \rocq{join\_ok}, \rocq{join\_no\_loss}                        \\
-    Theorem~\ref{thm:cfaresult} (the result)                 & \rocq{cfa\_result}, \rocq{solved\_result}
+    Theorem~\ref{thm:cfaresult} (the result)                 & \rocq{cfa\_result}, \rocq{solved\_result}                     \\
+    Theorem~\ref{thm:relabel} (change of the labels)         & \rocq{den\_relabel}, \rocq{link\_relabel}, \rocq{ev\_relabel} \\
+    Theorem~\ref{thm:import} (import)                        & \rocq{import\_ok}, \rocq{shift\_distinct}                    \\
+    Definition~\ref{def:reach} (reach)                       & \rocq{sees}, \rocq{reach}, \rocq{call\_reach}                 \\
+    Theorem~\ref{thm:points} (subterms)                      & \rocq{points}, \rocq{cfa\_points}, \rocq{cfa\_calls}          \\
+    Theorem~\ref{thm:importpoints} (subterms of 2 modules)   & \rocq{import\_points}
   \end{tabular}
   \caption{The statements about the closure analysis and their Rocq names.}
   \label{tab:rocq-closure}
 \end{table}
 
+\subsection{Labels}
+
+Each subterm has a number, its \emph{label}.
+The label is the name of the program point.
+
+A label on a term is not sufficient.
+A closure of the shadow semantics holds the denotation of its body, and 2 different terms can have the same denotation.
+So a closure does not hold the label of its function.
+The name of the parameter solves this problem.
+The function with the label $\ell$ has the parameter name $@\ell$, and a different label gives a different name.
+A closure holds the name of its parameter, so it shows its label.
+The semantics needs no change, and the source program needs no condition on its names.
+
+This section writes $\lambda^\ell.e$ for the function with the label $\ell$ and the body $e$.
+Its denotation is the denotation of $\lambda @\ell.e$.
+
 \subsection{Tables}
 
 A \emph{place} is a part of a program that can have values.
 The place $\mathsf{out}(e)$ has the values of the term $e$, and the place $\mathsf{env}(e)$ has its environments.
+These places depend only on the label of $e$.
 There are also places for the field of a scrutinee, for the cells of the store and for the functions of the threads.
 
 An \emph{atom} is 1 fact about a value.
-The atom $\lambda x.e$ is a function, and the atom $x\mapsto p$ binds $x$ to the values at the place $p$.
+The atom $\lambda^\ell.e$ is a function, and the atom $x\mapsto p$ binds $x$ to the values at the place $p$.
 The atom $\Abs\ReadE(p,x)$ is the variable $x$ of an unknown environment at $p$.
 The atom $\Abs\CallE(p,q)$ is the result of the call of an unknown function at $p$, with an argument at $q$.
 The atom $\Abs\InitE$ is the unknown environment.
@@ -50,7 +72,7 @@ These are the rules for a variable and for an application, without the condition
         If $(x\mapsto q)\in T(p)$, then $T(q)\subseteq T(r)$.
         If $T(p)$ has a shadow, then $\Abs\ReadE(p,x)\in T(r)$.
   \item The rule for $e_1\:e_2$ also has 2 parts, with $p=\mathsf{out}(e_1)$, $q=\mathsf{out}(e_2)$ and $r=\mathsf{out}(e_1\:e_2)$.
-        If $(\lambda x.e)\in T(p)$, then $e$ is in the set of terms, $T(\mathsf{env}(\lambda x.e))\cup\{x\mapsto q\}\subseteq T(\mathsf{env}(e))$, and $T(\mathsf{out}(e))\subseteq T(r)$.
+        If $(\lambda^\ell.e)\in T(p)$, then $e$ is in the set of terms, $T(\mathsf{env}(\lambda^\ell.e))\cup\{@\ell\mapsto q\}\subseteq T(\mathsf{env}(e))$, and $T(\mathsf{out}(e))\subseteq T(r)$.
         If $T(p)$ has a shadow, then $\Abs\CallE(p,q)$ is an unknown computation and $\Abs\CallE(p,q)\in T(r)$.
 \end{itemize}
 
@@ -87,7 +109,7 @@ So it does not analyze the term $e$ again.
 \subsection{Soundness}
 
 A table describes a value at a place.
-A function $\langle\lambda x.\sembracket{e},\sigma\rangle$ needs the atom $\lambda x.e$ at its place, and it needs a description of $\sigma$ at $\mathsf{env}(\lambda x.e)$.
+A function $\langle\lambda @\ell.\sembracket{e},\sigma\rangle$ needs the atom $\lambda^\ell.e$ at its place, and it needs a description of $\sigma$ at $\mathsf{env}(\lambda^\ell.e)$.
 A shadow needs the atom with the places of its parts.
 A table is sound for a trace when it describes the value and the state of each leaf.
 
@@ -162,15 +184,104 @@ The proof uses the largest table that a given table resolves.
   Each of its facts is a fact of $\Abs{\sembracket{e_1\synlink e_2}}$.
 \end{thm}
 
-The linking can also be more precise.
-An example is a pair with 2 parts.
-The first part reads $x$ from a module that binds $x$ to the constructor $\mathtt{C1}$.
-The second part applies the unknown function $h$ to $\mathtt{C2}$.
-Then link the pair with $h=\lambda x.x$.
-The linked table gives only $\mathtt{C1}$ to the first part.
-The analysis of the whole program gives $\mathtt{C1}$ and $\mathtt{C2}$ to it.
-The cause is that the 2 occurrences of the term $x$ have the same place.
-The linking does not apply the rules to the first part again.
+\subsection{The Import of a Stored Result}
+
+2 modules with a separate analysis can have the same labels.
+Then the analyst adds a fixed amount to the labels of 1 stored table.
+This change also renames the parameters, because a label gives the name of a parameter.
+
+Let $s$ be a function on labels.
+Let $s(e)$ be the term $e$ with $s$ applied to each label, and let $s(T)$ be the table $T$ with $s$ applied to each label.
+
+\begin{thm}[Change of the labels]\label{thm:relabel}
+  Let $s$ be injective.
+  \begin{enumerate}
+    \item $\Abs{\sembracket{s(e)}}$ and $s(\Abs{\sembracket{e}})$ have the same facts.
+    \item The abstract linking of $s(T_0)$, $s(r_0)$ and $s(T)$ has only facts of $s((T_0,r_0)\Absrel\semlink T)$, and it has all of these facts.
+    \item The interpreter gives the same outcomes for $e$ and $s(e)$, with the names of the parameters changed by $s$.
+  \end{enumerate}
+\end{thm}
+
+Statement 1 says that an import needs no second analysis.
+
+\begin{thm}[Import]\label{thm:import}
+  Let $s$ be injective, let $T_1=\Abs{\sembracket{e_1}}$, and let $T_2=\Abs{\sembracket{e_2}}$.
+  The table $(T_1,\mathsf{out}(e_1))\Absrel\semlink s(T_2)$ is sound for the denotation of $e_1\synlink s(e_2)$.
+\end{thm}
+
+This theorem does not need distinct labels.
+When 2 modules share labels, the linked table is sound, but it can be less precise.
+The file \rocq{analysis/Solve.v} has an example.
+The client is a pair, and the library binds $h$ to the identity.
+The first part of the pair reads the constructor $\mathtt{C1}$, and the second part applies $h$ to $\mathtt{C2}$.
+With the shift, the linked table gives $\mathtt{C1}$ to the first part and $\mathtt{C2}$ to the second part.
+Without the shift, it also gives the function of the library to the first part.
+
+\subsection{The Subterms of a Run}
+
+Theorem~\ref{thm:cfaresult} is about the result of a term.
+An analysis of control flow also needs the subterms that a run enters.
+A \emph{program} $\Pi$ gives the body of the function for a label.
+2 modules with distinct labels for their functions give a program.
+
+\begin{defini}[Reach]\label{def:reach}
+  A run of $e$ in $\rho$ and $\mu$ \emph{reaches} $e'$ in $\rho'$ and $\mu'$ when a number of steps goes from $(e,\rho,\mu)$ to $(e',\rho',\mu')$.
+  A step goes from a term to a subterm that the interpreter evaluates next, in the environment and in the state of this evaluation.
+  A call of a function $\lambda^\ell$ is a step to the body $\Pi(\ell)$.
+\end{defini}
+
+A step needs only the results of the subterms before it.
+So the definition includes a run that fails later, and a run that has no end.
+The environments and the results at the subterms of a run are the collecting semantics of the first paper.
+Each call of the interpreter is a step, because each closure of a run is a function of $\Pi$.
+
+\begin{thm}[Subterms]\label{thm:points}
+  Let $\Pi$ have the functions of $e$, of $T_0$, of $\rho$ and of $\mu$.
+  Let $(T_0,r_0)$ be sound for $\rho$, and let $U=(T_0,r_0)\Absrel\semlink\Abs{\sembracket{e}}$.
+  If a run of $e$ in $\rho$ reaches $e'$ in $\rho'$, then these statements hold.
+  \begin{enumerate}
+    \item For each variable $x$ of $\rho'$, there is a place $q$ with $(x\mapsto q)\in U(\mathsf{env}(e'))$. $U(q)$ has the kind of the value of $x$.
+    \item If the interpreter gives a value for $e'$, then $U(\mathsf{out}(e'))$ has the kind of this value.
+    \item Let $e'$ be $e_1\:e_2$. If the interpreter gives a function for $e_1$, then $(\lambda^\ell.\Pi(\ell))\in U(\mathsf{out}(e_1))$ for the label $\ell$ of this function.
+  \end{enumerate}
+\end{thm}
+
+The proof uses 2 states of a subterm, for a table $V$ and a world $W$.
+The subterm is \emph{known} when $V$ describes objects that stand for $\rho'$ and $\mu'$ in $W$.
+It is \emph{late} when it is the body of a call that is unknown in $V$.
+
+\begin{proof}
+  \step{1}{\assume{$V$ obeys the rules, $e_1$ is known in $V$ and $W$, and there is a step from $e_1$ to $e_2$.}
+    \prove{$e_2$ is known or late in $V$ and $W$.}}
+  \begin{proof}
+    \step{1.1}{Let $L$ be the largest table that $V$ resolves at $\mathsf{env}(e_1)$. $L$ describes $\sembracket{e_1}$.}
+    \begin{proof}
+      \pf\ By Lemma~\ref{lem:largest} and Theorem~\ref{thm:cfasound}.
+    \end{proof}
+    \step{1.2}{$e_2$ is known or late in $L$, in the world of the environment and the state of $e_1$.}
+    \begin{proof}
+      \pf\ For each result before the step, a leaf of the denotation stands for this result, by adequacy. $L$ describes this leaf by \stepref{1.1}. If the leaf of a function is a closure, then its parameter gives its label, and the rule for the call makes $e_2$ known. If this leaf is a shadow, then $e_2$ is late.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{1.2}, because $V$ resolves $L$. Linking keeps the place of a value. So a known subterm stays known. The linking gives a value to the function of a late call. Then $e_2$ is known, or the call is unknown in $V$ also.
+    \end{proof}
+  \end{proof}
+  \step{2}{Let the run reach $e'$. Then $e'$ is known in $\Abs{\sembracket{e}}$ and the world of $\rho$ and $\mu$, or it is known in $U$ and the empty world.}
+  \begin{proof}
+    \pf\ By induction on the number of steps. Use \stepref{1} for the 2 tables. If $e'$ is late in $\Abs{\sembracket{e}}$, then it is known in $U$, because $U$ resolves $\Abs{\sembracket{e}}$. It cannot be late in the empty world, because no shadow stands for a value in this world.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{2} and Theorem~\ref{thm:cfasound}, because linking keeps the place of a value. For statement 3, the functions of $U$ are functions of $\Pi$, so the label gives the term.
+  \end{proof}
+\end{proof}
+
+\begin{thm}[Subterms of 2 modules]\label{thm:importpoints}
+  Let $U_1=(T_0,r_0)\Absrel\semlink\Abs{\sembracket{e_1}}$, and let $U_2=(U_1,\mathsf{out}(e_1))\Absrel\semlink s(\Abs{\sembracket{e_2}})$ for an injective $s$.
+  Let a program have the functions of $e_1$, of $s(e_2)$ and of $T_0$.
+  Then $U_2$ has statements 1 and 2 of Theorem~\ref{thm:points} for each subterm of $e_1$ and of $s(e_2)$ that a run of $e_1\synlink s(e_2)$ reaches.
+\end{thm}
 
 \subsection{Differences from the First Paper}
 
@@ -186,22 +297,25 @@ The linking does not apply the rules to the first part again.
   \item \textbf{Precision.}
         Theorems~\ref{thm:cfaprecise} and \ref{thm:cfajoin} are an addition.
   \item \textbf{Program points.}
-        A program point here is a term, so equal subterms share a place.
-        The first paper gives a label to each subterm.
+        A label gives the program point, as in the first paper.
+        In the first paper a closure holds a labelled term.
+        Here the parameter name gives the label, so the semantics has no labels.
+        Theorems~\ref{thm:relabel} and \ref{thm:import} are an addition.
 \end{itemize}
 
 \subsection{Limits}
 
 \begin{itemize}
-  \item \textbf{Subterms.}
-        The theorems are about the result of a term.
-        They do not say that the table has each environment in which a run enters a subterm.
-        This statement needs a collecting semantics with program points.
-        A closure of the shadow semantics holds the denotation of its body, and 2 different terms can have the same denotation.
-        So a closure does not give its program point.
+  \item \textbf{Source programs.}
+        The theorems are about terms with labels.
+        A function in Rocq gives the labels and the parameter names to a source program.
+        There is no proof that this function keeps the meaning of the program.
+  \item \textbf{Threads.}
+        The theorems are about the run of 1 thread.
+        A table has the functions of the started threads, but the analysis does not enter their bodies.
   \item \textbf{Hidden variables.}
         A table has no order for the bindings of an environment.
-        So the open term $(\lambda x.x)\:\mathtt{C1}$ gives $\mathtt{C1}$ or the unknown $x$.
+        So the open term $(\lambda^\ell.@\ell)\:\mathtt{C1}$ gives $\mathtt{C1}$ or the unknown $@\ell$.
         The rules of the first paper have the same limit.
   \item \textbf{Branches.}
         The rule for a $\mathtt{case}$ enters each branch.

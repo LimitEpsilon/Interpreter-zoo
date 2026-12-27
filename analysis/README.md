@@ -17,8 +17,14 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Framework.v` | the conditions of a sound analysis, and the theorems |
 | `Leaves.v` | a property of all leaves of a trace |
 | `Worst.v` | the worst-case analysis, as an instance |
+| `Label.v` | the terms with a label at each program point |
 | `Table.v` | the closure analysis: the tables, the rules, and the theorem about precision |
-| `Closure.v` | the soundness of the closure analysis |
+| `Closure.v` | the soundness of the closure analysis for the result of a term |
+| `Shift.v` | a change of the labels in a table |
+| `Rename.v` | a change of the labels keeps the runs of the interpreter |
+| `Points.v` | the soundness for each subterm that a run enters |
+| `Program.v` | the functions of a program with distinct labels |
+| `Import.v` | the theorems about modules with a separate analysis |
 | `Solve.v` | a solver for the closure analysis, and examples |
 
 [glossary.md](glossary.md) gives the terms.
@@ -73,7 +79,13 @@ shadow in the table, for example "the result of a call of a function at the plac
 - **The abstract linking** gives a value to each abstract shadow. It applies the rules only to the
   bodies that a resolved call enters. So it does not analyze the open term again.
 
-These are the main theorems:
+**Labels.** Each subterm has a number, its label. A place of the table has a label. A closure of
+`state/` holds the denotation of its body, and 2 different terms can have the same denotation
+(`same_trace`). So a closure does not hold the label of its function. For this reason the function
+with the label `ℓ` has the parameter name `par ℓ`. A closure then shows its label, and `state/` needs
+no change. The function `num` gives the labels and these parameter names to a term.
+
+These are the main theorems about the result of a term:
 
 - `cfa_link_ok`, `cfa_eval_ok`: the 2 conditions of the framework.
 - `cfa_result`: the linked table covers the result of the interpreter.
@@ -81,16 +93,39 @@ These are the main theorems:
 - `join_ok`, `join_no_loss`: the 2 parts of `Link e1 e2` can have separate tables. The result is
   sound, and it is at least as precise as the table of the link.
 
-`two_linked_ok` and `two_whole_ok` in `Solve.v` show a program for which the separate analysis is
-more precise.
+### The import of a stored result
+
+2 modules with a separate analysis can have the same labels. The analyst adds a fixed amount to the
+labels of 1 stored table, and then links the 2 tables.
+
+- `den_relabel`: the table with changed labels is the table of the module with changed labels. So
+  the import needs no second analysis. The change of the labels must be injective.
+- `ev_relabel`: the module with changed labels has the same runs, with different parameter names.
+- `import_ok`: the linking with the changed table is sound.
+- `shift_distinct`: a sufficient shift makes the labels of the 2 modules distinct.
+
+`linked_ok` and `mixed_ok` in `Solve.v` show the effect. Without the shift, the linked table is
+sound, but it mixes the values of the 2 modules.
+
+### The subterms that a run enters
+
+`reach` is the relation between a term and the subterms that its run enters. A call enters the body
+of the function. The run can fail after this point, or it can have no end. These theorems need
+distinct labels for the functions of the program.
+
+- `cfa_points`: the linked table covers the environment and the result of each of these subterms.
+- `cfa_calls`: the linked table has the function of each call.
+- `import_points`: the same fact for the subterms of 2 modules. The second table is a stored table
+  with changed labels.
+- `call_reach`: each call of the interpreter is a step of `reach`.
 
 ## Limits
 
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
-- **Subterms.** The conditions are about outcomes. So the closure analysis is sound for the result
-  of a term. The theorems do not say that the table has each environment in which a run enters a
-  subterm. This statement needs a collecting semantics with program points. A closure of `state/`
-  holds a denotation, and 2 different terms can have the same denotation (`same_trace`).
+- **Source programs.** The theorems of the closure analysis are about terms with labels. There is no
+  proof that `num` keeps the meaning of a source program.
+- **Threads.** The theorems are about the run of 1 thread. The table has the functions of the
+  started threads, but the analysis does not enter their bodies.
 - **Hidden variables.** A table of the closure analysis does not say that a parameter hides an
   unknown variable with the same name (`hides_ok`).

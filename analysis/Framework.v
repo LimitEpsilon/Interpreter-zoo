@@ -54,15 +54,18 @@ Definition means (W : option (renv * rst)) (σ : nv) (m : st) (ρ : renv) (μ : 
 (** ** The theorem of modular analysis *)
 
 Section modular.
+  (** The terms of the analysis. They can have more data than the terms of [State], for
+      example labels. The function [tm_of] removes this data. *)
+  Context {X : Type} (tm_of : X → tm).
   (** The abstract environments, the abstract states and the abstract traces. *)
   Context {E' M' T' : Type}.
   (** The relation "sound" for the 3 types. *)
   Context (ge : nv → E' → Prop) (gm : st → M' → Prop) (gt : trace (vl * st) → T' → Prop).
   (** The abstract evaluation and the abstract linking. *)
-  Context (eval' : tm → E' → M' → T') (link' : E' → M' → T' → T').
+  Context (eval' : X → E' → M' → T') (link' : E' → M' → T' → T').
   (** The abstract evaluation is sound at each fuel. *)
   Definition eval_sound : Prop := ∀ n e σ m σ' m', ge σ σ' → gm m m' →
-    gt (linkb n σ m (den e)) (eval' e σ' m').
+    gt (linkb n σ m (den (tm_of e))) (eval' e σ' m').
   (** The abstract linking is sound at each fuel. *)
   Definition link_sound : Prop := ∀ n σ m t σ' m' t', ge σ σ' → gm m m' → gt t t' →
     gt (link_tr (linkb n) (linkv n) σ m t) (link' σ' m' t').
@@ -70,11 +73,11 @@ Section modular.
 
   (** The abstract evaluation describes the outcome of the term. *)
   Theorem eval_shows W σ m ρ μ σ' m' k e o : wfw W → means W σ m ρ μ →
-    ge σ σ' → gm m m' → ev k e ρ μ = Some o → shows gt W o (eval' e σ' m').
+    ge σ σ' → gm m m' → ev k (tm_of e) ρ μ = Some o → shows gt W o (eval' e σ' m').
   Proof.
     intros HW (J & H1 & H2) G1 G2 H.
-    destruct (adequacy_fwd W J σ m ρ μ k e o HW H1 H2 H) as (J' & n & F).
-    exists (linkb n σ m (den e)). split; [apply He; auto|exists J'; auto].
+    destruct (adequacy_fwd W J σ m ρ μ k (tm_of e) o HW H1 H2 H) as (J' & n & F).
+    exists (linkb n σ m (den (tm_of e))). split; [apply He; auto|exists J'; auto].
   Qed.
 
   (** The term runs in [(ρ, μ)]. The analysis runs it in [(σ', m')], where some
@@ -82,12 +85,12 @@ Section modular.
   Theorem modular W σ0 m0 ρ0 μ0 σ m ρ μ σ0' m0' σ' m' k e o : wfw W →
     means W σ0 m0 ρ0 μ0 → means (Some (ρ0, μ0)) σ m ρ μ →
     ge σ0 σ0' → gm m0 m0' → ge σ σ' → gm m m' →
-    ev k e ρ μ = Some o → shows gt W o (link' σ0' m0' (eval' e σ' m')).
+    ev k (tm_of e) ρ μ = Some o → shows gt W o (link' σ0' m0' (eval' e σ' m')).
   Proof.
     intros HW (J & H1 & H2) (K & H3 & H4) G1 G2 G3 G4 H.
-    destruct (proj1 (link_link W J K σ0 m0 ρ0 μ0 σ m ρ μ e HW H1 H2 H3 H4) k o H)
+    destruct (proj1 (link_link W J K σ0 m0 ρ0 μ0 σ m ρ μ (tm_of e) HW H1 H2 H3 H4) k o H)
       as (J' & n & F).
-    exists (link2 n σ0 m0 σ m e). split; [|exists J'; auto].
+    exists (link2 n σ0 m0 σ m (tm_of e)). split; [|exists J'; auto].
     apply Hl; auto.
   Qed.
 
@@ -96,7 +99,7 @@ Section modular.
   Corollary orders W σ0 m0 ρ0 μ0 σ m σ1 m1 ρ μ σ0' m0' σ' m' σ1' m1' k e o : wfw W →
     means W σ0 m0 ρ0 μ0 → means (Some (ρ0, μ0)) σ m ρ μ → means W σ1 m1 ρ μ →
     ge σ0 σ0' → gm m0 m0' → ge σ σ' → gm m m' → ge σ1 σ1' → gm m1 m1' →
-    ev k e ρ μ = Some o →
+    ev k (tm_of e) ρ μ = Some o →
     shows gt W o (link' σ0' m0' (eval' e σ' m')) ∧ shows gt W o (eval' e σ1' m1').
   Proof.
     intros HW H0 H1 H2 G1 G2 G3 G4 G5 G6 E. split.
@@ -107,9 +110,10 @@ End modular.
 
 (** The abstract evaluation can be the abstract linking after the abstract
     denotation. Then it is sound when these 2 functions are sound. *)
-Theorem link_key {E' M' T'} ge gm gt (denote' : tm → T') (link' : E' → M' → T' → T') :
-  (∀ a, gt Bot a) → (∀ n e, gt (denote n e) (denote' e)) → link_sound ge gm gt link' →
-  eval_sound ge gm gt (fun e σ' m' => link' σ' m' (denote' e)).
+Theorem link_key {X} (tm_of : X → tm) {E' M' T'} ge gm gt (denote' : X → T')
+  (link' : E' → M' → T' → T') : (∀ a, gt Bot a) →
+  (∀ n e, gt (denote n (tm_of e)) (denote' e)) → link_sound ge gm gt link' →
+  eval_sound tm_of ge gm gt (fun e σ' m' => link' σ' m' (denote' e)).
 Proof.
   intros B D L n e σ m σ' m' G1 G2. destruct n as [|n].
   - rewrite linkb_0. apply B.
@@ -242,7 +246,7 @@ Section analysis.
   (** The abstract evaluation of an instance. *)
   Definition eval (e : tm) (σ : E A) (m : M A) : T A := run A σ m e (den' e).
   (** It satisfies the first condition of [modular]. *)
-  Lemma eval_ok : eval_sound ge gm gt eval.
+  Lemma eval_ok : eval_sound (fun e => e) ge gm gt eval.
   Proof.
     intros n e σ m σ' m' G1 G2. apply (o_run H n σ m e Bot); auto. exact (denote_sound e).
   Qed.

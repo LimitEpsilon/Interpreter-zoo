@@ -225,7 +225,8 @@ The abstract linking is the identity on abstract traces.
 \begin{itemize}
   \item \textbf{Calls.}
         The theorems are about the outcome of a term.
-        An analysis of control flow is about each call during a run, so it needs a collecting semantics.
+        An analysis of control flow is about each call during a run, so it needs a theorem about the subterms of a run.
+        Theorem~\ref{thm:points} is this theorem for the closure analysis.
   \item \textbf{Failure.}
         The semantics has 1 form for ``no result''.
         An analysis that reports a kind of failure needs a collecting semantics that separates the kinds.

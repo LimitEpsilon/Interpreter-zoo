@@ -6,6 +6,12 @@ Signature.v
 Framework.v
 Leaves.v
 Worst.v
+Label.v
 Table.v
 Closure.v
+Shift.v
+Rename.v
+Points.v
+Program.v
+Import.v
 Solve.v
