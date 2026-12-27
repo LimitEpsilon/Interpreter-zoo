@@ -47,7 +47,8 @@ the unknown part in this case.
 
 The framework claims soundness only. It does not claim that each modular analysis is as precise as
 the analysis of the whole term. For the closure analysis, Rocq has a proof of this statement
-(`cfa_no_loss` in `analysis/Table.v`).
+(`cfa_no_loss` in `analysis/Table.v`). It also has an example with a strict gain (`gain` in
+`analysis/Examples.v`).
 
 ## The rule for the design
 
@@ -479,9 +480,10 @@ Work (document, and Rocq for 1 method or more):
 - Derive an abstract linking that does not run the shadows again, as in [BJ03]. This is the
   hardest case. It shows that the work of linking is a property of the abstraction.
 
-The closure analysis is in the files of `analysis/` from `Label.v` to `Solve.v`. Section 5 of
-[main.pdf](main.pdf) has the statements and the differences from the first paper. The proof satisfies
-the 2 conditions of step 6 directly, and it does not use the signature. These are the results:
+The closure analysis is in the files of `analysis/` from `Label.v` to `Examples.v`. Section 5 of
+[main.pdf](main.pdf) has the statements and the differences from the first paper. The proof
+satisfies the 2 conditions of step 6 directly, and it does not use the signature. These are the
+results:
 
 - The abstract linking is sound, and it applies the rules only to the bodies that it enters. In the
   first paper, a resolved call analyzes the whole table again.
@@ -491,17 +493,15 @@ the 2 conditions of step 6 directly, and it does not use the signature. These ar
 - With distinct labels for the functions, the linked table covers each subterm that a run enters
   (`cfa_points`, `import_points`). The parameter name of a function gives its label, so the
   semantics needs no change.
-- A solver computes the tables, and a test proves each table.
+- The labels keep the runs of a source program (`number_runs`).
+- The table covers each subterm that a thread enters, for each finite schedule (`thread_points`).
+- 2 source modules can have separate stored tables. The linked table is sound for the linked source
+  program, for each finite schedule (`modules_cells`).
+- A solver computes the tables. A test proves that a table is sound and that it is the smallest
+  table.
 
-Open points for the closure analysis:
-
-- **Source programs.** `num` gives the labels and the parameter names to a source program. There is
-  no proof that it keeps the meaning of the program.
-- **Threads.** The analysis does not enter the bodies of the started threads.
-- **Hidden variables.** A table does not say that a parameter hides an unknown variable with the
-  same name. So the open term `(λx. x) C1` gives `C1` or an unknown value. An abstract shadow for an
-  environment can hold the set of the hidden names.
-- **Branches.** The rule for a `case` enters each branch.
+1 point is open for the closure analysis. The rule for a `case` enters each branch, because the
+proof about the largest table needs this.
 
 Done when: the document has the 4 derivations, and 1 or more is an instance in Rocq.
 

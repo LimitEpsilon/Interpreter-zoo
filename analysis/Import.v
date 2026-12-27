@@ -62,7 +62,8 @@ Section run.
   Lemma is_den_relabel s (Inj : ∀ i j, s i = s j → i = j) e t : is_den e t →
     is_den (rl s e) (rt s t).
   Proof.
-    intros (H1 & H2 & H3 & H4). repeat split; auto using t_obeys.
+    intros (H1 & H2 & H3 & H4).
+    split; [|split; [|split; [|apply (t_obeys s Inj), H4]]].
     - exists e. auto.
     - rewrite lab_rl. exact (t_in s t _ _ H2).
     - exists c_init. auto.
@@ -71,12 +72,13 @@ Section run.
   (** The result of the interpreter has a description in the linked table. *)
   Lemma eval_leaf t u σ' m' σ m ρ μ e k r μ1 : is_den e t → is_link σ' m' t u →
     means None σ m ρ μ → cge σ σ' → cgm m m' → ev k (er e) ρ μ = Some (Done r μ1) →
-    ∃ J v m1, (Rv J None v r ∧ Rm J None m1 μ1) ∧ dv u no [] v (p_out (lab e)) ∧
-      dm u no [] m1.
+    ∃ J v m1, (Rv J None v r ∧ Rm J None m1 μ1) ∧
+      dv u no [] v (at_ u (p_out (lab e))) ∧ dm u no [] m1.
   Proof.
-    intros (G & S & B & C) (I1 & I2 & L & Cu) (J & R1 & R2) G1 G2 E.
-    assert (de u no [] σ (snd σ')) as D1.
-    { eapply de_mono; [exact I1|apply nle_refl|apply dle_refl|exact G1]. }
+    intros (G & S & B & C & _) (I1 & I2 & L & Cu & _) (J & R1 & R2) G1 G2 E.
+    assert (de u no [] σ (at_ u (snd σ'))) as D1.
+    { eapply de_mono; [exact I1|apply nle_refl|apply dle_refl| |exact G1].
+      intros a. apply I1. }
     assert (dm u no [] m) as D2.
     { eapply dm_mono; [exact I2|apply nle_refl|apply dle_refl|exact G2]. }
     assert (wfw (Some (ρ, μ))) as Wi by exact (wf_inner None I J σ m ρ μ R1 R2).
@@ -89,10 +91,8 @@ Section run.
     assert (∀ n, nle (fun i q => no i q ∨ no i q) no n)
       as N by (intros n i q _ [X|X]; exact X).
     exists (Nat.max J k), v', m1'. split; [auto|split].
-    - exact (proj1 (proj2 (proj2 (proj2 (proj2 (d_mono u u _ no (incl_refl u))))))
-        v' [] [] _ (N _) (dle_refl _) K2).
-    - exact (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (d_mono u u _ no (incl_refl u)))))))
-        m1' [] [] (N _) (dle_refl _) K4).
+    - eapply dv_mono; [apply incl_refl|apply N|apply dle_refl|apply sub_refl|exact K2].
+    - eapply dm_mono; [apply incl_refl|apply N|apply dle_refl|exact K4].
   Qed.
 
   (** The table covers the environment and the result of a subterm. *)
@@ -181,7 +181,7 @@ Section run.
       inversion R1 as [σ1 ? Rσ|s0 ? Rs| | |]; subst;
         [|destruct (proj1 (proj2 (R_empty J)) _ _ Rs)].
       assert (owns (rt s (fst (cfa_den e2)))) as O4.
-      { apply owns_incl. eapply incl_trans; [apply (den_relabel_in s e2)|].
+      { apply owns_incl. eapply incl_trans; [apply (den_relabel_in s Inj e2)|].
         apply full_incl, owns_den; auto. }
       exact (points code _ _ u1 (fst u1) σ1 m1 ρ1 μ1 (rl s e2) e' ρ' μ'
         (is_den_relabel s Inj e2 _ (least_den e2)) (least_link u1 (fst u1) _) O4

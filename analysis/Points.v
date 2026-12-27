@@ -104,15 +104,17 @@ Section step.
   Definition owns (t : tab) : Prop := ∀ p ℓ b, at_ t p (a_clos ℓ b) → code ℓ = Some b.
   (** The table describes the environment and the state of the term. *)
   Definition known (t : tab) W (e : ltm) (ρ : renv) (μ : rst) : Prop :=
-    ∃ J Φ σ m, Re J W σ ρ ∧ Rm J W m μ ∧ de t Φ [] σ (p_env (lab e)) ∧ dm t Φ [] m.
+    ∃ J Φ σ m, Re J W σ ρ ∧ Rm J W m μ ∧
+      de t Φ [] σ (at_ t (p_env (lab e))) ∧ dm t Φ [] m.
   (** The term is the body of a function that an unknown call reaches. *)
   Definition late (t : tab) W (b : ltm) (ρ : renv) (μ : rst) : Prop :=
     ∃ J Φ s v m p q i ρ1 a, (base t (c_call p q) ∧ code i = Some b ∧
-      ρ = rcons (par i) (rw_v a) ρ1) ∧ (ds t Φ [] s p ∧ dv t Φ [] v q ∧ dm t Φ [] m) ∧
+      ρ = rcons (par i) (rw_v a) ρ1) ∧ (ds t Φ [] s (at_ t p) ∧ dv t Φ [] v (at_ t q) ∧
+        dm t Φ [] m) ∧
       Rs J W s (r_clos (par i) (er b) ρ1) ∧ Rv J W v a ∧ Rm J W m μ.
 
   Section inner.
-    Context (t : tab) (C : obeys t) (B : base t c_init) (O : owns t).
+    Context (t : tab) (C : steps t) (B : base t c_init) (O : owns t).
     Context (ρ : renv) (μ : rst) (HW : wfw (Some (ρ, μ))).
     Notation W := (Some (ρ, μ)).
     (** The unknown environment and the unknown state stand for the inputs. *)
@@ -120,9 +122,10 @@ Section step.
     Lemma RM J : Rm J W M0 μ. Proof. repeat econstructor. Qed.
     (** The leaf of a denotation, and the leaf of a linking. *)
     Lemma leaf_den k e r μ1 : starts t e → ev k (er e) ρ μ = Some (Done r μ1) →
-      ∃ v m, (Rv k W v r ∧ Rm k W m μ1) ∧ dv t no [] v (p_out (lab e)) ∧ dm t no [] m.
+      ∃ v m, (Rv k W v r ∧ Rm k W m μ1) ∧ dv t no [] v (at_ t (p_out (lab e))) ∧
+        dm t no [] m.
     Proof.
-      intros St E. destruct (pick k W (leaf k W r μ1) (good t no (p_out (lab e)))
+      intros St E. destruct (pick k W (leaf k W r μ1) (good t no (at_ t (p_out (lab e))))
         (fun n => denote n (er e))) as ([v m] & [H1 H2] & [H3 H4]).
       - exact (proj2 (forward k) k ρ μ (er e) (Done r μ1) HW (ev_lift k)
           (Nat.le_succ_diag_r k) E).
@@ -130,11 +133,13 @@ Section step.
       - exists v, m. auto.
     Qed.
     Lemma leaf_run k Φ σ m ρ1 μ1 e r μ2 : go t e → Re k W σ ρ1 → Rm k W m μ1 →
-      de t Φ [] σ (p_env (lab e)) → dm t Φ [] m → ev k (er e) ρ1 μ1 = Some (Done r μ2) →
-      ∃ v m', (Rv k W v r ∧ Rm k W m' μ2) ∧ dv t Φ [] v (p_out (lab e)) ∧ dm t Φ [] m'.
+      de t Φ [] σ (at_ t (p_env (lab e))) → dm t Φ [] m →
+        ev k (er e) ρ1 μ1 = Some (Done r μ2) →
+      ∃ v m', (Rv k W v r ∧ Rm k W m' μ2) ∧
+        dv t Φ [] v (at_ t (p_out (lab e))) ∧ dm t Φ [] m'.
     Proof.
       intros G H1 H2 D1 D2 E.
-      destruct (pick k W (leaf k W r μ2) (good t Φ (p_out (lab e)))
+      destruct (pick k W (leaf k W r μ2) (good t Φ (at_ t (p_out (lab e))))
         (fun n => linkb n σ m (den (er e)))) as ([v m'] & [H3 H4] & [H5 H6]).
       - exact (proj1 (forward k) k W σ m ρ1 μ1 (er e) (Done r μ2) HW
           (or_intror (ev_lift k))
@@ -144,12 +149,13 @@ Section step.
     Qed.
     (** The leaf of the right side of a binding. *)
     Lemma leaf_right k x e v μ1 (i := rfresh ρ μ) (u := rw_mu (rsu (rcl i) 0 v)) :
-      starts t e → at_ t (p_env (lab e)) (a_bd x (p_out (lab e))) →
+      go t e → (∀ Φ, de t Φ [] E0 (under [x] (at_ t (p_env (lab e))))) →
+      at_ t (p_env (lab e)) (a_bd x (p_out (lab e))) →
       ev k (er e) (rcons x (rw_an (F i)) ρ) μ = Some (Done v μ1) →
       ∃ w m, (Rw k W w u ∧ Rm k W m (rsu_st (rnm (rsub i u)) μ1)) ∧
         dw t no [] w (p_out (lab e)) ∧ dm t no [] m.
     Proof.
-      intros St A E.
+      intros G0 D0 A E.
       destruct (pick k W (fun p => Rw k W (fst p) u ∧
         Rm k W (snd p) (rsu_st (rnm (rsub i u)) μ1))
         (fun p => dw t no [] (fst p) (p_out (lab e)) ∧ dm t no [] (snd p))
@@ -158,10 +164,10 @@ Section step.
           (Done v μ1) E).
       - intros n. unfold right_side, tmapR.
         set (Φ := fun (j : nat) q => j = 1 ∧ q = p_out (lab e)).
-        eapply leaves_tmap with (P := good t Φ (p_out (lab e))).
-        + apply (run_ok_all n t C); [apply St| |apply d_M0, B]. split.
+        eapply leaves_tmap with (P := good t Φ (at_ t (p_out (lab e)))).
+        + apply (run_ok_all n t C); [exact G0| |apply d_M0, B]. split.
           * exists (p_out (lab e)). split; [right; split; auto|exact A].
-          * apply d_E0; [exact B|exact St].
+          * apply D0.
         + intros [v1 m1] [H1 H2]. simpl in H1, H2. cbn [tie fst snd].
           assert (dw t no [] (wvl_mu (su_vl (cl 1) 0 v1)) (p_out (lab e))) as Hu.
           { simpl.
@@ -180,7 +186,7 @@ Section step.
       split; [apply RE|split; [auto|split; [apply d_E0; auto|auto]]].
     Qed.
     (** The unknown environment has a description for each table of names. *)
-    Lemma d_nil Φ' e : starts t e → de t Φ' [] E0 (p_env (lab e)).
+    Lemma d_nil Φ' e : starts t e → de t Φ' [] E0 (at_ t (p_env (lab e))).
     Proof. intros St. apply d_E0; auto. Qed.
 
     (** The terms of a list. *)
@@ -213,7 +219,7 @@ Section step.
     Proof.
       intros St H. remember ρ as ρa eqn:Eρ in H. remember μ as μa eqn:Eμ in H.
       pose proof (C _ (proj1 St)) as S.
-      assert (∀ e1, here t e e1 → go t e1 ∧ known t W e1 ρ μ) as K0.
+      assert (∀ e1, here t [] e e1 → go t e1 ∧ known t W e1 ρ μ) as K0.
       { intros e1 H1. apply (known_E0 0 _ _ M0); [eapply here_starts; eauto|apply RM|
           apply d_M0, B]. }
       destruct H; match type of Eρ with ?x = _ => subst x end;
@@ -236,30 +242,30 @@ Section step.
           destruct (S3 _ _ A) as (G & FL & BD).
           left. split; [exact G|]. exists k, no, (nv_bd (par i) (wvl_v v) σ), m2.
           split; [constructor; [constructor|]; auto|split; [auto|split; [|auto]]].
-          split; [eauto|]. eapply de_flows; eauto.
+          split; [eauto|]. eapply de_sub; [exact FL|exact D].
       - destruct S as (S1 & S2 & S3 & _).
         destruct (leaf_den k e1 _ _ (here_starts _ _ _ St S1) H)
           as (f & m1 & [H2 H3] & H4 & H5).
         left. split; [exact S2|].
         inversion H2 as [σ ? Hσ|s ? Hs| | |]; subst.
         + exists k, no, σ, m1. split; [auto|split; [auto|split; [|auto]]].
-          eapply de_flows; [exact S3|exact H4].
+          eapply de_sub; [exact S3|exact H4].
         + exists k, no, (nv_sh s), m1.
           split; [constructor; auto|split; [auto|split; [|auto]]].
-          eapply ds_flows; [exact S3|exact H4].
+          eapply ds_sub; [exact S3|exact H4].
       - destruct S as (S1 & S2 & S3 & S4 & _). left. split; [apply S1|].
         exists 0, (fun j q => j = rfresh ρ μ ∧ q = p_out (lab e1)),
           (nv_bd x (wvl_an (F (rfresh ρ μ))) E0), M0.
         split; [constructor; [constructor|apply RE]|split;
           [apply RM|split; [|apply d_M0, B]]].
         split; [exists (p_out (lab e1)); split; [right; auto|exact S3]|].
-        apply d_nil. eapply here_starts; eauto.
+        apply (d_below t B _ [x] _ _ St S1).
       - destruct S as (S1 & S2 & S3 & S4 & _).
         destruct (leaf_right k x e1 v μ1) as (w & m & [H1 H2] & H3 & H4); auto;
-          [eapply here_starts; eauto|].
+          [apply S1|intros Φ; apply (d_below t B Φ [x] _ _ St S1)|].
         left. split; [apply S2|]. exists k, no, (nv_bd x w E0), m.
         split; [constructor; [exact H1|apply RE]|split; [exact H2|split; [|exact H4]]].
-        split; [exists (p_out (lab e1)); auto|]. apply d_nil. eapply here_starts; eauto.
+        split; [exists (p_out (lab e1)); auto|]. apply (d_below t B _ [x] _ _ St S2).
       - destruct S as (S1 & _). left.
         apply (sees_elem _ _ _ _ H 0 M0); [|apply RM|apply d_M0, B].
         intros e0 He. eapply here_starts; eauto.
@@ -267,18 +273,17 @@ Section step.
         destruct (leaf_den k e _ _ (here_starts _ _ _ St S1) H)
           as (f & m1 & [H2 H3] & H4 & H5).
         apply lsel_in in H0 as [Hi Hn]. destruct (S2 _ _ _ Hi) as (S3 & S4 & S5).
-        pose proof (here_starts _ _ _ St S3) as St'.
         left. split; [apply S3|]. inversion H2 as [|s ? Hs| |? vs' ? Hvs|]; subst.
         + exists k, no, (bindD xs s c 0 E0), m1.
           split; [eapply R_bindD; eauto; apply RE|split; [auto|split; [|auto]]].
-          apply (d_bindD t B e c xs e' s St' H4 S5).
+          apply (d_bindD t B _ e c xs e' s St S3 H4 S5).
         + exists k, no, (bindV xs vs' E0), m1.
           split; [apply R_bindV; auto; apply RE|split; [auto|split; [|auto]]].
           destruct H4 as (ps & A & D).
-          apply (d_bindV t B e c xs e' ps vs' St'); auto.
+          apply (d_bindV t B _ e c xs e' ps vs' St S3); auto.
           * rewrite (dl_len t _ _ _ D), (R_len k W _ _ Hvs). auto.
           * intros j y N. destruct (S5 j y N) as [A' FL]. split; auto.
-            intros q Nq. exact (proj1 FL ps q A Nq).
+            intros q Nq b K. apply FL. left. eauto.
       - destruct S as (S1 & S2 & _).
         destruct (leaf_den k e1 r μ1) as (v & m & [_ H1] & _ & H2);
           [eapply here_starts; eauto|auto|].
@@ -288,19 +293,22 @@ Section step.
 
   (** ** Linking keeps the facts *)
   Section outer.
-    Context (t u : tab) (r0 : place) (L : resolves t u r0) (C : obeys u) (O : owns u).
+    Context (t u : tab) (r0 : place) (L : resolves t u r0) (C : steps u) (O : owns u).
     Context (W : option (renv * rst)) (HW : wfw W).
     Context (J0 : nat) (Φ0 : nat → place → Prop) (σ0 : nv) (m0 : st) (ρ0 : renv)
       (μ0 : rst).
     Context (H1 : Re J0 W σ0 ρ0) (H2 : Rm J0 W m0 μ0).
-    Context (H3 : de u Φ0 [] σ0 r0) (H4 : dm u Φ0 [] m0).
+    Context (H3 : de u Φ0 [] σ0 (at_ u r0)) (H4 : dm u Φ0 [] m0).
     Notation Wi := (Some (ρ0, μ0)).
 
     (** The linked objects stand for the same objects, at the same places. *)
     Lemma link_keeps K Φ (J := Nat.max J0 K) (Ψ := fun i q => Φ i q ∨ Φ0 i q) :
-      (∀ s r p, Rs K Wi s r → ds t Φ [] s p → ∃ v, Rv J W v r ∧ dv u Ψ [] v p) ∧
-      (∀ σ ρ p, Re K Wi σ ρ → de t Φ [] σ p → ∃ σ', Re J W σ' ρ ∧ de u Ψ [] σ' p) ∧
-      (∀ v r p, Rv K Wi v r → dv t Φ [] v p → ∃ v', Rv J W v' r ∧ dv u Ψ [] v' p) ∧
+      (∀ s r p, Rs K Wi s r → ds t Φ [] s (at_ t p) →
+        ∃ v, Rv J W v r ∧ dv u Ψ [] v (at_ u p)) ∧
+      (∀ σ ρ p, Re K Wi σ ρ → de t Φ [] σ (at_ t p) →
+        ∃ σ', Re J W σ' ρ ∧ de u Ψ [] σ' (at_ u p)) ∧
+      (∀ v r p, Rv K Wi v r → dv t Φ [] v (at_ t p) →
+        ∃ v', Rv J W v' r ∧ dv u Ψ [] v' (at_ u p)) ∧
       (∀ m μ, Rm K Wi m μ → dm t Φ [] m → ∃ m', Rm J W m' μ ∧ dm u Ψ [] m').
     Proof.
       assert (∀ (X Y : nat → place → Prop) n, (∀ i p, X i p → Y i p) → nle X Y n) as N.
@@ -308,9 +316,9 @@ Section step.
       destruct (transfer K J W HW (or_intror (ev_lift J)) (Nat.le_max_r _ _)
         (proj1 (forward K)) σ0 m0 ρ0 μ0 (Re_up _ _ _ _ _ (Nat.le_max_l _ _) H1)
         (Rm_up _ _ _ _ _ (Nat.le_max_l _ _) H2)) as (_ & Ts & Te & _ & Tv & _ & Tm).
-      assert (de u Ψ [] σ0 r0) as D1.
-      { eapply de_mono; [apply incl_refl|apply N| |exact H3];
-        [unfold Ψ; auto|apply dle_refl]. }
+      assert (de u Ψ [] σ0 (at_ u r0)) as D1.
+      { eapply de_mono; [apply incl_refl|apply N| | |exact H3];
+        [unfold Ψ; auto|apply dle_refl|apply sub_refl]. }
       assert (dm u Ψ [] m0) as D2.
       { eapply dm_mono; [apply incl_refl|apply N| |exact H4];
         [unfold Ψ; auto|apply dle_refl]. }
@@ -319,12 +327,15 @@ Section step.
         (lk_ok n t u r0 L C (fun k _ => run_ok_all k)) Ψ σ0 m0 D1 D2)).
       destruct (d_mono t t Φ Ψ (incl_refl t)) as (_ & Ms & Me & _ & Mv & _ & Mm).
       split; [|split; [|split]].
-      - intros s r p R X. apply (pick J W _ _ _ (Ts s r R)). intros n. apply (D n).
-        eapply Ms; [apply N; unfold Ψ; auto|apply dle_refl|exact X].
-      - intros σ ρ p R X. apply (pick J W _ _ _ (Te σ ρ R)). intros n. apply (D n).
-        eapply Me; [apply N; unfold Ψ; auto|apply dle_refl|exact X].
-      - intros v r p R X. apply (pick J W _ _ _ (Tv v r R)). intros n. apply (D n).
-        eapply Mv; [apply N; unfold Ψ; auto|apply dle_refl|exact X].
+      - intros s r p R X. apply (pick J W _ _ _ (Ts s r R)). intros n.
+        eapply (D n); [|intros a; apply L].
+        eapply Ms; [apply N; unfold Ψ; auto|apply dle_refl|apply sub_refl|exact X].
+      - intros σ ρ p R X. apply (pick J W _ _ _ (Te σ ρ R)). intros n.
+        eapply (D n); [|intros a; apply L].
+        eapply Me; [apply N; unfold Ψ; auto|apply dle_refl|apply sub_refl|exact X].
+      - intros v r p R X. apply (pick J W _ _ _ (Tv v r R)). intros n.
+        eapply (D n); [|intros a; apply L].
+        eapply Mv; [apply N; unfold Ψ; auto|apply dle_refl|apply sub_refl|exact X].
       - intros m μ R X. apply (pick J W _ _ _ (Tm m μ R)). intros n. apply (D n).
         eapply Mm; [apply N; unfold Ψ; auto|apply dle_refl|exact X].
     Qed.
@@ -355,20 +366,20 @@ Section step.
         destruct (E1 _ _ A) as (G & FL & BD). split; [exact G|].
         eexists _, _, (nv_bd (par i) (wvl_v v') σ), m'.
         split; [constructor; [constructor|]; eauto|split; [eauto|split; [|eauto]]].
-        split; [eauto|]. eapply de_flows; eauto.
+        split; [eauto|]. eapply de_sub; [exact FL|exact D].
     Qed.
   End outer.
 
   (** 1 step into a subterm, in each world. *)
-  Theorem sees_ok t W e ρ μ e' ρ' μ' : obeys t → owns t → wfw W → go t e →
+  Theorem sees_ok t W e ρ μ e' ρ' μ' : steps t → owns t → wfw W → go t e →
     known t W e ρ μ → sees code e ρ μ e' ρ' μ' →
     (go t e' ∧ known t W e' ρ' μ') ∨ late t W e' ρ' μ'.
   Proof.
     intros C O HW G (J & Φ & σ & m & R1 & R2 & D1 & D2) H.
     set (T := largest t (p_env (lab e))).
-    assert (starts T e) as St by (split; [exact G|intros a K; exact K]).
+    assert (starts T e) as St by (split; [exact G|intros a K; apply under_nil, K]).
     pose proof (resolves_largest t (p_env (lab e))) as L.
-    destruct (sees_inner T (obeys_largest _ _ C) I O ρ μ (wf_inner W HW J σ m ρ μ R1 R2)
+    destruct (sees_inner T (steps_largest _ _ C) I O ρ μ (wf_inner W HW J σ m ρ μ R1 R2)
       e e' ρ' μ' St H) as [[G' K]|K].
     - left. split; [exact G'|]. eapply (known_link T t (p_env (lab e))); eauto.
     - eapply (late_link T t (p_env (lab e))); eauto.
@@ -384,12 +395,12 @@ Section step.
   (** ** The theorem for each subterm *)
 
   (** The table [t] describes the open term, and the table [u] resolves it. *)
-  Theorem reach_ok t u r0 σ m ρ μ e e' ρ' μ' : is_den e t → resolves t u r0 → obeys u →
-    owns t → owns u → means None σ m ρ μ → de u no [] σ r0 → dm u no [] m →
+  Theorem reach_ok t u r0 Φ σ m ρ μ e e' ρ' μ' : is_den e t → resolves t u r0 → steps u →
+    owns t → owns u → means None σ m ρ μ → de u Φ [] σ (at_ u r0) → dm u Φ [] m →
     reach code e ρ μ e' ρ' μ' →
     (go t e' ∧ known t (Some (ρ, μ)) e' ρ' μ') ∨ (go u e' ∧ known u None e' ρ' μ').
   Proof.
-    intros (G & S & B & C) L Cu Ot Ou (J & R1 & R2) D1 D2 H.
+    intros (G & S & B & [C _]) L Cu Ot Ou (J & R1 & R2) D1 D2 H.
     assert (wfw (Some (ρ, μ))) as Wi by exact (wf_inner None I J σ m ρ μ R1 R2).
     induction H as [|e1 ρ1 μ1 e2 ρ2 μ2 H IH H'].
     - left. split; [exact G|]. exists 0, no, E0, M0.
@@ -397,7 +408,7 @@ Section step.
         apply d_M0, B]]].
     - destruct IH as [[G1 K1]|[G1 K1]].
       + destruct (sees_ok t _ _ _ _ _ _ _ C Ot Wi G1 K1 H') as [K|K]; [left; exact K|].
-        destruct (late_link t u r0 L Cu Ou None I J no σ m ρ μ R1 R2 D1 D2 _ _ _ K)
+        destruct (late_link t u r0 L Cu Ou None I J Φ σ m ρ μ R1 R2 D1 D2 _ _ _ K)
           as [K2|K2];
           [right; exact K2|destruct (late_empty _ _ _ _ K2)].
       + destruct (sees_ok u None _ _ _ _ _ _ Cu Ou I G1 K1 H') as [K|K];
@@ -406,12 +417,12 @@ Section step.
   Qed.
 
   (** The result of a term that the table describes. *)
-  Lemma known_result t W e ρ μ k r μ' : obeys t → wfw W → go t e → known t W e ρ μ →
+  Lemma known_result t W e ρ μ k r μ' : steps t → wfw W → go t e → known t W e ρ μ →
     ev k (er e) ρ μ = Some (Done r μ') →
-    ∃ J Φ v, Rv J W v r ∧ dv t Φ [] v (p_out (lab e)).
+    ∃ J Φ v, Rv J W v r ∧ dv t Φ [] v (at_ t (p_out (lab e))).
   Proof.
     intros C HW G (J & Φ & σ & m & R1 & R2 & D1 & D2) E. set (K := Nat.max J k).
-    destruct (pick K W (leaf K W r μ') (good t Φ (p_out (lab e)))
+    destruct (pick K W (leaf K W r μ') (good t Φ (at_ t (p_out (lab e))))
       (fun n => linkb n σ m (den (er e)))) as ([v m'] & [H3 _] & [H5 _]).
     - exact (proj1 (forward k) K W σ m ρ μ (er e) (Done r μ') HW (or_intror (ev_lift K))
         (Nat.le_max_r _ _) (Re_up _ _ _ _ _ (Nat.le_max_l _ _) R1)
@@ -424,18 +435,19 @@ Section step.
   Lemma known_env t e ρ μ : known t None e ρ μ → ∀ x v, rread x ρ = Some v →
     ∃ q, at_ t (p_env (lab e)) (a_bd x q) ∧ covers t q v.
   Proof.
-    intros (J & Φ & σ & m & R & _ & D & _). generalize dependent (p_env (lab e)).
-    intros p D.
-    induction R as [|s ρ Hs|y w w' σ ρ Hw Hσ IH]; intros x v; simpl.
+    intros (J & Φ & σ & m & R & _ & D & _). generalize dependent (at_ t (p_env (lab e))).
+    induction R as [|s ρ Hs|y w w' σ ρ Hw Hσ IH]; intros S D x v; simpl.
     - discriminate.
     - destruct (proj1 (proj2 (R_empty J)) _ _ Hs).
-    - destruct D as [(q & D1 & A) D2]. destruct (String.eqb_spec x y) as [->|]; [|auto].
-      intros E. destruct (R_force J None I w w' v Hw E) as (v' & E1 & E2). exists q.
-      split; auto.
-      assert (dv t Φ [] v' q) as D3.
-      { destruct w; simpl in E1; try discriminate; injection E1 as <-; [exact D1|].
-        apply d_unroll, D1. }
-      destruct (dv_covers J None t Φ v' v q E2 D3) as [K|[_ K]]; [exact K|congruence].
+    - destruct D as [(q & D1 & A) D2]. destruct (String.eqb_spec x y) as [->|N].
+      + intros E. destruct (R_force J None I w w' v Hw E) as (v' & E1 & E2). exists q.
+        split; auto.
+        assert (dv t Φ [] v' (at_ t q)) as D3.
+        { destruct w; simpl in E1; try discriminate; injection E1 as <-; [exact D1|].
+          apply d_unroll, D1. }
+        destruct (dv_covers J None t Φ v' v q E2 D3) as [K|[_ K]]; [exact K|congruence].
+      + intros E. destruct (IH _ D2 x v E) as (q' & A' & K). exists q'. split; auto.
+        apply A'. simpl. intros [|[]]. auto.
   Qed.
 
   (** The main theorem: the linked table covers each subterm that a run enters. *)
@@ -446,16 +458,18 @@ Section step.
       ∃ q, at_ u (p_env (lab e')) (a_bd x q) ∧ covers u q v) ∧
     (∀ k v μ2, ev k (er e') ρ' μ' = Some (Done v μ2) → covers u (p_out (lab e')) v).
   Proof.
-    intros Dn (I1 & I2 & L & Cu) Ot Ou M G1 G2 H.
-    assert (de u no [] σ (snd σ')) as D1.
-    { eapply de_mono; [exact I1|apply nle_refl|apply dle_refl|exact G1]. }
+    intros Dn (I1 & I2 & L & Cu & _) Ot Ou M G1 G2 H.
+    assert (de u no [] σ (at_ u (snd σ'))) as D1.
+    { eapply de_mono; [exact I1|apply nle_refl|apply dle_refl| |exact G1].
+      intros a. apply I1. }
     assert (dm u no [] m) as D2.
     { eapply dm_mono; [exact I2|apply nle_refl|apply dle_refl|exact G2]. }
-    destruct (reach_ok t u _ σ m ρ μ e e' ρ' μ' Dn L Cu Ot Ou M D1 D2 H) as [[G K]|[G K]];
+    destruct (reach_ok t u _ no σ m ρ μ e e' ρ' μ' Dn L Cu Ot Ou M D1 D2 H)
+      as [[G K]|[G K]];
       destruct M as (J & R1 & R2).
     - split.
       + eapply known_env, (known_link t u (snd σ')); eauto. exact I.
-      + intros k v μ2 E. destruct Dn as (_ & _ & _ & C).
+      + intros k v μ2 E. destruct Dn as (_ & _ & _ & C & _).
         destruct (known_result t _ _ _ _ _ _ _ C (wf_inner None I J σ m ρ μ R1 R2) G K E)
           as (K0 & Φ & v1 & R & D).
         destruct (link_keeps t u (snd σ') L Cu None I J no σ m ρ μ R1 R2 D1 D2 K0 Φ)

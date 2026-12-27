@@ -25,7 +25,10 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Points.v` | the soundness for each subterm that a run enters |
 | `Program.v` | the functions of a program with distinct labels |
 | `Import.v` | the theorems about modules with a separate analysis |
-| `Solve.v` | a solver for the closure analysis, and examples |
+| `Number.v` | the labels keep the meaning of a source program |
+| `Threads.v` | the soundness for each thread and each schedule, and the theorems about source programs |
+| `Solve.v` | a solver for the closure analysis |
+| `Examples.v` | examples for the closure analysis |
 
 [glossary.md](glossary.md) gives the terms.
 
@@ -82,8 +85,17 @@ shadow in the table, for example "the result of a call of a function at the plac
 **Labels.** Each subterm has a number, its label. A place of the table has a label. A closure of
 `state/` holds the denotation of its body, and 2 different terms can have the same denotation
 (`same_trace`). So a closure does not hold the label of its function. For this reason the function
-with the label `ℓ` has the parameter name `par ℓ`. A closure then shows its label, and `state/` needs
-no change. The function `num` gives the labels and these parameter names to a term.
+with the label `ℓ` has the parameter name `par ℓ`. A closure then shows its label, and `state/`
+needs no change. The function `num` gives the labels and these parameter names to a term. The
+theorem `number_runs` says that this change keeps the runs of a source program.
+
+**Hidden names.** A parameter hides an unknown variable with the same name. So an abstract shadow in
+an environment also has the names that the bindings above it hide. The open term `(λx. x) C1` then
+gives only `C1` (`hides_ok`).
+
+**Threads.** Each started thread is a call of its function with the unit value. So the analysis
+enters the bodies of the thread functions. The cells of the store have 1 place, and each thread can
+change them.
 
 These are the main theorems about the result of a term:
 
@@ -92,6 +104,10 @@ These are the main theorems about the result of a term:
 - `cfa_no_loss`: the linked table has no fact that the analysis of the whole program does not have.
 - `join_ok`, `join_no_loss`: the 2 parts of `Link e1 e2` can have separate tables. The result is
   sound, and it is at least as precise as the table of the link.
+- `gain`: a term for which the linked table is more precise. The term calls the identity with `C1`,
+  and the module that it links with calls the identity with `C2`. The linked table gives only `C1`
+  to the first call. The analysis of the whole term gives `C1` and `C2`, because the 2 calls share
+  the places of the body.
 
 ### The import of a stored result
 
@@ -104,7 +120,7 @@ labels of 1 stored table, and then links the 2 tables.
 - `import_ok`: the linking with the changed table is sound.
 - `shift_distinct`: a sufficient shift makes the labels of the 2 modules distinct.
 
-`linked_ok` and `mixed_ok` in `Solve.v` show the effect. Without the shift, the linked table is
+`linked_ok` and `mixed_ok` in `Examples.v` show the effect. Without the shift, the linked table is
 sound, but it mixes the values of the 2 modules.
 
 ### The subterms that a run enters
@@ -119,13 +135,38 @@ distinct labels for the functions of the program.
   with changed labels.
 - `call_reach`: each call of the interpreter is a step of `reach`.
 
+### The threads of a program
+
+A run of a program follows a schedule. A schedule gives the thread of each turn. These theorems hold
+for each schedule. `is_prog` is the condition for a table of a program. The table can come from the
+analysis of the whole program, or from the separate tables of its modules.
+
+- `thread_points`: the table covers each subterm that a turn of a thread enters.
+- `thread_cells`: the table covers each cell after the schedule.
+
+### Source programs
+
+A source program has no labels. Its variables and its bindings do not have the form of `par ℓ`,
+which is the character `_` with a number of ticks (`src`). `cfa_modules e1 e2` is the table of 2
+source modules. It uses only the 2 stored tables with a shift of their labels.
+
+- `source_cells`, `source_result`: the analysis of a source program is sound for its cells and for
+  its result.
+- `modules_cells`: the table of 2 source modules is sound for the cells of the linked program, for
+  each schedule.
+- `modules_no_loss`: this table is at least as precise as the table of the linked program.
+
+### The solver
+
+The test `solved` is sufficient for a sound table. A list of facts that passes the test is also the
+smallest table (`den_run_least`, `link_run_least`, `eval_run_least`, `prog_solved`, `link2_solved`).
+So an example without an atom is a fact about the analysis.
+
 ## Limits
 
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
-- **Source programs.** The theorems of the closure analysis are about terms with labels. There is no
-  proof that `num` keeps the meaning of a source program.
-- **Threads.** The theorems are about the run of 1 thread. The table has the functions of the
-  started threads, but the analysis does not enter their bodies.
-- **Hidden variables.** A table of the closure analysis does not say that a parameter hides an
-  unknown variable with the same name (`hides_ok`).
+- **Schedules.** The theorems about threads are about finite schedules. Each turn before the last
+  turn must have an end.
+- **Branches.** The rule for a `case` enters each branch. A rule that depends on the constructors of
+  the scrutinee is more precise, but the proof about the largest table does not apply to it.

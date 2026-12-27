@@ -29,9 +29,11 @@ an abstract state.
 
 **label**: the number of a subterm (`lab`). It is the name of a program point.
 
-**labelled term**: a term with a label at each subterm (`ltm`). The function `er` removes the labels.
+**labelled term**: a term with a label at each subterm (`ltm`). The function `er` removes the
+labels.
 
-**parameter name of a label**: the name `par ℓ` for the parameter of the function with the label `ℓ`.
+**parameter name of a label**: the name `par ℓ` for the parameter of the function with the label
+`ℓ`.
 
 **shift**: a change of the labels that adds a fixed amount to each label.
 
@@ -42,6 +44,11 @@ environments of a term. A place has the label of the term.
 empty module, an address or an abstract shadow.
 
 **abstract shadow**: an atom for an unknown value. It holds the places of its parts.
+
+**hidden name**: a name that a binding above an abstract shadow hides. The shadow has no value for
+this name.
+
+**value of a shadow**: an atom of the values that an abstract shadow stands for in a table (`vals`).
 
 **table**: the result of the closure analysis. It gives a set of atoms to each place.
 
@@ -54,6 +61,16 @@ second table.
 
 **cover**: a place covers a value of the interpreter when it has an atom for the function, the
 constructor or the kind of this value.
+
+**source program**: a term without labels. Its variables and its bindings do not have the parameter
+name of a label (`src`).
+
+**function of thread 0**: the function that the interpreter starts first. Its body is the program,
+and it has the label 0.
+
+**turn**: the run of 1 thread until it yields or ends. A schedule is a list of turns.
+
+**stored table**: the table of a module with labels from 1 (`stored`).
 
 **program**: a partial function from labels to the bodies of functions (`code`).
 

@@ -77,25 +77,43 @@ Section code.
   Context (Cl : closed).
   (** This table obeys the rules, and it resolves each table of the program. *)
   Lemma full_flows p q : flows full p q. Proof. intros a H. exact H. Qed.
-  Local Hint Resolve full_flows : core.
+  Lemma full_moves X p q : moves full X p q.
+  Proof. intros a H. destruct a; simpl; auto. Qed.
+  Lemma full_gets c r : gets full c r.
+  Proof.
+    intros a H. destruct c as [[]| | | | |]; simpl in H;
+      repeat match goal with H : _ ∨ _ |- _ => destruct H | H : _ ∧ _ |- _ => destruct H
+        | H : ∃ _, _ |- _ => destruct H end; subst; simpl; auto.
+  Qed.
+  Lemma full_enters p q : enters full p q.
+  Proof.
+    split; simpl; auto. intros ℓ e H. split; [exact (Cl _ _ H)|]. split; auto.
+    apply full_moves.
+  Qed.
+  Lemma full_here X E e : uses (fns e) → here full X E e.
+  Proof. intros H. split; [exact H|apply full_moves]. Qed.
+  Local Hint Resolve full_flows full_moves full_gets full_enters : core.
   Lemma full_obeys : obeys full.
   Proof.
-    intros E G. destruct E; cbn [full go fns] in G; try rewrite uses_app in G;
-      try rewrite uses_cons in G; simpl;
-      unfold reads, here, enters, gives, derefs, news, picks, waits; simpl;
-      repeat match goal with |- _ ∧ _ => split | |- ∀ _, _ => intro end; auto; try tauto;
-      try apply G; try (eapply Cl; eassumption); try (eapply uses_es; eassumption).
-    all: try (destruct G as [_ G]; eapply uses_bs; eassumption).
-    all: repeat split; simpl; auto.
+    split; [|split; simpl; auto]. intros E G.
+    destruct E; cbn [full go fns] in G; try rewrite uses_app in G;
+      try rewrite uses_cons in G; cbn [step];
+      repeat match goal with |- _ ∧ _ => split | |- here _ _ _ _ => apply full_here
+        | |- gets _ _ _ => apply full_gets | |- flows _ _ _ => apply full_flows
+        | |- moves _ _ _ _ => apply full_moves | |- enters _ _ _ => apply full_enters
+        | |- ∀ _, _ => intro end; simpl; auto; try exact I; try tauto; try apply G;
+      try (eapply uses_es; eassumption).
+    all: destruct G as [_ G]; eapply uses_bs; eassumption.
   Qed.
   Lemma full_resolves t r0 : owns code t → resolves t full r0.
   Proof.
     intros O. split; [|split]; simpl; auto.
-    - intros p a H.
-      destruct a as [i b| | | | |[[]| | | | |]]; simpl; auto; try (eapply O, H);
-        repeat split; simpl; auto.
-    - intros [|p q|] _; simpl; auto. split; simpl; auto. intros i b H. split; auto.
-      apply (Cl _ _ H).
+    - intros p a H. destruct a as [i b| | | | |c X]; simpl; auto; [exact (O _ _ _ H)|].
+      intros b V. assert (at_ full p b) as K.
+      { destruct c as [[]| | | | |]; [exact V|..]; match goal with
+          V : vals _ _ ?c _ |- _ => exact (full_gets c p b V) end. }
+      destruct b; simpl; auto.
+    - intros [|p q|] _; simpl; auto.
   Qed.
   Lemma full_incl t : owns code t → incl t full.
   Proof.
@@ -106,7 +124,8 @@ Section code.
   (** The abstract denotation has only functions of the program. *)
   Theorem owns_den e : uses (fns e) → owns code (fst (cfa_den e)).
   Proof.
-    intros H. apply owns_incl, lfp_incl. repeat split; simpl; auto. apply full_obeys.
+    intros H. apply owns_incl, lfp_incl.
+    split; [exact H|split; [exact I|split; [exact I|exact full_obeys]]].
   Qed.
   (** The abstract linking has only functions of the program. *)
   Theorem owns_link σ m t : owns code (fst σ) → owns code m → owns code (fst t) →

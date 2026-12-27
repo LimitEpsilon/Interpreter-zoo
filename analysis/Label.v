@@ -23,9 +23,8 @@
     - A function of the domain holds the denotation of its body and the name of its
       parameter. 2 different terms can have the same denotation, so the denotation does
       not give the program point. The name of the parameter gives it.
-    - The theorems of the analysis are about [er e] for a labelled term [e]. They have
-      no assumption about the names in the source program. The file has no proof that
-      [num] keeps the meaning of a source program. *)
+    - The theorems of the analysis are about [er e] for a labelled term [e]. [Number.v]
+      proves that [num] keeps the meaning of a source program. *)
 From Stdlib Require Import Utf8 Ascii String Bool Arith Lia List.
 From State Require Import Syntax.
 Import ListNotations.
@@ -33,9 +32,10 @@ Import ListNotations.
 (** A text with [n] marks. *)
 Fixpoint ticks (n : nat) : string :=
   match n with 0 => EmptyString | S n => String "'"%char (ticks n) end.
-(** The parameter name of the function with the label [ℓ]. It is the character "@" and
-    [ℓ] marks. *)
-Definition par (ℓ : nat) : var := String "@"%char (ticks ℓ).
+(** The parameter name of the function with the label [ℓ]. It is the character "_" and
+    [ℓ] marks. The label 0 gives the name "_". This is the parameter name of thread 0 in
+    [State]. *)
+Definition par (ℓ : nat) : var := String "_"%char (ticks ℓ).
 (** The name gives the label. *)
 Lemma par_inj i j : par i = par j → i = j.
 Proof.
@@ -97,7 +97,7 @@ Fixpoint tick (x : string) : option nat :=
   end.
 (** The label of a parameter name. Other names have no label. *)
 Definition unpar (x : var) : option nat :=
-  match x with String a x => if Ascii.eqb a "@"%char then tick x else None
+  match x with String a x => if Ascii.eqb a "_"%char then tick x else None
     | _ => None end.
 (** These 2 functions are inverse. *)
 Lemma unpar_par i : unpar (par i) = Some i.
@@ -105,7 +105,7 @@ Proof. unfold par, unpar. simpl. induction i; simpl; auto. rewrite IHi. auto. Qe
 Lemma par_unpar x i : unpar x = Some i → x = par i.
 Proof.
   destruct x as [|a x]; simpl; [discriminate|].
-  destruct (Ascii.eqb_spec a "@"%char) as [->|];
+  destruct (Ascii.eqb_spec a "_"%char) as [->|];
     [|discriminate]. intros H. unfold par. f_equal. revert i H.
   induction x as [|a x IH]; simpl; intros i H; [injection H as <-; auto|].
   destruct (Ascii.eqb_spec a "'"%char) as [->|]; [|discriminate].

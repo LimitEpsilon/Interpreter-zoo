@@ -19,13 +19,17 @@ Table~\ref{tab:rocq-closure} gives the Rocq names.
     Theorem~\ref{thm:cfasound} (soundness)                   & \rocq{cfa\_den\_ok}, \rocq{cfa\_link\_ok}, \rocq{cfa\_eval\_ok} \\
     Lemma~\ref{lem:largest} (the largest table)              & \rocq{largest}, \rocq{resolves\_largest}, \rocq{obeys\_largest} \\
     Theorem~\ref{thm:cfaprecise} (precision)                 & \rocq{cfa\_no\_loss}                                          \\
+    Example~\ref{ex:gain} (a gain in precision)              & \rocq{gain}                                                  \\
     Theorem~\ref{thm:cfajoin} (separate analysis)            & \rocq{join\_ok}, \rocq{join\_no\_loss}                        \\
     Theorem~\ref{thm:cfaresult} (the result)                 & \rocq{cfa\_result}, \rocq{solved\_result}                     \\
     Theorem~\ref{thm:relabel} (change of the labels)         & \rocq{den\_relabel}, \rocq{link\_relabel}, \rocq{ev\_relabel} \\
     Theorem~\ref{thm:import} (import)                        & \rocq{import\_ok}, \rocq{shift\_distinct}                    \\
     Definition~\ref{def:reach} (reach)                       & \rocq{sees}, \rocq{reach}, \rocq{call\_reach}                 \\
     Theorem~\ref{thm:points} (subterms)                      & \rocq{points}, \rocq{cfa\_points}, \rocq{cfa\_calls}          \\
-    Theorem~\ref{thm:importpoints} (subterms of 2 modules)   & \rocq{import\_points}
+    Theorem~\ref{thm:importpoints} (subterms of 2 modules)   & \rocq{import\_points}                                       \\
+    Theorem~\ref{thm:threads} (threads)                      & \rocq{is\_prog}, \rocq{thread\_points}, \rocq{thread\_cells} \\
+    Theorem~\ref{thm:number} (source programs)               & \rocq{src}, \rocq{number\_runs}, \rocq{num\_shift}           \\
+    Theorem~\ref{thm:modules} (2 source modules)             & \rocq{modules\_cells}, \rocq{modules\_no\_loss}
   \end{tabular}
   \caption{The statements about the closure analysis and their Rocq names.}
   \label{tab:rocq-closure}
@@ -42,7 +46,8 @@ So a closure does not hold the label of its function.
 The name of the parameter solves this problem.
 The function with the label $\ell$ has the parameter name $@\ell$, and a different label gives a different name.
 A closure holds the name of its parameter, so it shows its label.
-The semantics needs no change, and the source program needs no condition on its names.
+The semantics needs no change.
+Section~\ref{sec:source} proves that these names keep the runs of a source program.
 
 This section writes $\lambda^\ell.e$ for the function with the label $\ell$ and the body $e$.
 Its denotation is the denotation of $\lambda @\ell.e$.
@@ -60,20 +65,39 @@ The atom $\Abs\ReadE(p,x)$ is the variable $x$ of an unknown environment at $p$.
 The atom $\Abs\CallE(p,q)$ is the result of the call of an unknown function at $p$, with an argument at $q$.
 The atom $\Abs\InitE$ is the unknown environment.
 
+A binding hides the variable with the same name in the environment below it.
+So a shadow in a table also has a set $X$ of names.
+The atom $\Abs{S}\setminus X$ is the shadow $\Abs{S}$ below bindings of the names $X$.
+It has no value for these names.
+The atom $\Abs{S}$ is $\Abs{S}\setminus\emptyset$.
+
+Let $A$ and $B$ be sets of atoms.
+$A\subseteq_X B$ says that $B$ has the atoms of $A$ below bindings of the names $X$.
+These are its conditions for each atom of $A$.
+\begin{itemize}
+  \item If the atom is $x\mapsto q$ and $x\in X$, then there is no condition.
+  \item If the atom is $\Abs{S}\setminus Y$, then $(\Abs{S}\setminus(X\cup Y))\in B$.
+  \item Each other atom is in $B$.
+\end{itemize}
+
 \begin{defini}[Table]\label{def:table}
   A \emph{table} $T$ gives a set of atoms $T(p)$ to each place $p$.
   It also has a set of terms that the analysis enters, and a set of unknown computations.
   A table \emph{obeys the rules} when the rule for each term of its set holds.
 \end{defini}
 
-These are the rules for a variable and for an application, without the condition that the subterms are in the set.
+These are the rules for a variable, for an application and for a thread, without the condition that the subterms are in the set.
 \begin{itemize}
   \item The rule for $x$ has 2 parts, with $p=\mathsf{env}(x)$ and $r=\mathsf{out}(x)$.
         If $(x\mapsto q)\in T(p)$, then $T(q)\subseteq T(r)$.
-        If $T(p)$ has a shadow, then $\Abs\ReadE(p,x)\in T(r)$.
+        If $T(p)$ has a shadow $\Abs{S}\setminus X$ with $x\notin X$, then $\Abs\ReadE(p,x)\in T(r)$.
   \item The rule for $e_1\:e_2$ also has 2 parts, with $p=\mathsf{out}(e_1)$, $q=\mathsf{out}(e_2)$ and $r=\mathsf{out}(e_1\:e_2)$.
-        If $(\lambda^\ell.e)\in T(p)$, then $e$ is in the set of terms, $T(\mathsf{env}(\lambda^\ell.e))\cup\{@\ell\mapsto q\}\subseteq T(\mathsf{env}(e))$, and $T(\mathsf{out}(e))\subseteq T(r)$.
+        If $(\lambda^\ell.e)\in T(p)$, then $e$ is in the set of terms, $T(\mathsf{env}(\lambda^\ell.e))\subseteq_{\{@\ell\}} T(\mathsf{env}(e))$, $(@\ell\mapsto q)\in T(\mathsf{env}(e))$, and $T(\mathsf{out}(e))\subseteq T(r)$.
         If $T(p)$ has a shadow, then $\Abs\CallE(p,q)$ is an unknown computation and $\Abs\CallE(p,q)\in T(r)$.
+  \item The rule for the threads is a condition on the table, and not on a term.
+        Let $\mathsf{thr}$ be the place of the functions of the threads, and let $\mathsf{unit}$ be the place of their argument.
+        The table has the unit value at $\mathsf{unit}$.
+        It has the call of each function at $\mathsf{thr}$ with the argument at $\mathsf{unit}$.
 \end{itemize}
 
 A shadow in a table is an instruction for the linking.
@@ -91,6 +115,8 @@ The atom $\Abs\ReadE(p,x)$ says to read $x$ at the place $p$ after the values of
 \end{defini}
 
 There are similar conditions for a field, for the read of a cell, for an address, for a choice and for a yield.
+An atom $\Abs{S}\setminus X$ has the condition of $\Abs{S}$, but each value goes into $U(r)$ below bindings of the names $X$.
+For example, if $(\Abs\InitE\setminus X)\in T(r)$, then $U(r_0)\subseteq_X U(r)$.
 
 \begin{defini}[Closure analysis]\label{def:cfa}
   An abstract environment is a pair $(T_0,r_0)$ of a table and a place.
@@ -111,6 +137,9 @@ So it does not analyze the term $e$ again.
 A table describes a value at a place.
 A function $\langle\lambda @\ell.\sembracket{e},\sigma\rangle$ needs the atom $\lambda^\ell.e$ at its place, and it needs a description of $\sigma$ at $\mathsf{env}(\lambda^\ell.e)$.
 A shadow needs the atom with the places of its parts.
+A description uses a set of atoms, and not a place.
+The environment $\sigma$ below a binding of $x$ has the description $\{a\mid\{a\}\subseteq_{\{x\}}T(p)\}$.
+So the description ignores an atom that the binding hides.
 A table is sound for a trace when it describes the value and the state of each leaf.
 
 \begin{thm}[Soundness]\label{thm:cfasound}
@@ -131,6 +160,7 @@ Then $U$ describes the linked value at the same place $p$.
 This theorem does not need the smallest tables.
 So a solver is correct when its tables pass a test.
 \rocq{analysis/Solve.v} has a solver and this test.
+It also has a proof that a table from the solver is the smallest table when it passes the test.
 
 \subsection{Precision}
 
@@ -184,6 +214,14 @@ The proof uses the largest table that a given table resolves.
   Each of its facts is a fact of $\Abs{\sembracket{e_1\synlink e_2}}$.
 \end{thm}
 
+\begin{example}[ (A gain in precision)]\label{ex:gain}
+  Let $e=(\lambda f.\mathtt{pair}\:(f\:\mathtt{C1})\:(h\:f))\:(\lambda x.x)$, and let the environment bind $h$ to $\lambda g.g\:\mathtt{C2}$.
+  The abstract linking gives only $\mathtt{C1}$ to the call $f\:\mathtt{C1}$.
+  The abstract evaluation gives $\mathtt{C1}$ and $\mathtt{C2}$ to this call.
+  The 2 calls of $\lambda x.x$ share the places of its body.
+  The abstract denotation uses the body for the call $f\:\mathtt{C1}$ before the function $h$ is known.
+\end{example}
+
 \subsection{The Import of a Stored Result}
 
 2 modules with a separate analysis can have the same labels.
@@ -211,7 +249,7 @@ Statement 1 says that an import needs no second analysis.
 
 This theorem does not need distinct labels.
 When 2 modules share labels, the linked table is sound, but it can be less precise.
-The file \rocq{analysis/Solve.v} has an example.
+The file \rocq{analysis/Examples.v} has an example.
 The client is a pair, and the library binds $h$ to the identity.
 The first part of the pair reads the constructor $\mathtt{C1}$, and the second part applies $h$ to $\mathtt{C2}$.
 With the shift, the linked table gives $\mathtt{C1}$ to the first part and $\mathtt{C2}$ to the second part.
@@ -283,6 +321,89 @@ It is \emph{late} when it is the body of a call that is unknown in $V$.
   Then $U_2$ has statements 1 and 2 of Theorem~\ref{thm:points} for each subterm of $e_1$ and of $s(e_2)$ that a run of $e_1\synlink s(e_2)$ reaches.
 \end{thm}
 
+\subsection{The Threads of a Program}
+
+A run of a program follows a \emph{schedule}.
+A schedule is a list that gives the thread of each turn.
+At each turn, the interpreter runs the function of the thread again from its start.
+A list of states gives the results of its yields.
+So a turn is a run of 1 term.
+Thread 0 has the function with the label 0, and its body is the program.
+
+\begin{thm}[Threads]\label{thm:threads}
+  Let $e$ be a program whose functions have distinct labels, and let the label 0 not be a label of these functions.
+  Let $U$ obey the rules, let it have the term $e$, and let it have the environment of thread 0 at $\mathsf{env}(e)$.
+  Let each function of $U$ be a function of the program.
+  Then these statements hold for each finite schedule.
+  \begin{enumerate}
+    \item If a turn of a thread reaches $e'$, then $U$ has statements 1 and 2 of Theorem~\ref{thm:points} for $e'$.
+    \item $U$ has the kind of each value in a cell after the schedule, at the place of the cells.
+  \end{enumerate}
+  Let $e=e_1\synlink e_2$.
+  Then the statements also hold for a table $U$ that resolves separate tables of $e_1$ and $e_2$, and that does not have the term $e$.
+\end{thm}
+
+\begin{proof}
+  \step{1}{\assume{$U$ describes the environment and the state at the start of a run of $e_0$. $U$ has the term $e_0$, or it resolves a table of $e_0$.}
+    \prove{$U$ describes the result and the final state of this run, and statement 1 holds for each subterm that the run reaches.}}
+  \begin{proof}
+    \step{1.1}{Statement 1 holds, and $U$ describes the state at each subterm that the run reaches.}
+    \begin{proof}
+      \pf\ By the proof of Theorem~\ref{thm:points}.
+    \end{proof}
+    \step{1.2}{If the run has a result, then $U$ describes this result and the final state.}
+    \begin{proof}
+      \pf\ By adequacy and Theorem~\ref{thm:cfasound}, because linking keeps the place of a value.
+    \end{proof}
+    \step{1.3}{If the run stops at a yield, then $U$ describes the final state.}
+    \begin{proof}
+      \pf\ The run reaches this yield, and the final state is the state at the yield. By \stepref{1.1}, $U$ describes it.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{1.1}, \stepref{1.2} and \stepref{1.3}.
+    \end{proof}
+  \end{proof}
+  \step{2}{After each turn, $U$ describes the store, the function of each started thread and each state of a thread.}
+  \begin{proof}
+    \pf\ By induction on the schedule. The rule for the threads gives the body of the function of the turn and its environment. Then use \stepref{1}. For thread 0, the assumptions about $e$ give them.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{1} and \stepref{2}.
+  \end{proof}
+\end{proof}
+
+\subsection{Source Programs}\label{sec:source}
+
+A \emph{source program} is a term without labels, and none of its variables and bindings has the form $@\ell$.
+Let $\mathsf{num}(e)$ be the term $e$ with labels from 1, and with the name $@\ell$ for the parameter of the function with the label $\ell$.
+
+\begin{thm}[Source programs]\label{thm:number}
+  Let $e$, $e_1$ and $e_2$ be source programs.
+  \begin{enumerate}
+    \item For each schedule, $e$ and $\mathsf{num}(e)$ both have no final state, or their final states differ only in the closures. A closure of $\mathsf{num}(e)$ has the name $@\ell$ for its parameter, and its body has labels.
+    \item The functions of $\mathsf{num}(e)$ have distinct labels.
+    \item There are shifts $s_1$ and $s_2$ with $\mathsf{num}(e_1\synlink e_2)=s_1(\mathsf{num}(e_1))\synlink s_2(\mathsf{num}(e_2))$.
+  \end{enumerate}
+\end{thm}
+
+Statement 3 says that the analyst can analyze each module with labels from 1.
+The shift $s_1$ adds 1, and the shift $s_2$ adds the number of labels of $e_1$ plus 1.
+
+\begin{thm}[2 source modules]\label{thm:modules}
+  Let $e_1$ and $e_2$ be source programs, and let $T_i=\Abs{\sembracket{\mathsf{num}(e_i)}}$.
+  Let $U$ be the smallest table of Theorem~\ref{thm:threads} for the program $\mathsf{num}(e_1\synlink e_2)$ with the separate tables $s_1(T_1)$ and $s_2(T_2)$.
+  \begin{enumerate}
+    \item If a cell has a constructor value after a schedule of $e_1\synlink e_2$, then $U$ has this constructor at the place of the cells.
+    \item Each fact of $U$ is a fact of the analysis of $\mathsf{num}(e_1\synlink e_2)$.
+  \end{enumerate}
+\end{thm}
+
+This theorem has no labels in its assumptions, and it uses only the 2 stored tables.
+In an example in \rocq{analysis/Examples.v}, the library exports a function that starts a thread, and this thread writes $\mathtt{C2}$ to a cell of the client.
+The linked table gives $\mathtt{C1}$ and $\mathtt{C2}$ to the cells.
+
 \subsection{Differences from the First Paper}
 
 \begin{itemize}
@@ -296,6 +417,10 @@ It is \emph{late} when it is the body of a call that is unknown in $V$.
         The table here has these entries, because the linking enters the body.
   \item \textbf{Precision.}
         Theorems~\ref{thm:cfaprecise} and \ref{thm:cfajoin} are an addition.
+  \item \textbf{Hidden names.}
+        In the first paper, a table does not say that a binding hides an unknown variable.
+        So the open term $(\lambda x.x)\:\mathtt{C1}$ gives $\mathtt{C1}$ or the unknown $x$.
+        Here it gives only $\mathtt{C1}$, because a shadow has the hidden names.
   \item \textbf{Program points.}
         A label gives the program point, as in the first paper.
         In the first paper a closure holds a labelled term.
@@ -306,17 +431,9 @@ It is \emph{late} when it is the body of a call that is unknown in $V$.
 \subsection{Limits}
 
 \begin{itemize}
-  \item \textbf{Source programs.}
-        The theorems are about terms with labels.
-        A function in Rocq gives the labels and the parameter names to a source program.
-        There is no proof that this function keeps the meaning of the program.
-  \item \textbf{Threads.}
-        The theorems are about the run of 1 thread.
-        A table has the functions of the started threads, but the analysis does not enter their bodies.
-  \item \textbf{Hidden variables.}
-        A table has no order for the bindings of an environment.
-        So the open term $(\lambda^\ell.@\ell)\:\mathtt{C1}$ gives $\mathtt{C1}$ or the unknown $@\ell$.
-        The rules of the first paper have the same limit.
+  \item \textbf{Schedules.}
+        Theorem~\ref{thm:threads} is about finite schedules.
+        Each turn before the last turn must have an end.
   \item \textbf{Branches.}
         The rule for a $\mathtt{case}$ enters each branch.
         A rule that depends on the constructors of the scrutinee is more precise, but the proof of Lemma~\ref{lem:largest} does not apply to it.
