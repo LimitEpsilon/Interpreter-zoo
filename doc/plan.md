@@ -494,7 +494,9 @@ results:
   (`cfa_points`, `import_points`). The parameter name of a function gives its label, so the
   semantics needs no change.
 - The labels keep the runs of a source program (`number_runs`).
-- The table covers each subterm that a thread enters, for each finite schedule (`thread_points`).
+- The table covers each subterm that a thread enters, for each finite schedule (`thread_points`). An
+  infinite schedule has the chain of its finite prefixes, and the table covers each turn of this
+  chain (`chain_points`).
 - 2 source modules can have separate stored tables. The linked table is sound for the linked source
   program, for each finite schedule (`modules_cells`).
 - A solver computes the tables. A test proves that a table is sound and that it is the smallest

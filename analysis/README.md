@@ -144,6 +144,15 @@ analysis of the whole program, or from the separate tables of its modules.
 - `thread_points`: the table covers each subterm that a turn of a thread enters.
 - `thread_cells`: the table covers each cell after the schedule.
 
+A schedule is a finite list. An infinite schedule `θ` is a function from numbers to threads. Its run
+is the chain of the runs of its finite prefixes. `chain e ω θ n c` says that `e` has the state and
+the threads `c` after the first `n` turns. Each prefix can need its own fuel.
+
+- `chain_S`, `chain_rexec`: 1 turn gives the next element of the chain. The chain has the states of
+  the interpreter.
+- `chain_points`, `chain_cells`: the 2 facts above hold for each turn of an infinite schedule. The
+  turn can have no end.
+
 ### Source programs
 
 A source program has no labels. Its variables and its bindings do not have the form of `par ℓ`,
@@ -166,7 +175,7 @@ So an example without an atom is a fact about the analysis.
 
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
-- **Schedules.** The theorems about threads are about finite schedules. Each turn before the last
-  turn must have an end.
+- **Properties of a whole run.** The theorems say what a run reaches and what its cells hold. They
+  say nothing about fairness. For example, they do not say that each started thread gets a turn.
 - **Branches.** The rule for a `case` enters each branch. A rule that depends on the constructors of
   the scrutinee is more precise, but the proof about the largest table does not apply to it.
