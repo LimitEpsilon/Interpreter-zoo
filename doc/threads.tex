@@ -1,0 +1,334 @@
+\section{Threads}\label{sec:threads}
+
+This section adds threads that share the store.
+For 1 thread, the run of the other threads is an unknown computation, as the call of an unknown function is.
+So the denotation of a thread does not include the other threads.
+Linking gives the answers of the other threads later.
+
+The directory \rocq{state/} holds the definitions and the proofs.
+Table~\ref{tab:rocq-threads} gives the Rocq names.
+
+\subsection{The Language and the Domains}
+
+\begin{figure}[h]
+  \small
+  \centering
+  \begin{tabular}{rrcll}
+    Term        & $e$      & $\in$ & $\Expr\Coloneqq\cdots$ $\vbar$ $\synfork{e}$ $\vbar$ $\synyield$                & start of a thread, yield \\
+    Computation & $c$      & $\in$ & $\Comp\Coloneqq\cdots$ $\vbar$ $\OthersE(m)$                                    & run of the other threads \\
+    State       & $m$      & $\in$ & $\Mem\Coloneqq\cdots$ $\vbar$ $\memfork{m}{v}$ $\vbar$ $\memnext{m}{m_1}$       & start of a thread, state for a yield
+  \end{tabular}
+  \caption{The terms and the semantic domains with threads. The dots are the forms of Figure~\ref{fig:domains-state}.}
+  \label{fig:domains-threads}
+\end{figure}
+
+The value of $e$ in $\synfork{e}$ is a function.
+The thread starts later, and it calls this function with the argument $\unitv$.
+The term $\synyield$ lets the other threads run.
+The 2 terms have the value $\unitv$, that is a constructor without fields.
+
+A thread runs up to its next yield, and no other thread runs before this yield.
+So a part of a thread without a yield is atomic.
+A thread with a yield before each access to the store gives each order of the accesses.
+A parallel composition that waits for its 2 results is a program.
+It uses a cell and a loop that yields (\rocq{Par} in \rocq{Examples.v}).
+
+The computation $\OthersE(m)$ is the run of the other threads from the state $m$.
+The state after this run is $\selmem[.]{c}$ for $c=\OthersE(m)$.
+The state $\memnext{m}{m_1}$ is the state $m$ with 1 answer more.
+The next yield of the thread ends in the state $m_1$.
+
+\subsection{Linking and the Denotation}
+
+The state for the next yield is a partial function.
+\[
+  \nextf(\memnext{m}{m_1})\triangleq m_1\qquad\qquad\nextf(\mempty{\pi})\text{ and }\nextf(\selmem[.]{c})\text{ are not defined}
+\]
+In each other case, $\nextf$ goes to the state below.
+Let $c=\OthersE(m)$.
+Then a yield in the state $m$ has this value and this state:
+\[
+  \resumef(m)\triangleq(\unitv,m_1)\quad\text{when }\nextf(m)=m_1\qquad
+  \resumef(m)\triangleq(\selval[.]{c},\selmem[.]{c})\quad\text{when }\nextf(m)\text{ is not defined}
+\]
+The equations of linking and of the denotation are:
+\begin{alignat*}{2}
+  I\lk{n}{} & \OthersE(m)        &  & \triangleq(I\lk{n}m)\bindt\lambda m'.\resumef(m')                                                        \\
+  I\lk{n}{} & (\memfork{m}{v})   &  & \triangleq(I\lk{n}m)\bindt\lambda m'.(I\lk{n}v)\bindt\lambda v'.(\memfork{m'}{v'})                          \\
+  I\lk{n}{} & (\memnext{m}{m_1}) &  & \triangleq(I\lk{n}m)\bindt\lambda m'.(I\lk{n}m_1)\bindt\lambda m_1'.(\memnext{m'}{m_1'})                    \\
+            & \den{\synfork{e}}{n}  &  & \triangleq\den{e}{n}\bindt\lambda(v,m).(\unitv,\memfork{m}{v})                                         \\
+            & \den{\synyield}{n}    &  & \triangleq\demandf{\selval[.]{c}}{(\selval[.]{c},\selmem[.]{c})}\qquad\text{where }c=\OthersE(m_\ast)
+\end{alignat*}
+The functions $\newat{k}$ and $\pickat{k}$ and the read of a cell go to the state below.
+
+\paragraph{The guard of a yield.}
+A yield can have no answer, because the thread can stop there.
+So a yield has a guard, and this guard has 2 uses:
+\begin{itemize}
+  \item When linking has an answer, the guard goes away, as for each other demand.
+  \item When linking has no answer, the trace starts with the guard of $\OthersE(m)$.
+        The state $m$ is the state that the thread gives to the other threads.
+\end{itemize}
+
+\begin{example}[ (A yield between 2 writes)]\label{ex:yield}
+  Let $e$ be the term $\synput{x}{1};\synyield;\synput{x}{2}$, where $x$ is free.
+  Let $X=\ReadE(\selval[.]{\InitE},x)$ and $c=\OthersE(\memput{m_\ast}{X}{1})$.
+  The leaf of $\den{e}{n}$ is $(2,\memput{\selmem[.]{c}}{X}{2})$ from some fuel.
+  The first write is a part of the state that the other threads get.
+  Let another thread copy $x$ to a cell $y$.
+  Then $y$ gets 1 when the copy runs at the yield (\rocq{race\_between}).
+\end{example}
+
+\subsection{The Interpreter}
+
+The state $\mu$ of the interpreter also has the list of the functions of the threads, and an optional state for the next yield.
+An outcome of a run is $\doneo{u,\mu}$ or $\stopo{\mu}$.
+\begin{alignat*}{2}
+  \evalf{N+1}(\synfork{e},\rho,\mu) & \triangleq\doneo{\unitv,\mu'} & \quad & \text{where }\evalf{N}(e,\rho,\mu)=\doneo{u,\mu_1}\text{, and }\mu'\text{ is }\mu_1\text{ with the thread }u \\
+  \evalf{N+1}(\synyield,\rho,\mu)   & \triangleq\doneo{\unitv,\mu_1} & \qquad & \text{when }\mu\text{ has the state }\mu_1\text{ for the next yield}                                       \\
+  \evalf{N+1}(\synyield,\rho,\mu)   & \triangleq\stopo{\mu}          & \qquad & \text{when }\mu\text{ has no state for the next yield}
+\end{alignat*}
+A term stops when a subterm stops.
+When the right side of a binding stops, the dead anchor replaces the anchor of this binding in the state.
+
+This interpreter gets the answers of the yields with its state.
+A second interpreter gets them during the run.
+Its result $\pausef{N}(e,\rho,\mu)$ has 1 of these forms:
+\begin{itemize}
+  \item a value and a state,
+  \item a pause, that is a state and a function that continues the run with a state.
+\end{itemize}
+
+\subsection{The Run of a Schedule}
+
+A \emph{schedule} $\theta$ is a finite list of thread numbers.
+A \emph{turn} of a thread is its run up to its next yield.
+
+The interpreter runs the threads of $\theta$ with pauses.
+The first turn of a thread calls its function.
+Each later turn calls the function of its last pause with the state that the threads share.
+
+The semantics has no function that continues a thread.
+It keeps the states $s=m_0,\dots,m_{j-1}$ at the start of each turn of the thread.
+A turn in the state $m_j$ runs the thread again from its start, in the state
+\[
+  \scriptf(s,m_j)\triangleq\memnext{m_0}{(\memnext{m_1}{\cdots(\memnext{m_{j-1}}{m_j})})}.
+\]
+The semantics has 1 result for each input.
+So the thread gets to the same yields, and it continues at the last yield.
+The result is the leaf of a thread that is done, or the state of a guard $\OthersE(m)$ for a thread that stops.
+In each case it is the state for the next turn.
+
+\subsection{Results}
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{ll}
+    Statement                                            & Rocq (\rocq{state/})                                                \\
+    \hline
+    Definition~\ref{def:stop} (stop in a world)           & \rocq{Rz}, \rocq{world}, \rocq{ends}                                \\
+    Theorem~\ref{thm:outcome} (outcomes)                  & \rocq{adequacy\_fwd}, \rocq{adequacy\_bwd}, \rocq{link\_link}       \\
+    Corollary~\ref{cor:outcome} (outcomes, no unknowns)   & \rocq{adequacy}, \rocq{denote\_adequate}, \rocq{denote\_done}       \\
+    Lemma~\ref{lem:feed} (pauses and scripts)             & \rocq{feed\_rv}                                                     \\
+    Theorem~\ref{thm:schedule} (schedules)                & \rocq{schedule\_adequate}                                           \\
+    The run of a schedule                                & \rocq{Exec.v}, \rocq{Resume.v}
+  \end{tabular}
+  \caption{The statements about threads and their Rocq names.}
+  \label{tab:rocq-threads}
+\end{table}
+
+The relation ``stands for'' has these rules more:
+\begin{itemize}
+  \item $\OthersE(m)\stands{W}(\unitv,\mu_1)$ when $m\stands{W}\mu$, the state $\mu$ has the state $\mu_1$ for the next yield, and $W$ is not empty.
+  \item $\memfork{m}{v}$ and $\memnext{m}{m_1}$ have the rule for a constructor that the 2 semantics have in common.
+\end{itemize}
+
+\begin{defini}[Stop in a world]\label{def:stop}
+  The computation $c$ stops at $\mu'$ in the world $W$ in these cases:
+  \begin{itemize}
+    \item $c=\OthersE(m)$, $m\stands{W}\mu'$, and $\mu'$ has no state for the next yield.
+    \item $c=\CallE(S,v\,|\,m)$, $S\stands{W}\langle\lambda x.e,\rho\rangle$, $v\stands{W}u$, $m\stands{W}\mu$ and $\evalf{N}(e,(x,u)\cons\rho,\mu)=\stopo{\mu'}$ for some $N$.
+  \end{itemize}
+  The trace $t$ stops at $\mu'$ in $W$ when its path in $W$ gets to a guard $\guardt{\selval[.]{c}}{t'}$, and $c$ stops at $\mu'$ in $W$.
+  The path is the path of Definition~\ref{def:result}.
+\end{defini}
+
+\begin{thm}[Outcomes]\label{thm:outcome}
+  Let $\sigma\stands{W}\rho$ and $m\stands{W}\mu$.
+  \begin{enumerate}
+    \item If $\evalf{N}(e,\rho,\mu)=\doneo{u,\mu'}$, then from some fuel $\runb{n}(\sigma,m,\sembracket{e})$ has a result in $W$ that stands for $(u,\mu')$.
+    \item If $\evalf{N}(e,\rho,\mu)=\stopo{\mu'}$, then from some fuel $\runb{n}(\sigma,m,\sembracket{e})$ stops at $\mu'$ in $W$.
+    \item If $\runb{n}(\sigma,m,\sembracket{e})$ has a result or stops in $W$, then $\evalf{N}(e,\rho,\mu)$ is defined for some $N$.
+  \end{enumerate}
+  The same statements hold for 2 linkings, as in Corollary~\ref{cor:linklink-state}.
+\end{thm}
+\begin{proof}
+  \pfsketch\ The proofs of Theorems~\ref{thm:fwd-state} and~\ref{thm:bwd-state} keep their form.
+  \step{o1}{\assume{Statements 1 and 2 hold at the fuel $N$, and $c$ stops at $\mu'$ in the inner world.}
+    \prove{From some fuel, $(\sigma,m)\lk{n}c$ is a leaf for a computation that stops at $\mu'$ in $W$, or it stops at $\mu'$ in $W$.}}
+  \begin{proof}
+    \pf\ If $c$ is a call of a closure after linking, the assumption for its body applies.
+    If $c$ is a call of a shadow after linking, the rule for a call applies in $W$.
+    If $c=\OthersE(m_1)$, the state after linking has no state for the next yield, because $\mu'$ has none.
+  \end{proof}
+  \step{o2}{Statements 1 and 2 hold.}
+  \begin{proof}
+    \pf\ By the steps of Theorem~\ref{thm:fwd-state}, with \stepref{o1} for the guard at which a trace stops.
+    A term stops at its first subterm that stops, and a trace stops at its first guard that stops.
+  \end{proof}
+  \step{o3}{Statement 3 holds.}
+  \begin{proof}
+    \pf\ By the steps of Theorem~\ref{thm:bwd-state}.
+    An observer can also stop at a guard.
+    A sound observer has 2 more conditions.
+    When it stops at a guard, the guard stands for no value.
+    When it passes a guard, the computation of the guard does not stop.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{o2} and \stepref{o3}.
+  \end{proof}
+\end{proof}
+
+\begin{cor}[Outcomes without unknowns]\label{cor:outcome}
+  Let $\rho$ and $\mu$ be locally closed, and let $t_n=\runb{n}(\lift{\rho},\lift{\mu},\sembracket{e})$.
+  \begin{enumerate}
+    \item $\evalf{N}(e,\rho,\mu)=\doneo{u,\mu'}$ for some $N$ exactly when some $t_n$ is a leaf with the lift of $u$ and the parts of $\mu'$.
+    \item $\evalf{N}(e,\rho,\mu)=\stopo{\mu'}$ for some $N$ exactly when some $t_n$ starts with the guard of $\OthersE(m)$, where $m$ has the parts of $\mu'$.
+  \end{enumerate}
+\end{cor}
+\begin{proof}
+  \pf\ By Theorem~\ref{thm:outcome} in the empty world.
+  There no guard passes, so a trace with an outcome is a leaf or starts with the guard at which it stops.
+  A call of a shadow does not stop there, because no shadow stands for a value.
+\end{proof}
+
+\begin{lem}[Pauses and scripts]\label{lem:feed}
+  Let $\mu$ have no state for a yield.
+  Let $\mu_1,\dots,\mu_j$ be states that have only the dead anchor and no state for a yield.
+  Run $\pausef{N}(e,\rho,\mu)$, and continue its pauses with $\mu_1,\dots,\mu_j$, in this order.
+  This run and $\evalf{N}(e,\rho,\scriptf((\mu,\mu_1,\dots,\mu_{j-1}),\mu_j))$ agree:
+  \begin{itemize}
+    \item The run fails exactly when the evaluation is not defined.
+    \item The run pauses with $\mu'$ after the $j$ states exactly when the evaluation is $\stopo{\mu'}$.
+    \item The run is done exactly when the evaluation is done.
+          The 2 values are equal, and the states agree up to the answers that the run did not use.
+  \end{itemize}
+\end{lem}
+\begin{proof}
+  \pf\ By induction on $N$ and cases on $e$.
+  The states of the script have only the dead anchor.
+  So the 2 interpreters use the same fresh anchor for a binding.
+  The replacement of this anchor does not change the states of the script.
+\end{proof}
+
+\begin{thm}[Schedules]\label{thm:schedule}
+  Let $e$ be a program, $\pi$ an oracle and $\theta$ a finite schedule.
+  Thread 0 runs $e$ in the empty store.
+  These 2 statements are equivalent:
+  \begin{enumerate}
+    \item The interpreter with pauses has a final state after $\theta$ for some fuel.
+    \item The semantics has a final state after $\theta$ for some fuel.
+  \end{enumerate}
+  The 2 final states have the same cells, choices and threads, and the same value for each thread that is done.
+\end{thm}
+\begin{proof}
+  \step{s0}{\pflet{the \emph{middle run} of $\theta$ be the run with scripts, where $\evalf{N}$ is in the place of linking.}}
+  \step{s1}{The interpreter with pauses and the middle run have the same final states at the same fuel.}
+  \begin{proof}
+    \step{s11}{Each state that the threads share has only the dead anchor.}
+    \begin{proof}
+      \pf\ A thread starts with a function and a state that have only the dead anchor.
+      The names of an outcome are names of the inputs or the dead anchor, because a binding hides its anchor when it stops.
+    \end{proof}
+    \step{s12}{After each turn, the function of a pause continues the thread as its script does.}
+    \begin{proof}
+      \pf\ By induction on the number of turns, with \stepref{s11} and Lemma~\ref{lem:feed}.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By induction on $\theta$, with \stepref{s12} for each turn.
+    \end{proof}
+  \end{proof}
+  \step{s2}{The middle run has a final state for some fuel exactly when the semantics does.
+    In the empty world, the state of the semantics stands for the state of the middle run.}
+  \begin{proof}
+    \step{s21}{If $m_i\stands{}\mu_i$ for each $i\le j$, then $\scriptf((m_0,\dots,m_{j-1}),m_j)\stands{}\scriptf((\mu_0,\dots,\mu_{j-1}),\mu_j)$.}
+    \begin{proof}
+      \pf\ By the rule for $\memnext{m}{m_1}$.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By induction on $\theta$.
+      Each turn is an instance of Theorem~\ref{thm:outcome} in the empty world, with the states of \stepref{s21}.
+      More fuel keeps each outcome, so the largest fuel of the turns is sufficient.
+    \end{proof}
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{s1} and \stepref{s2}.
+    In the empty world, a state that stands for $\mu$ has the parts of $\mu$ after the lift.
+  \end{proof}
+\end{proof}
+
+Theorem~\ref{thm:outcome} is the statement for 1 open thread.
+Its world gives a function to each free variable, and a state to each yield.
+Theorem~\ref{thm:schedule} is the statement for a full program.
+
+\subsection{Allocations with Threads}
+
+Lemma~\ref{lem:own} needs a condition for threads.
+A world can give each state to a yield, also a state with fewer cells.
+So the lemma has this condition: no computation in the history makes the store smaller.
+A history without a yield has this property.
+An analysis of 1 thread assumes it for the other threads.
+
+\subsection{Why the Denotation Has No Set of Results}\label{sec:multirelation}
+
+An earlier form of the semantics was a multirelation.
+There a trace has a relation between an input and a set of results, as the greatest fixed point of the equations of linking.
+4 facts say why this form is not the semantics of a thread.
+
+\begin{itemize}
+  \item \textbf{A term without a result is related to each result.}
+        The call of a closure made no step in the trace.
+        Let $\Omega=(\lambda x.x\:x)\:(\lambda x.x\:x)$.
+        After the first step, each trace satisfies the equation of $\Omega$.
+        So the greatest fixed point relates $\Omega$ to each trace.
+  \item \textbf{The second level has no use.}
+        Linking keeps a union of the sets of results.
+        So the multirelation is an ordinary relation between an input and 1 result.
+  \item \textbf{Copies of a shadow do not agree.}
+        A call can have 2 results, and its shadow can occur 2 times in a value.
+        Then linking selects a result for each copy.
+        The interpreter runs the call 1 time.
+  \item \textbf{The relation of input and output does not give the parallel composition.}
+        The programs $\synput{x}{1};\synyield;\synput{x}{2}$ and $\synput{x}{2}$ have the same relation.
+        In parallel with $\synput{y}{\synget{x}}$, only the first program can give the value 1 to $y$.
+        The same holds for each multirelation that is a function of this relation.
+\end{itemize}
+
+The semantics of this section has 1 result for each oracle and each schedule.
+A set of results is a second step.
+``Some schedule gives a result with $P$'' and ``each schedule gives a result with $P$'' are 2 predicates on the set of schedules.
+So a multirelation can be a domain for an analysis, and it is an abstraction of this semantics.
+
+\subsection{Limits}
+
+\begin{itemize}
+  \item \textbf{A yield before a recursive binding is complete.}
+        Let $e_1$ in $\synbind{x}{e_1}{e_2}$ write a function that reads $x$ to the store, and then yield.
+        The value of $x$ does not exist at this time, so this copy of $x$ becomes the dead anchor.
+        It stays dead after the binding is complete, and a read of $x$ through this copy fails.
+        This is also true for a program with 1 thread (\rocq{stored\_anchor}).
+        The interpreter and the semantics of this section agree (\rocq{dead\_anchor}, \rocq{knot\_yield}).
+
+        An interpreter that writes the value of $x$ to a shared place later can have a result for such a program.
+        All other copies of $x$ get the recursive value.
+        So the right side can call an unknown function $f$ with a function that reads $x$, and linking completes the binding (\rocq{knot\_const}, \rocq{knot\_fork}).
+  \item \textbf{Finite schedules.}
+        Theorem~\ref{thm:schedule} says nothing about an infinite schedule or about fairness.
+  \item \textbf{Failure.}
+        A run that fails and a run that needs more fuel have the same result, that is no result.
+\end{itemize}

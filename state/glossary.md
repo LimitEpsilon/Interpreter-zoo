@@ -1,0 +1,105 @@
+# Glossary
+
+This file has the terms that the store, the choice and the threads add. The other terms are in
+[../denot/glossary.md](../denot/glossary.md). When a term is in the 2 files, this file gives its
+meaning in this directory. A name in backticks is a code name, not a term.
+
+## The language
+
+**address**: a value that names a cell (`vl_ad`). 2 terms **alias** when they give the same
+address.
+
+**cell**: a part of the store with 1 address and 1 value.
+
+**allocation**: the term `ref e`. It makes a cell with the value of `e` and gives its address.
+
+**read of a cell**: the term `!e`. It gives the value of the cell at the address `e`.
+
+**write**: the term `e1 := e2`. It changes the value of the cell at the address `e1`, and gives
+the value of `e2`.
+
+**choice**: the term `?`. It gives `true` or `false`.
+
+**oracle**: a function that gives the answer of each choice.
+
+**thread**: a run that shares the state with other runs. The term `fork e` starts a thread with
+the function `e`.
+
+**yield**: the term `yield`. The other threads can run at this point, and at no other point.
+
+## States
+
+**state**: the store with the oracle and the threads (`st`). In the semantics a state is a history.
+
+**history**: a list of allocations, writes, choices and starts of threads, on top of a start state.
+The start state is the empty store or the state after an unknown computation.
+
+**state for a yield**: the state at the end of the next yield of a thread (`st_next`, `nx`).
+
+**unknown computation**: a computation that waits for the unknowns (`comp`). It is `Init`, the call
+of a shadow in a state, or the run of the other threads from a state. It gives a value and a state.
+
+**unknown state**: the state that a denotation does not have (`M0`).
+
+**shadow**: an unknown value (`shdw`). Each shadow asks 1 question about an unknown computation or
+about a state.
+
+**case of a read**: a value that a read of a cell can give, with **conditions** on the addresses
+(`split`). A condition says that 2 addresses are the same or are different.
+
+**view**: the parts of a state of the interpreter, with a denotation in the place of each term
+(`view`).
+
+**replay**: get the view of a state without unknowns from its history (`replay`).
+
+## Traces
+
+**demand**: a use of a value that can have no answer (`demand`). It is the read of a variable, a
+call, the read of a cell, the use of a value as a module, or a yield. A write to a cell also demands
+the cell.
+
+**guard**: the node `Guard v t` of a trace. The demand on `v` must have an answer before the trace
+`t` counts.
+
+**leaf**: the node `Ret (v, m)` of a trace, with the value `v` and the state `m`.
+
+## The run of threads
+
+**stop**: a thread stops at a yield that has no answer. Then its trace starts with the guard of
+`Others m`, and it gives the state `m` to the other threads.
+
+**outcome**: the value and the state of a run that is done, or the state of a run that stops
+(`out`, `outcome`).
+
+**turn**: the run of 1 thread up to its next yield (`step`).
+
+**schedule**: a finite list of thread numbers. It gives the thread of each turn.
+
+**script**: the states at the start of the turns of 1 thread, as 1 state (`script`).
+
+**pause**: the state that a thread gives to the other threads, with a function that continues the
+thread (`Pause`). Only the interpreter of `Resume.v` has pauses.
+
+## The proofs
+
+**world**: an environment and a state of the interpreter, for the unknowns of a value. In the
+**empty world** no unknown has a value.
+
+**stand for**: a relation between a value with unknowns and a value of the interpreter (`Rv`). It
+holds when the world gives the second value for the first. The same term applies to states (`Rm`).
+
+**inner world**, **outer world**: linking an environment and a state into a value takes the value
+from the inner world to the outer world. The inner world is what the environment and the state
+stand for.
+
+**observer**: it says which guards pass, which guards stop the thread, and which branch a scrutinee
+selects (`obs`).
+
+**sound observer**: an observer is sound when each demand that passes has an answer (`sound`). The
+demand must have parts that stand for values.
+
+**has a result**: a property of a trace for an observer (`wp`). Each guard on the selected path
+passes, and the path ends in a leaf or at a guard that stops the thread.
+
+**lift**: put the denotation of a term in the place of the term of each closure of a value of the
+interpreter (`lift`).

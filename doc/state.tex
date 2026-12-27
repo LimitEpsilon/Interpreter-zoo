@@ -1,0 +1,589 @@
+\section{A Store and a Choice}\label{sec:state}
+
+This section adds a store and a choice to the language.
+The denotation of a term then has 2 unknowns, that is an environment and a state.
+The semantics is still computable, and it still agrees with an interpreter.
+The directory \rocq{state/} holds the definitions and the proofs in Rocq.
+Table~\ref{tab:rocq-state} gives the Rocq name of each statement.
+
+The section repeats a definition only when the state changes it.
+The files in \rocq{state/} also have the threads of Section~\ref{sec:threads}.
+This section is about the terms without \texttt{fork} and \texttt{yield}.
+The added terms are the terms of \rocq{state/glossary.md}.
+
+\subsection{The Language and the Domains}
+
+\begin{figure}[h]
+  \small
+  \centering
+  \begin{tabular}{rrcll}
+    Term        & $e$      & $\in$ & $\Expr\Coloneqq\cdots$ $\vbar$ $\synref{e}$ $\vbar$ $\synget{e}$ $\vbar$ $\synput{e}{e}$ $\vbar$ $\synflip$ & \texttt{?} is a choice \\
+    Computation & $c$      & $\in$ & $\Comp\Coloneqq\InitE$ $\vbar$ $\CallE(S,v\,|\,m)$                                             & unknown start, unknown call \\
+    Shadow      & $S$      & $\in$ & $\Event\Coloneqq\selval[.]{c}$ $\vbar$ $\ReadE(S,x)$ $\vbar$ $\FldE(S,C,i)$                    & value of $c$, variable, field \\
+                &          &       & $\vbar$ $\DerefSE(m,v)$ $\vbar$ $\NewE(c,k)$ $\vbar$ $\PickE(c,k)$                             & value of a cell, address, answer \\
+    Value       & $v,a$    & $\in$ & $\Value\Coloneqq\cdots$ $\vbar$ $\addr{k}$                                                      & address \\
+    State       & $m$      & $\in$ & $\Mem\Coloneqq\mempty{\pi}$ $\vbar$ $\selmem[.]{c}$                                             & empty store, state after $c$ \\
+                &          &       & $\vbar$ $\memref{m}{v}$ $\vbar$ $\memput{m}{a}{v}$ $\vbar$ $\memflip{m}$                        & allocation, write, choice \\
+    Oracle      & $\pi$    & $\in$ & $\mathbb{N}\rightarrow\{\texttt{true},\texttt{false}\}$                                         & \\
+    Trace       & $t$      & $\in$ & $\Trace\Coloneqq\bot$ $\vbar$ $(v,m)$ $\vbar$ $\guardt{v}{t}$ $\vbar$ $\MatchT\:S\:\{\overline{C/n\Mapsto t}\}$ & a leaf has a value and a state
+  \end{tabular}
+  \caption{The terms and the semantic domains with a store. Each domain is inductive. The dots are the forms of Figures~\ref{fig:syntax} and~\ref{fig:domains}.}
+  \label{fig:domains-state}
+\end{figure}
+
+An unknown computation gives a value and a state.
+The unknown start $\InitE$ gives the unknown environment $[\selval[.]{\InitE}]$ and the unknown state $\selmem[.]{\InitE}$.
+The computation $\CallE(S,v\,|\,m)$ is the call of the unknown function $S$ at $v$ in the state $m$.
+The selectors $\selval[.]{c}$ and $\selmem[.]{c}$ take the value and the state of $c$.
+
+A state is a history.
+It is a list of allocations, writes and choices on top of a start state.
+The start state is the empty store $\mempty{\pi}$ with the oracle $\pi$, or the state $\selmem[.]{c}$ after an unknown computation.
+
+The oracle gives the answer of each choice.
+Thus a term has at most 1 result for each environment and each state, and a trace needs no node for a choice.
+
+\subsection{Questions about a State}
+
+A term asks a state 3 questions.
+The first question is the address of the next allocation.
+The second question is the answer of the next choice.
+The third question is the value of a cell.
+
+The address of allocation number $k$ after the state $m$ is $\newat{k}(m)$.
+The answer of choice number $k$ after the state $m$ is $\pickat{k}(m)$.
+\begin{alignat*}{3}
+  \newat{k}(\mempty{\pi})     & \triangleq\addr{k}          & \qquad \newat{k}(\selmem[.]{c})   & \triangleq\NewE(c,k)      & \qquad \newat{k}(\memref{m}{v})  & \triangleq\newat{k+1}(m) \\
+  \pickat{k}(\mempty{\pi})    & \triangleq\pi(k)            & \qquad \pickat{k}(\selmem[.]{c})  & \triangleq\PickE(c,k)     & \qquad \pickat{k}(\memflip{m})   & \triangleq\pickat{k+1}(m)
+\end{alignat*}
+In each other case, $\newat{k}$ and $\pickat{k}$ go to the state below.
+Thus an address is a function of the state, and linking renames no address.
+
+The comparison $a\acmp a'$ of 2 addresses is \emph{equal}, \emph{different} or \emph{not known}.
+\begin{itemize}
+  \item 2 addresses $\addr{i}$ and $\addr{j}$ are equal when $i=j$, and different when $i\neq j$.
+  \item 2 addresses $\NewE(c,i)$ and $\NewE(c,j)$ are equal when $i=j$, and different when $i\neq j$.
+  \item 2 equal shadows are equal addresses.
+  \item In each other case the answer is not known.
+\end{itemize}
+The equality of 2 shadows is a computation on their syntax.
+It gives no answer for a closure, because a body is a function.
+
+The read $m(a)$ of the cell $a$ compares $a$ with the address of each write, from the last write to the first.
+It is defined when $a$ is a shadow or an address.
+\begin{alignat*}{2}
+  \mempty{\pi}(a)                     & \text{ is not defined}                                &                                          & \\
+  \selmem[.]{c}(a)                    & \triangleq\DerefSE(\selmem[.]{c},a)                   &                                          & \\
+  \memput{m}{b}{v}(a)                 & \triangleq v                                          & \qquad                                   & \text{when }a\acmp b\text{ is equal}     \\
+  \memput{m}{b}{v}(a)                 & \triangleq m(a)                                       & \qquad                                   & \text{when }a\acmp b\text{ is different} \\
+  \memput{m}{b}{v}(a)                 & \triangleq\DerefSE(\memput{m}{b}{v},a)                & \qquad                                   & \text{when }a\acmp b\text{ is not known} \\
+  (\memref{m}{v})(a)                  & \triangleq\text{as }\memput{m}{b}{v}(a)\text{, with }\memref{m}{v}\text{ in }\DerefSE & \qquad   & \text{where }b=\newat{0}(m)              \\
+  (\memflip{m})(a)                    & \triangleq m(a)                                       &                                          &
+\end{alignat*}
+
+\paragraph{Aliases.}
+When a comparison is not known, the shadow $\DerefSE(m,a)$ keeps the state $m$ with its writes.
+Linking does the comparison later.
+Thus a trace needs no node for an alias.
+The shadow must keep the full state.
+The state $\selmem[.]{c}$ below the writes is not sufficient, because a write that is not decided can change the cell.
+
+\subsection{Linking with a State}
+
+Linking puts an environment $\sigma_0$ and a state $m_0$ in the place of $\InitE$.
+Let $I=(\sigma_0,m_0)$.
+$\runb{n}(\sigma,m,b)$ links $(\sigma,m)$ into the body $b$, and $\lnkv{n}(\sigma,m,v)$ links $(\sigma,m)$ into the value $v$ of a recursive value.
+\begin{alignat*}{2}
+  \runb{0}(\sigma,m,b)       & \triangleq\bot   & \qquad \runb{n+1}(\sigma,m,b)     & \triangleq(\sigma,m)\lk{n}b(n)  \\
+  \lnkv{0}(\sigma,m,v)       & \triangleq\bot   & \qquad \lnkv{n+1}(\sigma,m,v)     & \triangleq(\sigma,m)\lk{n}v
+\end{alignat*}
+
+A guard keeps a demand that can fail and that has no answer.
+A value is \emph{open} when it is $\ReadE(S,x)$, $\selval[.]{c}$, $\DerefSE(m,a)$ or $[S]$.
+\[
+  \demandf{v}{t}\triangleq\guardt{v}{t}\quad\text{when }v\text{ is open}\qquad\qquad
+  \demandf{v}{t}\triangleq t\quad\text{when }v\text{ is not open}
+\]
+
+The linking of a computation, of a shadow and of a state has these equations.
+\begin{alignat*}{2}
+  I\lk{n}{} & \InitE                         &  & \triangleq(\sigma_0,m_0)                                                                                                                 \\
+  I\lk{n}{} & \CallE(S,v\,|\,m)              &  & \triangleq(I\lk{n}S)\bindt\lambda f.(I\lk{n}v)\bindt\lambda a.(I\lk{n}m)\bindt\lambda m'.\apf{n}(f,a,m')                                  \\
+  I\lk{n}{} & \selval[.]{c}                  &  & \triangleq(I\lk{n}c)\bindt\lambda(v,m').v                                                                                                \\
+  I\lk{n}{} & \ReadE(S,x)                    &  & \triangleq(I\lk{n}S)\bindt\rdf{x}                                                                                                        \\
+  I\lk{n}{} & \FldE(S,C,i)                   &  & \triangleq(I\lk{n}S)\bindt\fldf{C}{i}                                                                                                    \\
+  I\lk{n}{} & \DerefSE(m,a)                  &  & \triangleq(I\lk{n}m)\bindt\lambda m'.(I\lk{n}a)\bindt\lambda a'.m'(a')                                                                    \\
+  I\lk{n}{} & \NewE(c,k)                     &  & \triangleq(I\lk{n}c)\bindt\lambda(v,m').\newat{k}(m')                                                                                    \\
+  I\lk{n}{} & \PickE(c,k)                    &  & \triangleq(I\lk{n}c)\bindt\lambda(v,m').\pickat{k}(m')                                                                                   \\
+  I\lk{n}{} & \mempty{\pi}                   &  & \triangleq\mempty{\pi}                                                                                                                   \\
+  I\lk{n}{} & \selmem[.]{c}                  &  & \triangleq(I\lk{n}c)\bindt\lambda(v,m').m'                                                                                               \\
+  I\lk{n}{} & \memref{m}{v}                  &  & \triangleq(I\lk{n}m)\bindt\lambda m'.(I\lk{n}v)\bindt\lambda v'.\memref{m'}{v'}                                                           \\
+  I\lk{n}{} & \memput{m}{a}{v}               &  & \triangleq(I\lk{n}m)\bindt\lambda m'.(I\lk{n}a)\bindt\lambda a'.(I\lk{n}v)\bindt\lambda v'.\memput{m'}{a'}{v'}                              \\
+  I\lk{n}{} & \memflip{m}                    &  & \triangleq(I\lk{n}m)\bindt\lambda m'.\memflip{m'}
+\end{alignat*}
+The equations of an environment and of a value are the equations of Section~\ref{sec:semantics}, with $I$ in the place of $\sigma_0$.
+Linking into an address gives the address.
+The continuations are:
+\begin{alignat*}{2}
+  \apf{n}(\langle\lambda x.b,\sigma\rangle,a,m) & \triangleq\runb{n}((x,a)\cons\sigma,m,b)       & \qquad \apf{n}(S,a,m)   & \triangleq(\selval[.]{c},\selmem[.]{c})\text{ where }c=\CallE(S,a\,|\,m) \\
+  \rdf{x}(\sigma)                               & \triangleq\sigma(x)                           & \qquad \rdf{x}(S)       & \triangleq\ReadE(S,x)   \\
+  \fldf{C}{i}(C\:\overline{v})                  & \triangleq v_i                                & \qquad \fldf{C}{i}(S)   & \triangleq\FldE(S,C,i)
+\end{alignat*}
+A partial function that is not defined gives $\bot$.
+
+Linking into a trace has these equations.
+\begin{alignat*}{2}
+  I\lk{n}{} & \bot                                   &  & \triangleq\bot                                                                                                   \\
+  I\lk{n}{} & (v,m)                                  &  & \triangleq(I\lk{n}v)\bindt\lambda v'.(I\lk{n}m)\bindt\lambda m'.(v',m')                                            \\
+  I\lk{n}{} & (\guardt{u}{t})                        &  & \triangleq(I\lk{n}u)\bindt\lambda u'.\demandf{u'}{(I\lk{n}t)}                                                       \\
+  I\lk{n}{} & \MatchT\:S\:\{\overline{C/k\Mapsto t}\} &  & \triangleq(I\lk{n}S)\bindt\mathit{sel}                                                                           \\
+            &                                        &  & \qquad\text{where }\mathit{sel}(S')=\MatchT\:S'\:\{\overline{C/k\Mapsto I\lk{n}t}\}                              \\
+            &                                        &  & \qquad\text{and }\mathit{sel}(C_j\:\overline{v})=I\lk{n}t_j\text{ when }|\overline{v}|=k_j
+\end{alignat*}
+
+\paragraph{Guards.}
+A demand can fail in 4 cases:
+\begin{itemize}
+  \item the read of a variable of an unknown module,
+  \item the call of an unknown function,
+  \item the read of a cell or the write to a cell, at an address that the history does not decide,
+  \item the use of an unknown value as a module.
+\end{itemize}
+Without a guard, linking gives a result to a term that has no value when the term does not use the answer.
+An allocation and a choice always have an answer, and a field exists in the branch that uses it.
+So these shadows have no guard.
+Linking drops a guard when the demand has an answer.
+In Section~\ref{sec:semantics} a guard stays after linking, because the proofs there count the guards.
+The proofs of this section do not count guards.
+
+\subsection{The Denotation with a State}
+
+The denotation $\den{e}{n}$ takes no environment and no state.
+A later subterm starts in the state after the subterm before it.
+So the denotation links this state into the later subterm.
+Let $\sigma_\ast=[\selval[.]{\InitE}]$ and $m_\ast=\selmem[.]{\InitE}$.
+\begin{alignat*}{2}
+  \den{x}{n}                      & \triangleq\demandf{X}{(X,m_\ast)}\qquad\text{where }X=\ReadE(\selval[.]{\InitE},x)                                                                \\
+  \den{\lambda x.e}{n}            & \triangleq(\langle\lambda x.\sembracket{e},\sigma_\ast\rangle,m_\ast)                                                                             \\
+  \den{e_1\:e_2}{n}               & \triangleq\den{e_1}{n}\bindt\lambda(f,m_1).\runb{n}(\sigma_\ast,m_1,\sembracket{e_2})\bindt\lambda(a,m_2).\apd{n}(f,a,m_2)                          \\
+  \den{e_1\synlink e_2}{n}        & \triangleq\den{e_1}{n}\bindt\lambda(v,m_1).\demandf{\modf(v)}{\runb{n}(\modf(v),m_1,\sembracket{e_2})}                                             \\
+  \den{\varepsilon}{n}            & \triangleq(\bullet,m_\ast)                                                                                                                       \\
+  \den{\synbind{x}{e_1}{e_2}}{n}  & \triangleq\killf{1}(\runb{n}((x,1)\cons\sigma_\ast,m_\ast,\sembracket{e_1}))\bindt\lambda(v_1,m_1).                                               \\
+                                  & \qquad\runb{n}((x,\muval{u})\cons\sigma_\ast,\repl{m_1}{u}{1},\sembracket{e_2})\bindt\lambda(v_2,m_2).                                            \\
+                                  & \qquad\demandf{\modf(v_2)}{((x,\muval{u})\cons\modf(v_2),m_2)}\qquad\text{where }u=\closeloc{1}{v_1}                                               \\
+  \den{\synref{e}}{n}             & \triangleq\den{e}{n}\bindt\lambda(v,m).(\newat{0}(m),\memref{m}{v})                                                                              \\
+  \den{\synget{e}}{n}             & \triangleq\den{e}{n}\bindt\lambda(a,m).\celld{m}{a}{(m(a),m)}                                                                                    \\
+  \den{\synput{e_1}{e_2}}{n}      & \triangleq\den{e_1}{n}\bindt\lambda(a,m_1).\runb{n}(\sigma_\ast,m_1,\sembracket{e_2})\bindt\lambda(v,m_2).\celld{m_2}{a}{(v,\memput{m_2}{a}{v})}     \\
+  \den{\synflip}{n}               & \triangleq(\pickat{0}(m_\ast),\memflip{m_\ast})
+\end{alignat*}
+The application $\apd{n}(f,a,m)$ is $\apf{n}(f,a,m)$ when $f$ is not a shadow.
+When $f$ is a shadow, let $c=\CallE(f,a\,|\,m)$.
+Then $\apd{n}(f,a,m)$ is $\demandf{\selval[.]{c}}{(\selval[.]{c},\selmem[.]{c})}$.
+The trace $\celld{m}{a}{t}$ has 3 cases:
+\begin{itemize}
+  \item It is $t$ when the read $m(a)$ finds a write to $a$.
+  \item It is $\guardt{m(a)}{t}$ when a comparison is not known, or when the read gets to $\selmem[.]{c}$.
+  \item It is $\bot$ when $m(a)$ is not defined.
+\end{itemize}
+A constructor and a match also give the state after each subterm to the subterm after it.
+
+\paragraph{Anchors in a state.}
+In $\synbind{x}{e_1}{e_2}$, the term $e_1$ can write a function that reads $x$ to the store.
+Then the state $m_1$ after $e_1$ holds the anchor of $x$.
+The denotation replaces this anchor by the recursive value of $x$.
+So a later call of the function reads the value of $x$.
+
+\begin{example}[ (An unknown call and the store)]\label{ex:call-state}
+  Let $e$ be the term $\texttt{let }x=\synref{1}\texttt{ in }(g\:x;\synget{x})$, where $g$ is free.
+  Let $a=\NewE(\InitE,0)$, $G=\ReadE(\selval[.]{\InitE},g)$ and $c=\CallE(G,a\,|\,\memref{m_\ast}{1})$.
+  Then
+  \[
+    \den{e}{n}=\guardt{G}{\guardt{\selval[.]{c}}{\guardt{\DerefSE(\selmem[.]{c},a)}{(\DerefSE(\selmem[.]{c},a),\selmem[.]{c})}}}
+  \]
+  for each $n\ge6$.
+  The function $g$ can write to $a$, so the result is the value of $a$ in the state after the call.
+\end{example}
+
+\begin{example}[ (Swap)]\label{ex:swap-state}
+  Let $e$ be the term $\texttt{let }t=\synget{x}\texttt{ in }(\synput{x}{\synget{y}};\synput{y}{t})$, where $x$ and $y$ are free.
+  Let $X=\ReadE(\selval[.]{\InitE},x)$ and $Y=\ReadE(\selval[.]{\InitE},y)$.
+  The denotation has 1 leaf, and the state of this leaf is
+  \[
+    m=\memput{\memput{m_\ast}{X}{\DerefSE(m_\ast,Y)}}{Y}{\DerefSE(m_\ast,X)}.
+  \]
+  A module with 2 cells for $x$ and $y$ gives a store with the 2 values exchanged.
+  A module with 1 cell for $x$ and $y$ gives the store that it had.
+\end{example}
+
+\subsection{The Reference Interpreter with a Store}
+
+A state $\mu=(\overline{u},k,\pi)$ of the interpreter is a list of cells, the number of the choices that are done, and an oracle.
+An address $\addr{i}$ is a position in the list.
+$\evalf{N}(e,\rho,\mu)$ is a pair of a value and a state, and it is a partial function.
+\begin{alignat*}{2}
+  \evalf{N+1}(\synref{e},\rho,\mu)         & \triangleq(\addr{i},\mu')            & \qquad & \text{where }\evalf{N}(e,\rho,\mu)=(u,\mu_1)\text{, and }\mu'\text{ is }\mu_1     \\
+                                           &                                      &        & \text{with }u\text{ as its last cell }i     \\
+  \evalf{N+1}(\synget{e},\rho,\mu)         & \triangleq(u_i,\mu_1)                & \qquad & \text{where }\evalf{N}(e,\rho,\mu)=(\addr{i},\mu_1)\text{ and }u_i\text{ is the cell }i\text{ of }\mu_1             \\
+  \evalf{N+1}(\synput{e_1}{e_2},\rho,\mu)  & \triangleq(u,\mu_2[i\mapsto u])      & \qquad & \text{where }\evalf{N}(e_1,\rho,\mu)=(\addr{i},\mu_1)\text{, }\evalf{N}(e_2,\rho,\mu_1)=(u,\mu_2)                    \\
+                                           &                                      &        & \text{and the cell }i\text{ of }\mu_2\text{ exists}                                                              \\
+  \evalf{N+1}(\synflip,\rho,(\overline{u},k,\pi)) & \triangleq(\pi(k),(\overline{u},k+1,\pi)) & \qquad &
+\end{alignat*}
+Each other term gives the state after a subterm to the next subterm.
+A binding replaces its anchor in the state after its right side, as the denotation does.
+
+The lift $\lift{\mu}$ is the history that allocates each cell of $\mu$ in the empty store $\mempty{\pi}$ and makes $k$ choices.
+The replay of a state with no unknown computation is the list of its cells, the number of its choices and its oracle.
+
+\subsection{Results with a State}
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{ll}
+    Statement                                              & Rocq (\rocq{state/})                                       \\
+    \hline
+    Definition~\ref{def:standsfor} (stands for)             & \rocq{Rc}, \rocq{Rs}, \rocq{Re}, \rocq{Rw}, \rocq{Rv}, \rocq{Rl}, \rocq{Rm} \\
+    Definition~\ref{def:result} (result in a world)         & \rocq{wp}, \rocq{world}                                    \\
+    Lemma~\ref{lem:readstate} (read of a state)             & \rocq{R\_look}, \rocq{R\_new\_at}, \rocq{R\_pick\_at}       \\
+    Theorem~\ref{thm:fwd-state} (forward)                   & \rocq{forward}, \rocq{adequacy\_fwd}                       \\
+    Theorem~\ref{thm:bwd-state} (backward)                  & \rocq{backward}, \rocq{adequacy\_bwd}                      \\
+    Corollary~\ref{cor:adequacy-state} (adequacy)           & \rocq{adequacy}, \rocq{adequacy\_program}                  \\
+    Corollary~\ref{cor:den-state} (the denotation)          & \rocq{denote\_adequate}                                    \\
+    Corollary~\ref{cor:linklink-state} (2 linkings)         & \rocq{link\_link}                                          \\
+    Lemma~\ref{lem:own} (allocations of a term)             & \rocq{own\_apart}, \rocq{grows\_seq}                       \\
+    Lemma~\ref{lem:split} (cases of a read)                 & \rocq{split\_exact}, \rocq{swap\_cases}
+  \end{tabular}
+  \caption{The statements about the store and their Rocq names.}
+  \label{tab:rocq-state}
+\end{table}
+
+A \emph{world} $W$ is a pair $(\rho,\mu)$ of an environment and a state of the interpreter, or the empty world.
+A world gives a meaning to each shadow.
+
+\begin{defini}[Stands for]\label{def:standsfor}
+  $X\stands{W}Y$ says that $X$ stands for $Y$ in the world $W$.
+  It is the least relation with these rules, and with 1 rule for each constructor that the 2 semantics have in common.
+  \begin{itemize}
+    \item $\InitE\stands{W}(\rho,\mu)$ when $W=(\rho,\mu)$.
+    \item $\CallE(S,v\,|\,m)\stands{W}\evalf{N}(e,(x,u)\cons\rho,\mu)$ when $S\stands{W}\langle\lambda x.e,\rho\rangle$, $v\stands{W}u$ and $m\stands{W}\mu$.
+    \item $\selval[.]{c}\stands{W}u$ and $\selmem[.]{c}\stands{W}\mu$ when $c\stands{W}(u,\mu)$.
+    \item $\ReadE(S,x)\stands{W}\rho(x)$ when $S\stands{W}\rho$, and $\FldE(S,C,i)\stands{W}u_i$ when $S\stands{W}C\:\overline{u}$.
+    \item $\DerefSE(m,a)\stands{W}u$ when $m\stands{W}\mu$, $a\stands{W}\addr{i}$ and $u$ is the cell $i$ of $\mu$, and $W$ is not empty.
+    \item $\NewE(c,k)\stands{W}\addr{i+k}$ when $c\stands{W}(u,\mu)$ and $\mu$ has $i$ cells.
+    \item $\PickE(c,k)\stands{W}\pi(i+k)$ when $c\stands{W}(u,(\overline{u},i,\pi))$.
+    \item $\langle\lambda x.\sembracket{e},\sigma\rangle\stands{W}\langle\lambda x.e,\rho\rangle$ when $\sigma\stands{W}\rho$.
+    \item $\muval{v}\stands{W}\muval{u}$ when $\openloc{\ell}{v}\stands{W}\openloc{\ell}{u}$ for each name $\ell$ from some name.
+  \end{itemize}
+\end{defini}
+
+In the empty world no unknown computation stands for a result.
+There $v\stands{W}u$ is the equation $v=\lift{u}$.
+
+\begin{defini}[Result in a world]\label{def:result}
+  The trace $t$ has the result $(v,m)$ in the world $W$ in these cases:
+  \begin{itemize}
+    \item $t$ is the leaf $(v,m)$.
+    \item $t=\guardt{u}{t'}$, the value $u$ stands for some value in $W$, and $t'$ has the result $(v,m)$ in $W$.
+    \item $t=\MatchT\:S\:\{\overline{C/k\Mapsto t}\}$, $S\stands{W}C_j\:\overline{u}$ with $|\overline{u}|=k_j$, and $t_j$ has the result $(v,m)$ in $W$.
+  \end{itemize}
+\end{defini}
+
+A trace has at most 1 result in a world.
+In the empty world no guard passes, so a trace with a result is a leaf.
+
+\begin{lem}[Read of a state]\label{lem:readstate}
+  Let $m\stands{W}\mu$ and $a\stands{W}\addr{i}$, and let $\mu$ have $j$ cells and $l$ choices.
+  \begin{enumerate}
+    \item $\newat{k}(m)\stands{W}\addr{j+k}$ and $\pickat{k}(m)\stands{W}\pi(l+k)$.
+    \item If $a'\stands{W}\addr{i'}$ and $a\acmp a'$ is known, then it is equal exactly when $i=i'$.
+    \item If the cell $i$ of $\mu$ is $u$, then $m(a)\stands{W}u$.
+          If the cell $i$ of $\mu$ does not exist, then $m(a)$ is not defined or stands for no value.
+  \end{enumerate}
+\end{lem}
+\begin{proof}
+  \step{r1}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ By induction on $m$.
+    An allocation adds 1 cell and a choice adds 1 choice.
+  \end{proof}
+  \step{r2}{Statement 2 holds.}
+  \begin{proof}
+    \pf\ A shadow stands for at most 1 value, up to the lift.
+    So 2 equal shadows stand for 1 address.
+    The addresses $\NewE(c,k)$ and $\NewE(c,k')$ stand for $\addr{j+k}$ and $\addr{j+k'}$ for 1 number $j$.
+  \end{proof}
+  \step{r3}{Statement 3 holds.}
+  \begin{proof}
+    \pf\ By induction on $m$.
+    By \stepref{r1} the address of an allocation is the address of its cell.
+    By \stepref{r2} the read stops at the last write to the cell $i$, or it gives a shadow $\DerefSE(m',a)$.
+    In the second case each write above $m'$ is at a different cell.
+    So the cell $i$ has 1 value in $\mu$ and in the state that $m'$ stands for.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{r1}, \stepref{r2} and \stepref{r3}.
+  \end{proof}
+\end{proof}
+
+\begin{thm}[Forward]\label{thm:fwd-state}
+  Let $\sigma\stands{W}\rho$ and $m\stands{W}\mu$.
+  If $\evalf{N}(e,\rho,\mu)=(u,\mu')$, then from some fuel $\runb{n}(\sigma,m,\sembracket{e})$ has a result $(v',m')$ in $W$ with $v'\stands{W}u$ and $m'\stands{W}\mu'$.
+\end{thm}
+\begin{proof}
+  \pfsketch\ The proof is 1 induction on the fuel $N$ of the interpreter.
+  The \emph{inner world} is $(\rho,\mu)$, and the \emph{outer world} is $W$.
+  Linking $(\sigma,m)$ carries the relation from the inner world to the outer world.
+  \step{f1}{\assume{The theorem holds at the fuel $N$, and $X\stands{(\rho,\mu)}Y$ with calls of fuel at most $N$.}
+    \prove{From some fuel, $(\sigma,m)\lk{n}X$ has a result $X'$ in $W$ with $X'\stands{W}Y$.}}
+  \begin{proof}
+    \pfsketch\ By induction on the derivation of $X\stands{(\rho,\mu)}Y$.
+    \step{f11}{\case{$X=\InitE$.}}
+    \begin{proof}
+      \pf\ Then $Y=(\rho,\mu)$, and the linking gives $(\sigma,m)$.
+    \end{proof}
+    \step{f12}{\case{$X=\CallE(S,v\,|\,m_1)$.}}
+    \begin{proof}
+      \pf\ By the induction hypothesis, the function, the argument and the state have results that stand for their counterparts.
+      If the function is a closure, the assumption for its body gives the result.
+      If the function is a shadow, the result is a call in the outer world, and the rule for a call applies.
+    \end{proof}
+    \step{f13}{\case{$X$ is $\DerefSE(m_1,a)$, $\NewE(c,k)$ or $\PickE(c,k)$.}}
+    \begin{proof}
+      \pf\ By the induction hypothesis and Lemma~\ref{lem:readstate}.
+    \end{proof}
+    \step{f14}{\case{$X=\muval{v}$.}}
+    \begin{proof}
+      \pf\ The result of the linking does not depend on the fresh anchor $\ell$, by the renaming of anchors (\rocq{Equiv.v}).
+      So $\ell$ can be a name for which the rule for $\muval{v}$ has its premise.
+      The induction hypothesis applies to $\openloc{\ell}{v}$.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ The other cases use the induction hypothesis for each part of $X$.
+    \end{proof}
+  \end{proof}
+  \step{f2}{\assume{The trace $t$ has a result in the inner world that stands for $(u,\mu')$.}
+    \prove{From some fuel, $(\sigma,m)\lk{n}t$ has a result in $W$ that stands for $(u,\mu')$.}}
+  \begin{proof}
+    \pf\ By induction on $t$, with \stepref{f1} for each guard, each scrutinee and the leaf.
+  \end{proof}
+  \step{f3}{\assume{The theorem holds at the fuel $N$, and $\evalf{N+1}(e,\rho,\mu)=(u,\mu')$.}
+    \prove{From some fuel, $\den{e}{n}$ has a result in the inner world that stands for $(u,\mu')$.}}
+  \begin{proof}
+    \pf\ By cases on $e$.
+    The first subterm runs in $(\sigma_\ast,m_\ast)$, and $\sigma_\ast\stands{(\rho,\mu)}\rho$ and $m_\ast\stands{(\rho,\mu)}\mu$.
+    Each later subterm runs in a state that stands for the state of the interpreter, so the theorem at the fuel $N$ applies.
+    A demand has an answer, because the interpreter has a value at this point.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By induction on $N$.
+    By \stepref{f3}, $\den{e}{n}$ has a result in the inner world.
+    By \stepref{f2}, $(\sigma,m)\lk{n}\den{e}{n}$ has a result in $W$.
+  \end{proof}
+\end{proof}
+
+\begin{thm}[Backward]\label{thm:bwd-state}
+  Let $\sigma\stands{W}\rho$ and $m\stands{W}\mu$.
+  If $\runb{n}(\sigma,m,\sembracket{e})$ has a result in $W$, then $\evalf{N}(e,\rho,\mu)$ is defined for some $N$.
+\end{thm}
+\begin{proof}
+  \pfsketch\ The proof is 1 induction on the fuel $n$ of linking.
+  It needs a more general form of ``result in a world''.
+  An \emph{observer} says which guards pass and which branch a scrutinee selects.
+  An observer is \emph{sound} at $W$ when each demand that passes has an answer in $W$.
+  The proof is for each sound observer.
+  \step{b1}{The world $W$ is a sound observer at $W$.}
+  \begin{proof}
+    \pf\ By Definition~\ref{def:standsfor}, an open value stands for a value only when the demand has an answer.
+  \end{proof}
+  \step{b2}{Let $O$ be sound at $W$.
+    Let $O'$ pass a guard $u$ when $O$ gives a result to $(\sigma,m)\lk{n}(\guardt{u}{t})$ for a trace $t$ with a result.
+    Then $O'$ is sound at $(\rho,\mu)$.}
+  \begin{proof}
+    \pf\ By Theorem~\ref{thm:fwd-state}, the parts of $u$ have results that stand for values.
+    If linking drops the guard, the operation on these values has an answer.
+    If linking keeps the guard, $O$ passes it, and $O$ is sound.
+    For the call of a closure, the induction hypothesis at a smaller fuel applies.
+  \end{proof}
+  \step{b3}{If $\den{e}{n}$ has a result for an observer that is sound at $(\rho,\mu)$, then $\evalf{N}(e,\rho,\mu)$ is defined for some $N$.}
+  \begin{proof}
+    \pf\ By induction on $e$.
+    By the induction hypothesis the interpreter has a value for the first subterm.
+    By Theorem~\ref{thm:fwd-state} the leaf stands for this value.
+    The later subterms use the induction hypothesis on $n$.
+    Each demand of the term has a guard or a known answer.
+    So the interpreter does not fail at the demand.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{b1}, $W$ is sound.
+    By \stepref{b2}, a result of $(\sigma,m)\lk{n}\den{e}{n}$ is a result of $\den{e}{n}$ for a sound observer at $(\rho,\mu)$.
+    Then \stepref{b3} applies.
+  \end{proof}
+\end{proof}
+
+\begin{cor}[Adequacy with a store]\label{cor:adequacy-state}
+  Let $\rho$ and $\mu$ be locally closed.
+  Then these 2 statements are equivalent, for each value $v$ and each list of cells, number and oracle $r$:
+  \begin{enumerate}
+    \item $\evalf{N}(e,\rho,\mu)=(u,\mu')$ for some $N$, where $v=\lift{u}$ and $r$ is the lift of the parts of $\mu'$.
+    \item $\runb{n}(\lift{\rho},\lift{\mu},\sembracket{e})=(v,m)$ for some $n$ and $m$, where the replay of $m$ is $r$.
+  \end{enumerate}
+\end{cor}
+\begin{proof}
+  \pf\ By Theorems~\ref{thm:fwd-state} and~\ref{thm:bwd-state} in the empty world.
+  There a trace with a result is a leaf, and $v\stands{W}u$ is $v=\lift{u}$.
+\end{proof}
+
+\begin{cor}[The denotation in a world]\label{cor:den-state}
+  Let $\rho$ and $\mu$ be locally closed.
+  $\evalf{N}(e,\rho,\mu)$ is defined for some $N$ exactly when $\den{e}{n}$ has a result in the world $(\rho,\mu)$ for some $n$.
+\end{cor}
+\begin{proof}
+  \pf\ By step $\langle1\rangle3$ of the proof of Theorem~\ref{thm:fwd-state}, and by steps $\langle1\rangle1$ and $\langle1\rangle3$ of the proof of Theorem~\ref{thm:bwd-state}.
+\end{proof}
+
+\begin{cor}[2 linkings with a store]\label{cor:linklink-state}
+  Let $\sigma_1\stands{W}\rho_1$ and $m_1\stands{W}\mu_1$.
+  Let $\sigma\stands{(\rho_1,\mu_1)}\rho$ and $m\stands{(\rho_1,\mu_1)}\mu$.
+  \begin{enumerate}
+    \item If $\evalf{N}(e,\rho,\mu)=(u,\mu')$, then from some fuel $(\sigma_1,m_1)\lk{n}\runb{n}(\sigma,m,\sembracket{e})$ has a result in $W$ that stands for $(u,\mu')$.
+    \item If $(\sigma_1,m_1)\lk{n}\runb{n}(\sigma,m,\sembracket{e})$ has a result in $W$, then $\evalf{N}(e,\rho,\mu)$ is defined for some $N$.
+  \end{enumerate}
+\end{cor}
+\begin{proof}
+  \pf\ Statement 1 is Theorem~\ref{thm:fwd-state} at the inner world $(\rho_1,\mu_1)$, and then step $\langle1\rangle2$ of its proof.
+  Statement 2 is Theorem~\ref{thm:bwd-state} for the observer of step $\langle1\rangle2$ of its proof.
+\end{proof}
+
+Let $\sigma'$ and $m'$ stand for $\rho$ and $\mu$ in $W$.
+By Theorem~\ref{thm:fwd-state}, 1 linking of $(\sigma',m')$ also has a result that stands for $(u,\mu')$.
+So 2 linkings and 1 linking agree in each world.
+Theorem~\ref{thm:linklink} is stronger at 1 point, because its outer environment can be open without a world.
+
+\subsection{Abstract States for 2 Analyses}\label{sec:abstract-state}
+
+An analysis of an open term gives an abstract value to each shadow.
+This part shows 2 forms of an abstract state.
+They test the definitions of this section before the work on the analyses starts.
+
+\begin{defini}[Sound]
+  An abstract value $\Abs{v}$ has a set $\gamma_W(\Abs{v})$ of values of the interpreter for each world $W$ that is not empty.
+  $\Abs{v}$ is sound for $v$ when $v\stands{W}u$ implies $u\in\gamma_W(\Abs{v})$, for each $W$ and $u$.
+\end{defini}
+
+The set can depend on the world.
+When $\gamma_W(\Abs{v})$ is the same set for each $W$, the abstract value needs no linking.
+When $\Abs{v}$ is $v$, and $\gamma_W(v)$ is the set of each $u$ with $v\stands{W}u$, the analysis loses nothing.
+
+The proof of Theorem~\ref{thm:fwd-state} gives the use of this definition.
+By its step $\langle1\rangle3$, the result of $e$ in each $(\rho,\mu)$ is a value that some leaf of $\sembracket{e}$ stands for.
+So an abstract value that is sound for each leaf contains the result of $e$ in each environment and each state.
+
+\subsubsection{The Worst-Case Method}
+
+In the worst-case method, an unknown computation can give each value and can change each cell.
+So the abstract state keeps only the cells that the term writes after the last unknown computation.
+
+Let $c_0=\InitE,c_1,\dots,c_j$ be the unknown computations of a history, in their order.
+The \emph{own address} $(i,k)$ is allocation number $k$ of the term after $c_i$ and before $c_{i+1}$.
+It is the address $\NewE(c_i,k)$.
+
+\begin{lem}[Allocations of a term]\label{lem:own}
+  Let $m\stands{W}\mu$.
+  Each own address of $m$ stands for the address of a cell of $\mu$.
+  2 different own addresses of $m$ stand for different addresses.
+\end{lem}
+\begin{proof}
+  \pf\ By induction on the history $m$.
+  An allocation gives the first address that is not in the store.
+  An unknown call keeps each cell, because the store of the interpreter only grows.
+\end{proof}
+
+An abstract state is $\top$ or a triple $(j,k,\Delta)$.
+Here $j$ is the number of the unknown calls, and $k$ is the number of the allocations after the last unknown call.
+$\Delta$ is a finite map from own addresses to abstract values.
+An abstract address is an own address or $\top$.
+\begin{center}
+  \small
+  \begin{tabular}{ll}
+    Operation in $(j,k,\Delta)$                      & Result                                                                             \\
+    \hline
+    start                                           & $(0,0,\varnothing)$                                                                \\
+    allocation of $\Abs{v}$                         & the address $(j,k)$ and the state $(j,k+1,\Delta[(j,k)\mapsto\Abs{v}])$             \\
+    write of $\Abs{v}$ to $(i,l)$                   & $(j,k,\Delta[(i,l)\mapsto\Abs{v}])$                                                 \\
+    write of $\Abs{v}$ to $\top$                    & $(j,k,\Delta')$ where $\Delta'(i,l)=\Delta(i,l)\sqcup\Abs{v}$ for each $(i,l)$ of $\Delta$ \\
+    read of $(i,l)$                                 & $\Delta(i,l)$, or $\top$ when $(i,l)$ is not in $\Delta$                            \\
+    read of $\top$                                  & $\top$                                                                             \\
+    call of an unknown function                     & the value $\top$ and the state $(j+1,0,\varnothing)$
+  \end{tabular}
+\end{center}
+The abstract state $(j,k,\Delta)$ is sound for a history $m$ under these conditions:
+\begin{itemize}
+  \item $m$ has $j$ unknown calls, and $k$ allocations after the last unknown call.
+  \item Each $(i,l)$ of $\Delta$ is an own address of $m$.
+  \item If $m\stands{W}\mu$, then the cell of $\mu$ at $(i,l)$ has a value in $\gamma_W(\Delta(i,l))$.
+\end{itemize}
+
+Each operation keeps these conditions.
+A write to $(i,l)$ changes no other cell of $\Delta$, by Lemma~\ref{lem:own}.
+A write to $\top$ changes at most 1 cell, and the join includes the 2 cases.
+After an unknown call the map is empty, so the abstract state says nothing about a cell.
+
+In Example~\ref{ex:call-state} the result is $\top$, because $g$ can write to the cell.
+Without the call of $g$ the result is 1.
+
+An analysis can keep more cells after an unknown call.
+An unknown function can write only to the cells that it can reach from its value, its argument and the store.
+This fact needs a proof about the interpreter, and the abstract state then needs the set of the addresses that are out of reach.
+
+\subsubsection{The Type-State Analysis}
+
+A type-state analysis gives a type-state to each cell, for example ``open'' or ``closed''.
+A bottom-up analysis has a summary of a term for each state.
+It splits a read into cases, and each case has a set $K$ of conditions $a=b$ and $a\neq b$ on addresses.
+
+The split is a function on a history.
+$\splitf(m,a,K)$ is a set of pairs of a value and a set of conditions.
+\begin{alignat*}{2}
+  \splitf(\selmem[.]{c},a,K)        & \triangleq\{(\DerefSE(\selmem[.]{c},a),K)\}                                           & \quad & \\
+  \splitf(\memput{m}{b}{v},a,K)     & \triangleq\{(v,K)\}                                                                   & \quad & \text{when }a\acmp b\text{ is equal}     \\
+  \splitf(\memput{m}{b}{v},a,K)     & \triangleq\splitf(m,a,K)                                                              & \quad & \text{when }a\acmp b\text{ is different} \\
+  \splitf(\memput{m}{b}{v},a,K)     & \triangleq\{(v,K\cup\{a=b\})\}\cup\splitf(m,a,K\cup\{a\neq b\})                         & \quad & \text{when }a\acmp b\text{ is not known}
+\end{alignat*}
+An allocation is a write to its address, a choice changes nothing, and the empty store has no case.
+
+\begin{lem}[Cases of a read]\label{lem:split}
+  Let $m\stands{W}\mu$ and $a\stands{W}\addr{i}$, and let $u$ be the cell $i$ of $\mu$.
+  Then exactly 1 pair $(v,K)$ of $\splitf(m,a,\varnothing)$ has conditions that are true in $W$.
+  For this pair, $v\stands{W}u$.
+\end{lem}
+\begin{proof}
+  \pf\ By induction on $m$.
+  In a world the 2 addresses are equal or different.
+  When they are equal, the first case has the true conditions, and the write gives the value of the cell.
+  When they are different, the conditions of the first case are false, and the induction hypothesis applies to $m$.
+\end{proof}
+
+By Lemma~\ref{lem:split} the split loses nothing.
+The exact semantics does not need it, because the shadow $\DerefSE(m,a)$ holds the same information.
+For the state $m$ of Example~\ref{ex:swap-state}, a read of $Y$ has 1 case and a read of $X$ has 2 cases:
+\[
+  \begin{aligned}
+    \splitf(m,Y,\varnothing) & =\{(\DerefSE(m_\ast,X),\varnothing)\}                                                \\
+    \splitf(m,X,\varnothing) & =\{(\DerefSE(m_\ast,X),\{X=Y\}),\;(\DerefSE(m_\ast,Y),\{X\neq Y\})\}
+  \end{aligned}
+\]
+These are the 2 memories of the swap when each memory assumes a partition of the addresses.
+
+An abstract state of the analysis is a history with a type-state in the place of each value.
+Its abstract values are the type-states, and the shadow $\DerefSE(\selmem[.]{\InitE},a)$ is the type-state of $a$ at the start.
+A summary is a set of pairs of a history and a set $K$.
+An analysis can also split the shadow $\DerefSE(\selmem[.]{\InitE},a)$ into 1 case for each type-state.
+Linking puts addresses in the place of the shadows and removes each pair with false conditions.
+
+For a term without unknown calls, this linking only compares addresses and runs no term again.
+With an unknown call $c$, a read can get to the start state $\selmem[.]{c}$.
+Then linking must run the call.

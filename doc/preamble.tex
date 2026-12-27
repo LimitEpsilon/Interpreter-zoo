@@ -241,3 +241,42 @@
 \newcommand*{\evalf}[1]{\mathit{eval}_{#1}}
 \newcommand*{\ext}{\sqsubseteq}
 \newcommand*{\rocq}[1]{\texttt{#1}}
+
+%%% The store of state.tex
+\newcommand*{\Comp}{\domainst{Comp}}
+\newcommand*{\synref}[1]{\texttt{ref}\:{#1}}
+\newcommand*{\synget}[1]{\texttt{!}{#1}}
+\newcommand*{\synput}[2]{{#1}\mathrel{\texttt{:=}}{#2}}
+\newcommand*{\synflip}{\texttt{?}}
+\newcommand*{\NewE}{\textcolor{shadowcol}{\mathsf{New}}}
+\newcommand*{\PickE}{\textcolor{shadowcol}{\mathsf{Pick}}}
+%%% an address, the empty store with an oracle, and the 3 operations of a history
+\newcommand*{\addr}[1]{\mathsf{a}_{#1}}
+\newcommand*{\mempty}[1]{\langle{#1}\rangle}
+\newcommand*{\memref}[2]{{#1}\cdot{#2}}
+\newcommand*{\memput}[3]{{#1}[{#2}\mapsto{#3}]}
+\newcommand*{\memflip}[1]{{#1}\cdot\texttt{?}}
+\newcommand*{\newat}[1]{\mathit{new}_{#1}}
+\newcommand*{\pickat}[1]{\mathit{pick}_{#1}}
+\newcommand*{\acmp}{\mathbin{\approx}}
+\newcommand*{\demandf}[2]{\mathit{demand}({#1},{#2})}
+\newcommand*{\apd}[1]{\mathit{app}_{#1}}
+\newcommand*{\celld}[3]{\mathit{cell}({#1},{#2},{#3})}
+\newcommand*{\splitf}{\mathit{split}}
+%%% X stands for Y in the world #1
+\newcommand*{\stands}[1]{\mathrel{\triangleright_{#1}}}
+
+%%% The threads of threads.tex
+\newcommand*{\synfork}[1]{\texttt{fork}\:{#1}}
+\newcommand*{\synyield}{\texttt{yield}}
+\newcommand*{\OthersE}{\textcolor{shadowcol}{\mathsf{Others}}}
+%%% the state #1 after the start of the thread #2, and the state #1 with #2 for its next yield
+\newcommand*{\memfork}[2]{{#1}\parallel{#2}}
+\newcommand*{\memnext}[2]{{#1}\rightsquigarrow{#2}}
+\newcommand*{\nextf}{\mathit{next}}
+\newcommand*{\resumef}{\mathit{resume}}
+\newcommand*{\unitv}{\mathsf{unit}}
+\newcommand*{\doneo}[1]{\mathsf{done}({#1})}
+\newcommand*{\stopo}[1]{\mathsf{stop}({#1})}
+\newcommand*{\scriptf}{\mathit{script}}
+\newcommand*{\pausef}[1]{\mathit{pause}_{#1}}

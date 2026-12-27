@@ -23,3 +23,11 @@ bindings, constructors and matches. It uses no coinductive type. The directory
 proves that the semantics agrees with an interpreter. See
 [denot/README.md](denot/README.md). The document [doc/main.pdf](doc/main.pdf)
 gives the definitions and the proofs.
+
+## Denotational semantics with a store and threads ([state/](state/))
+
+The same module language with a store, a choice and threads. The denotation of a
+term has 2 unknowns, that is an environment and a state. The directory proves
+that the semantics agrees with an interpreter, for each finite schedule of the
+threads. See [state/README.md](state/README.md), and sections 2 and 3 of
+[doc/main.pdf](doc/main.pdf).
