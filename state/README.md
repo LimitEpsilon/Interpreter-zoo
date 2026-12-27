@@ -122,6 +122,23 @@ Theorem schedule_adequate e ω π x :
   (∃ n c, exec n π (init e ω) = Some c ∧ see c = Some x).
 ```
 
+The third theorem is about an infinite schedule `θ`, that is a function from numbers to threads. Its
+run is the chain of the runs of its finite prefixes. `chain_of run c0 θ n c` says that `run` goes
+from `c0` to `c` in the first `n` turns of `θ`. Each prefix can need its own fuel. The definition
+uses no coinduction.
+
+```coq
+Theorem chain_adequate e ω θ n x :
+  (∃ c, chain_of rexec (rinit e ω) θ n c ∧ rsee c = x) ↔
+  (∃ c, chain_of exec (init e ω) θ n c ∧ see c = Some x).
+```
+
+So a fact about the states of an infinite run holds in the semantics exactly when it holds in the
+interpreter. 2 other facts say that the chain of the semantics is a run:
+
+- `exec_chain`: each element of the chain comes from the element before it by 1 turn.
+- `exec_fun`: the chain has at most 1 element for each number of turns.
+
 The other theorems use a relation "stands for" between a value with unknowns and a value of the
 interpreter. The relation depends on a world, that is an environment and a state for `Init`.
 
@@ -158,9 +175,10 @@ of the same statement, and it needs no separate proof about traces.
   a program. See `dead_anchor`, `knot_yield` and `stored_anchor` in `Examples.v`. All other copies
   of `x` get the recursive value. So `x = f (λ_. x)` is a correct definition for an unknown `f`,
   and linking completes it (`knot_const`, `knot_fork`).
-- **Schedules.** The theorem is about each finite schedule. It says nothing about fairness.
+- **Schedules.** The theorems are about the state after each number of turns. They say nothing about
+  fairness. For example, they do not say that each started thread gets a turn.
 - **Failure.** A run that fails and a run that needs more fuel have the same result, that is no
-  result.
+  result. So a turn that has no end also has no result, and the chain ends before this turn.
 
 ## Tests
 
@@ -204,6 +222,7 @@ always agreed. The OCaml interpreter was different only at the first limit above
 | `Resume.v` | the interpreter for a program with threads |
 | `Exec.v` | the run of a program with threads in the semantics |
 | `Schedule.v` | the theorem for a program with threads |
+| `Chain.v` | the theorem for an infinite schedule |
 | `Examples.v` | the examples |
 | `glossary.md` | the terms that this directory adds |
 

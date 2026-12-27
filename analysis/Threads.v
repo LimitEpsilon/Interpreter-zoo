@@ -10,8 +10,6 @@
     - [safe u e ρ μ]: the table [u] describes a run of [e].
     - [is_prog e r0 u]: the table [u] is a table of the program [e].
     - [turn]: the function and the states that the next turn of a thread uses.
-    - [chain e ω θ n c]: the program [e] has the state and the threads [c] after the first
-      [n] turns of the infinite schedule [θ].
     - [cfa_prog e]: the table of the program [e].
     - [cfa_modules e1 e2]: the table of 2 source modules. It uses their stored tables.
 
@@ -20,8 +18,8 @@
     - [stop_reach]: a run that stops gets to a yield that has no state.
     - [thread_points]: the table covers each subterm that a turn of a thread enters.
     - [thread_cells]: the table covers each cell after a schedule.
-    - [chain_S], [chain_rexec]: 1 turn gives the next element of the chain. The chain has
-      the states of the interpreter.
+    - [mexec_chain], [mexec_fun], [chain_rexec]: the run [mexec] of an infinite schedule
+      has a chain, and this chain has the states of the interpreter.
     - [chain_points], [chain_cells]: the same facts as [thread_points] and [thread_cells],
       for each turn of an infinite schedule.
     - [source_cells], [source_result]: the analysis of a source program is sound for its
@@ -36,14 +34,15 @@
       about 1 run apply to it.
     - The proof has an invariant for the turns of a schedule. The table describes the
       store, each thread function and each state of a thread.
-    - An infinite schedule has no run as 1 object. It has the chain of the runs of its
-      finite prefixes. A subterm or a cell value of the run is in an element of the chain.
-      So the chain is sufficient for these theorems. It says nothing about fairness.
+    - An infinite schedule has a chain, as [Chain.v] defines it. A subterm or a cell value
+      of the run is in 1 turn of the chain. So the chain is sufficient for these theorems.
+      It says nothing about fairness.
     - The function of thread 0 has the label 0. Its description needs no atom at [p_thr].
       So the linking does not enter the program again. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
-  StandsFor Ops Unique Observer Forward Backward Adequacy Resume Exec Schedule.
+  StandsFor Ops Unique Observer Forward Backward Adequacy Resume Exec Schedule
+  Chain.
 From Analysis Require Import Signature Framework Leaves Label Table Closure Shift Points
   Program Import Number.
 Import ListNotations.
@@ -238,62 +237,23 @@ End shown.
 
 (** ** Infinite schedules *)
 
-(** The first [n] turns of the infinite schedule [θ]. *)
-Definition turns (θ : nat → nat) (n : nat) : list nat := map θ (List.seq 0 n).
-(** The chain of the finite prefixes of [θ]. The program [e] has the state and the threads
-    [c] after the first [n] turns. Each prefix can need its own fuel. *)
-Definition chain (e : tm) (ω : nat → bool) (θ : nat → nat) (n : nat)
-  (c : rst * list mthread) : Prop :=
-  ∃ N, mexec N (turns θ n) (fst (rinit e ω), []) = Some c.
-(** More fuel keeps the result of a turn and of a schedule. *)
-Lemma mstep_mono N M i c c' : N ≤ M → mstep N i c = Some c' → mstep M i c = Some c'.
+(** The run [mexec] of the infinite schedule [θ]. The program [e] has the state and the
+    threads [c] after the first [n] turns. *)
+Local Notation mchain e ω := (chain_of mexec (fst (rinit e ω), [])).
+(** Each element of the chain comes from the element before it by 1 turn. *)
+Theorem mexec_chain e ω θ n c' : mchain e ω θ (S n) c' ↔
+  ∃ c, mchain e ω θ n c ∧ ∃ N, mstep N (θ n) c = Some c'.
 Proof.
-  intros L. destruct c as [μ p]. unfold mstep.
-  destruct (match nth i p mstart with mstart => _ | mlive f s => _ | mdone _ => _ end)
-    as [[f s]|]; [|auto].
-  destruct f as [|x e ρ| |]; simpl; try discriminate.
-  destruct (ev N e _ _) as [o|] eqn:E; [|discriminate].
-  rewrite (ev_mono N M _ _ _ _ L E). auto.
+  apply (chain_S mstep mexec (fun _ => True)); auto. intros. eapply mstep_mono; eauto.
 Qed.
-Lemma mexec_mono N M π : N ≤ M → ∀ c c', mexec N π c = Some c' → mexec M π c = Some c'.
+(** The chain has at most 1 element for each number of turns. *)
+Theorem mexec_fun e ω θ n c c' : mchain e ω θ n c → mchain e ω θ n c' → c = c'.
 Proof.
-  intros L. induction π as [|i π IH]; intros c c'; cbn [mexec]; auto.
-  destruct (mstep N i c) as [c1|] eqn:E; [|discriminate].
-  rewrite (mstep_mono _ _ _ _ _ L E). apply IH.
+  apply (chain_fun mstep mexec (fun _ => True)); auto. intros. eapply mstep_mono; eauto.
 Qed.
-(** 1 more turn at the end of a schedule. *)
-Lemma mexec_snoc N π i : ∀ c, mexec N (π ++ [i]) c =
-  match mexec N π c with Some c1 => mstep N i c1 | None => None end.
-Proof.
-  induction π as [|j π IH]; intros c; cbn [mexec List.app].
-  - destruct (mstep N i c); reflexivity.
-  - destruct (mstep N j c); auto.
-Qed.
-(** The chain starts with the start of the program, and each element comes from the
-    element before it by 1 turn. *)
-Lemma chain_0 e ω θ c : chain e ω θ 0 c ↔ c = (fst (rinit e ω), []).
-Proof.
-  split; [intros [N E]; injection E as <-; reflexivity|intros ->; exists 0; reflexivity].
-Qed.
-Theorem chain_S e ω θ n c' : chain e ω θ (S n) c' ↔
-  ∃ c, chain e ω θ n c ∧ ∃ N, mstep N (θ n) c = Some c'.
-Proof.
-  unfold chain, turns. rewrite List.seq_S, map_app. cbn [map Nat.add]. split.
-  - intros [N E]. rewrite mexec_snoc in E.
-    destruct (mexec N _ _) as [c|] eqn:E1; [|discriminate]. eauto.
-  - intros (c & [N E] & M & E1). exists (Nat.max N M).
-    rewrite mexec_snoc, (mexec_mono N (Nat.max N M) _ ltac:(lia) _ _ E).
-    apply (mstep_mono M); [lia|exact E1].
-Qed.
-(** The chain has 1 element or no element for each number of turns. *)
-Lemma chain_fun e ω θ n c c' : chain e ω θ n c → chain e ω θ n c' → c = c'.
-Proof.
-  intros [N E] [M E']. apply (mexec_mono N (Nat.max N M)) in E; [|lia].
-  apply (mexec_mono M (Nat.max N M)) in E'; [|lia]. congruence.
-Qed.
-(** The chain has the states of the interpreter [rexec] for the finite prefixes. *)
-Theorem chain_rexec e ω θ n μ : (∃ q, chain e ω θ n (μ, q)) ↔
-  ∃ N p, rexec N (turns θ n) (rinit e ω) = Some (μ, p).
+(** The chain has the states of the interpreter [rexec]. *)
+Theorem chain_rexec e ω θ n μ : (∃ q, mchain e ω θ n (μ, q)) ↔
+  ∃ p, chain_of rexec (rinit e ω) θ n (μ, p).
 Proof.
   assert (∀ N, match rexec N (turns θ n) (rinit e ω),
       mexec N (turns θ n) (fst (rinit e ω), []) with
@@ -305,8 +265,9 @@ Proof.
     destruct (rexec N _ _) as [[? ?]|], (mexec N _ _) as [[? ?]|]; tauto. }
   split.
   - intros (q & N & E). specialize (K N). rewrite E in K.
-    destruct (rexec N _ _) as [[μ1 p]|] eqn:E1; [|destruct K]. subst. eauto.
-  - intros (N & p & E). specialize (K N). rewrite E in K.
+    destruct (rexec N _ _) as [[μ1 p]|] eqn:E1; [|destruct K]. subst.
+    exists p, N. exact E1.
+  - intros (p & N & E). specialize (K N). rewrite E in K.
     destruct (mexec N _ _) as [[μ1 q]|] eqn:E1; [|destruct K]. subst. exists q, N.
     exact E1.
 Qed.
@@ -619,7 +580,7 @@ Section program.
   Qed.
   (** The table covers each turn of an infinite schedule, and the cells before this turn.
       The turn number [n] can have no end. *)
-  Theorem chain_points ω θ n c x a ρ s : chain (er e0) ω θ n c →
+  Theorem chain_points ω θ n c x a ρ s : mchain (er e0) ω θ n c →
     turn c (θ n) = Some (r_clos x a ρ, s) →
     ∃ ℓ b, (x = par ℓ ∧ a = er b) ∧ code ℓ = Some b ∧
       ∀ e' ρ' μ', reach b (rcons x (rw_v runit) ρ) (rscript s (fst c)) e' ρ' μ' →
@@ -627,11 +588,11 @@ Section program.
   Proof.
     destruct c as [μ p]. intros [N E]. exact (thread_points N _ ω μ p _ x a ρ s E).
   Qed.
-  Theorem chain_cells ω θ n c v : chain (er e0) ω θ n c → In v (cells (fst c)) →
+  Theorem chain_cells ω θ n c v : mchain (er e0) ω θ n c → In v (cells (fst c)) →
     covers u p_cell v.
   Proof.
     destruct c as [μ p]. intros H Hv.
-    destruct (proj1 (chain_rexec _ _ _ _ _) (ex_intro _ p H)) as (N & q & E).
+    destruct (proj1 (chain_rexec _ _ _ _ _) (ex_intro _ p H)) as (q & N & E).
     exact (thread_cells N _ ω μ q v E Hv).
   Qed.
 End program.

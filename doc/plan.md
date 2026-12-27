@@ -66,6 +66,7 @@ of this analysis. It is not a part of the semantics.
 | Linking a closed environment and a state into the denotation gives the result of the interpreter, and no other result. | `adequacy` in `state/` | The shadow semantics loses no result. |
 | The denotation of a term has a result in a world exactly when the interpreter has a result there. | `denote_adequate` in `state/` | An analysis can be sound for each environment and each state, before linking. |
 | A program with threads has the final states of the interpreter, for each finite schedule. | `schedule_adequate` in `state/` | An analysis of 1 thread is sound for each run of the other threads. |
+| For an infinite schedule, the program has the states of the interpreter after each number of turns. | `chain_adequate` in `state/` | An analysis is sound for a program that runs forever. |
 | 2 linkings have the same result as 1 linking. | `link_link` in `state/`, `call_a` and `call_b` in `denot/` | The order of the linkings does not change what an analysis is sound for. |
 | A binding is recursive, also through a free variable and through the store. | `separate_knot` in `denot/`, `escape_result` in `state/` | The claim includes recursive modules. |
 | The cases of a read lose nothing, and 2 allocations of a term do not alias. | `split_exact`, `own_apart` in `state/` | An analysis of the store can split the cases. |
@@ -331,7 +332,8 @@ interpreter of `Resume.v` always agreed.
   its copy in the store or in a started thread becomes the dead anchor. It stays dead, and its use
   fails. In the random tests, this is the only difference from an interpreter that writes the
   value to a shared place later.
-- **Schedules.** The theorem is about each finite schedule. It says nothing about fairness.
+- **Schedules.** `schedule_adequate` is about each finite schedule. `chain_adequate` is about each
+  finite prefix of an infinite schedule. They say nothing about fairness.
 
 # Part B. The analyses
 
@@ -494,9 +496,8 @@ results:
   (`cfa_points`, `import_points`). The parameter name of a function gives its label, so the
   semantics needs no change.
 - The labels keep the runs of a source program (`number_runs`).
-- The table covers each subterm that a thread enters, for each finite schedule (`thread_points`). An
-  infinite schedule has the chain of its finite prefixes, and the table covers each turn of this
-  chain (`chain_points`).
+- The table covers each subterm that a thread enters, for each finite schedule (`thread_points`). It
+  also covers each turn of an infinite schedule (`chain_points`).
 - 2 source modules can have separate stored tables. The linked table is sound for the linked source
   program, for each finite schedule (`modules_cells`).
 - A solver computes the tables. A test proves that a table is sound and that it is the smallest
@@ -567,7 +568,7 @@ against the TOPLAS version.
 | functions | A global table of methods. A method can be recursive, but it is not a value. | Functions and modules are values. |
 | the store | Program variables, and fields that are private to an object. | Addresses are values. |
 | other threads | The marker keeps the code, and the global level runs it after the other threads. | A shadow for the state after each yield. |
-| a run with no end | An infinite trace. | No value. |
+| a run with no end | An infinite trace. | An infinite schedule has a chain of states (`chain_adequate`). A turn that has no end has no value. |
 | the states during a run | The trace has each state. | A run of a schedule has the state after each turn. |
 | messages and futures | Events, with a condition on the trace. | None. |
 
@@ -581,8 +582,9 @@ The paper makes 3 statements from this table:
    it holds no code.
 3. **The language.** Functions and modules are values, and 2 functions can share a cell.
 
-The paper does not claim messages, futures or infinite runs. It says "more expressive" only for
-the part of LAGC that it translates.
+The paper does not claim messages or futures. It claims an infinite run only as the chain of its
+states after each turn. A turn that has no end has no meaning in the paper. It says "more
+expressive" only for the part of LAGC that it translates.
 
 Work:
 
@@ -599,6 +601,9 @@ Open points:
   translation is a yield between 2 statements. Then each statement is 1 turn, and the states of
   the LAGC trace are the states after the turns. So the theorem can need no decision about `Bot`.
 - An atomic block is then a part without a yield.
+- With a yield between 2 statements, an infinite global trace has infinitely many turns. So its
+  states are candidates for the chain of an infinite schedule. Decide if the theorem includes the
+  infinite traces.
 - A procedure call starts a thread and does not wait for it. Its translation is `fork`.
 
 Done when: the document has the table, the translation and the proof.

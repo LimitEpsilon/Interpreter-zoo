@@ -132,6 +132,7 @@ In each case it is the state for the next turn.
     Corollary~\ref{cor:outcome} (outcomes, no unknowns)   & \rocq{adequacy}, \rocq{denote\_adequate}, \rocq{denote\_done}       \\
     Lemma~\ref{lem:feed} (pauses and scripts)             & \rocq{feed\_rv}                                                     \\
     Theorem~\ref{thm:schedule} (schedules)                & \rocq{schedule\_adequate}                                           \\
+    Corollary~\ref{cor:chain} (infinite schedules)        & \rocq{exec\_fun}, \rocq{exec\_chain}, \rocq{chain\_adequate}         \\
     The run of a schedule                                & \rocq{Exec.v}, \rocq{Resume.v}
   \end{tabular}
   \caption{The statements about threads and their Rocq names.}
@@ -276,6 +277,48 @@ Theorem~\ref{thm:outcome} is the statement for 1 open thread.
 Its world gives a function to each free variable, and a state to each yield.
 Theorem~\ref{thm:schedule} is the statement for a full program.
 
+\subsection{Infinite Schedules}\label{sec:infinite}
+
+An \emph{infinite schedule} $\Theta$ is a function from numbers to threads.
+Let $\Theta_n$ be the finite schedule of its first $n$ turns.
+The run of an infinite schedule is not 1 object.
+It is the \emph{chain} of the runs of $\Theta_0,\Theta_1,\Theta_2,\ldots$, and each of these runs can need its own fuel.
+So the definition uses no coinduction.
+
+\begin{cor}[Infinite schedules]\label{cor:chain}
+  Let $e$ be a program, $\pi$ an oracle and $\Theta$ an infinite schedule.
+  \begin{enumerate}
+    \item In the semantics, $\Theta_n$ has at most 1 final state.
+    \item In the semantics, the final state of $\Theta_{n+1}$ is the state after 1 turn of the thread $\Theta(n)$ from the final state of $\Theta_n$.
+    \item For each $n$, the interpreter with pauses has a final state after $\Theta_n$ exactly when the semantics has a final state after $\Theta_n$.
+          The 2 final states agree as in Theorem~\ref{thm:schedule}.
+  \end{enumerate}
+\end{cor}
+\begin{proof}
+  \step{c1}{More fuel keeps the state after a turn of the semantics.}
+  \begin{proof}
+    \pf\ By the proof of Theorem~\ref{thm:schedule}, the states of the run stand for states of the middle run.
+    So they are well-formed, and more fuel extends the trace of the turn, as in Lemma~\ref{lem:fuel}.
+    The outcome of the trace stays the same.
+  \end{proof}
+  \step{c2}{Statements 1 and 2 hold.}
+  \begin{proof}
+    \pf\ By \stepref{c1} and induction on $n$, 2 runs of $\Theta_n$ have the same final state at the larger fuel.
+    A run of $\Theta_{n+1}$ is a run of $\Theta_n$ and 1 turn. By \stepref{c1}, the larger fuel of the 2 is sufficient.
+  \end{proof}
+  \step{c3}{Statement 3 holds.}
+  \begin{proof}
+    \pf\ $\Theta_n$ is a finite schedule, so Theorem~\ref{thm:schedule} applies.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{c2} and \stepref{c3}.
+  \end{proof}
+\end{proof}
+
+So a fact about the states of an infinite run holds in the semantics exactly when it holds in the interpreter.
+A chain ends before a turn that fails or that has no end.
+
 \subsection{Allocations with Threads}
 
 Lemma~\ref{lem:own} needs a condition for threads.
@@ -327,8 +370,9 @@ So a multirelation can be a domain for an analysis, and it is an abstraction of 
         An interpreter that writes the value of $x$ to a shared place later can have a result for such a program.
         All other copies of $x$ get the recursive value.
         So the right side can call an unknown function $f$ with a function that reads $x$, and linking completes the binding (\rocq{knot\_const}, \rocq{knot\_fork}).
-  \item \textbf{Finite schedules.}
-        Theorem~\ref{thm:schedule} says nothing about an infinite schedule or about fairness.
+  \item \textbf{Schedules.}
+        Theorem~\ref{thm:schedule} and Corollary~\ref{cor:chain} are about the state after each number of turns.
+        They say nothing about fairness.
   \item \textbf{Failure.}
         A run that fails and a run that needs more fuel have the same result, that is no result.
 \end{itemize}

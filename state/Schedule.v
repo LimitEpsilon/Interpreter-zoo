@@ -408,6 +408,16 @@ Proof.
   constructor; [|exact Hσ]. constructor. constructor. constructor.
 Qed.
 
+(** More fuel keeps the outcome of a call. *)
+Lemma call_up J f f' m μ n n' p : Rv J None f f' → Rm J None m μ → n ≤ n' →
+  outcome (ap (linkb n) f vunit m) = Some p → outcome (ap (linkb n') f vunit m) = Some p.
+Proof.
+  intros Hf Hm L. inversion Hf as [|? ? Hs|x e σ ρ Hσ| |]; subst; try discriminate;
+    [destruct (proj1 (proj2 (R_empty J)) _ _ Hs)|].
+  apply (outcome_up J _ _ (rcons x (rw_v runit) ρ) μ); [|exact Hm|exact L].
+  constructor; [|exact Hσ]. constructor. constructor. constructor.
+Qed.
+
 (** The thread that a turn runs. *)
 Lemma R_pick J m p μ q i : Rg J (m, p) (μ, q) →
   match (match nth i p start with
@@ -544,6 +554,13 @@ Proof.
   f_equal. apply (R_empty J). exact Ht.
 Qed.
 
+(** The start of a program is related in the semantics and in the interpreter. *)
+Lemma Rg_init e ω : Rg 0 (init e ω) (fst (rinit e ω), []).
+Proof.
+  split; [|constructor]. apply (Rm_fork 0 None (st_mt ω) _ (mk [] 0 ω [] None));
+    [constructor|]. constructor. constructor.
+Qed.
+
 (** For each program and each finite schedule, the semantics and the interpreter
     have the same final states. *)
 Theorem schedule_adequate e ω π x :
@@ -552,9 +569,7 @@ Theorem schedule_adequate e ω π x :
 Proof.
   set (μ0 := fst (rinit e ω)).
   assert (clean μ0) as C by (repeat split; simpl; repeat constructor).
-  assert (Rg 0 (init e ω) (μ0, [])) as H.
-  { split; [|constructor]. apply (Rm_fork 0 None (st_mt ω) _ (mk [] 0 ω [] None));
-      [constructor|]. constructor. constructor. }
+  pose proof (Rg_init e ω) as H. fold μ0 in H.
   assert (∀ N, Forall2 (Rt N) [] []) as P by constructor.
   split.
   - intros (N & [μ p'] & E & <-).

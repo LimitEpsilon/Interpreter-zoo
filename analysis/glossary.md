@@ -68,12 +68,6 @@ name of a label (`src`).
 **function of thread 0**: the function that the interpreter starts first. Its body is the program,
 and it has the label 0.
 
-**infinite schedule**: a function from numbers to threads. It gives the thread of each turn. A
-schedule of `state/` is a finite list.
-
-**chain of a schedule**: the states and the threads after each finite prefix of an infinite schedule
-(`chain`).
-
 **stored table**: the table of a module with labels from 1 (`stored`).
 
 **program**: a partial function from labels to the bodies of functions (`code`).

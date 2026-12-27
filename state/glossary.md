@@ -75,6 +75,12 @@ the cell.
 
 **schedule**: a finite list of thread numbers. It gives the thread of each turn.
 
+**infinite schedule**: a function from numbers to threads. It gives the thread of each turn, and it
+has no last turn. Its **prefix** with `n` turns is a schedule (`turns`).
+
+**chain of a schedule**: the states and the threads after each prefix of an infinite schedule
+(`chain_of`).
+
 **script**: the states at the start of the turns of 1 thread, as 1 state (`script`).
 
 **pause**: the state that a thread gives to the other threads, with a function that continues the

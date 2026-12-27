@@ -144,12 +144,13 @@ analysis of the whole program, or from the separate tables of its modules.
 - `thread_points`: the table covers each subterm that a turn of a thread enters.
 - `thread_cells`: the table covers each cell after the schedule.
 
-A schedule is a finite list. An infinite schedule `θ` is a function from numbers to threads. Its run
-is the chain of the runs of its finite prefixes. `chain e ω θ n c` says that `e` has the state and
-the threads `c` after the first `n` turns. Each prefix can need its own fuel.
+A schedule is a finite list. The run of an infinite schedule is a chain, as `Chain.v` in
+[../state/](../state/) defines it. The proofs about threads use the run `mexec`, which runs a thread
+again from its start at each turn.
 
-- `chain_S`, `chain_rexec`: 1 turn gives the next element of the chain. The chain has the states of
-  the interpreter.
+- `mexec_chain`, `mexec_fun`: 1 turn gives the next element of the chain of `mexec`. The chain has
+  at most 1 element for each number of turns.
+- `chain_rexec`: this chain has the states of the interpreter.
 - `chain_points`, `chain_cells`: the 2 facts above hold for each turn of an infinite schedule. The
   turn can have no end.
 

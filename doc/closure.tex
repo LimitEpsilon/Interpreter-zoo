@@ -28,7 +28,7 @@ Table~\ref{tab:rocq-closure} gives the Rocq names.
     Theorem~\ref{thm:points} (subterms)                      & \rocq{points}, \rocq{cfa\_points}, \rocq{cfa\_calls}          \\
     Theorem~\ref{thm:importpoints} (subterms of 2 modules)   & \rocq{import\_points}                                       \\
     Theorem~\ref{thm:threads} (threads)                      & \rocq{is\_prog}, \rocq{thread\_points}, \rocq{thread\_cells} \\
-    Corollary~\ref{cor:infinite} (infinite schedules)        & \rocq{chain}, \rocq{chain\_points}, \rocq{chain\_cells}       \\
+    Corollary~\ref{cor:infinite} (infinite schedules)        & \rocq{chain\_points}, \rocq{chain\_cells}                     \\
     Theorem~\ref{thm:number} (source programs)               & \rocq{src}, \rocq{number\_runs}, \rocq{num\_shift}           \\
     Theorem~\ref{thm:modules} (2 source modules)             & \rocq{modules\_cells}, \rocq{modules\_no\_loss}
   \end{tabular}
@@ -375,10 +375,7 @@ Thread 0 has the function with the label 0, and its body is the program.
   \end{proof}
 \end{proof}
 
-An \emph{infinite schedule} $\Theta$ is a function from numbers to threads.
-Let $\Theta_n$ be the finite schedule of its first $n$ turns.
-The run of an infinite schedule is not 1 object.
-It is the \emph{chain} of the runs of $\Theta_0,\Theta_1,\Theta_2,\ldots$, and each of these runs can need its own fuel.
+The run of an infinite schedule $\Theta$ is the chain of the runs of its finite schedules $\Theta_n$, as in section~\ref{sec:infinite}.
 
 \begin{cor}[Infinite schedules]\label{cor:infinite}
   Let $U$ be a table of Theorem~\ref{thm:threads}, and let $\Theta$ be an infinite schedule.
@@ -394,7 +391,7 @@ It is the \emph{chain} of the runs of $\Theta_0,\Theta_1,\Theta_2,\ldots$, and e
 
 The condition on $n$ excludes no turn.
 The threads are cooperative, so no turn comes after a turn that fails or that has no end.
-1 more turn gives the next element of the chain, because more fuel keeps the result of a run.
+1 more turn gives the next element of the chain, as in Corollary~\ref{cor:chain}.
 So each subterm that an infinite run reaches is in a turn of the corollary.
 
 \subsection{Source Programs}\label{sec:source}
