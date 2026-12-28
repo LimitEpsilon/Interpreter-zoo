@@ -451,10 +451,10 @@ The linked table gives $\mathtt{C1}$ and $\mathtt{C2}$ to the cells.
 \subsection{Limits}
 
 \begin{itemize}
-  \item \textbf{Properties of a whole run.}
-        The theorems say what a run reaches and what its cells hold.
-        They say nothing about fairness.
-        For example, they do not say that each started thread gets a turn.
+  \item \textbf{Liveness.}
+        A table says what a run can reach and what its cells can hold.
+        It does not say what a run must reach.
+        For example, it does not say that each started thread is done at some time.
   \item \textbf{Branches.}
         The rule for a $\mathtt{case}$ enters each branch.
         A rule that depends on the constructors of the scrutinee is more precise, but the proof of Lemma~\ref{lem:largest} does not apply to it.

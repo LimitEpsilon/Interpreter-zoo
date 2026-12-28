@@ -36,7 +36,7 @@
       store, each thread function and each state of a thread.
     - An infinite schedule has a chain, as [Chain.v] defines it. A subterm or a cell value
       of the run is in 1 turn of the chain. So the chain is sufficient for these theorems.
-      It says nothing about fairness.
+      They say what a run can reach, and not what it must reach.
     - The function of thread 0 has the label 0. Its description needs no atom at [p_thr].
       So the linking does not enter the program again. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.

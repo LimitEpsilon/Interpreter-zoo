@@ -18,6 +18,8 @@
       turns.
     - [chain_adequate]: for each program and each infinite schedule, the semantics and the
       interpreter have the same states after each number of turns.
+    - [whole_adequate]: for each property of a sequence of states, the semantics has a run
+      with this property exactly when the interpreter has such a run.
     - [rexec_fun]: the chain of the interpreter has at most 1 state for each number of
       turns.
 
@@ -25,7 +27,10 @@
 
     - Each prefix can need its own fuel. So 1 fuel is not sufficient for all elements of a
       chain, and a chain is a relation.
-    - A chain ends when a turn has no result. Then no later prefix has an element.
+    - A chain ends when a turn has no result. Then no later prefix has an element. A turn
+      that has no end has no result.
+    - The property of [whole_adequate] can depend on the schedule. Fairness is an example.
+      It says that a thread that starts and is not done gets a later turn.
     - A pause of [rexec] has a function that depends on the fuel. So 2 elements for the
       same prefix can have different functions. [rexec_fun] is about their states and the
       values of their threads. *)
@@ -170,6 +175,15 @@ Proof.
   pose proof (schedule_adequate e ω (turns θ n) x) as [H1 H2]. unfold chain_of. split.
   - intros (c & [N E] & Hx). destruct H1 as (k & c' & ? & ?); eauto.
   - intros (c & [k E] & Hx). destruct H2 as (N & c' & ? & ?); eauto.
+Qed.
+
+(** The sequence [o] has the states of a run in which each turn has a result. For each
+    property [P], the semantics and the interpreter agree on a run with [P]. *)
+Corollary whole_adequate e ω θ (P : (nat → view * list (option vl)) → Prop) :
+  (∃ o, (∀ n, ∃ c, chain_of rexec (rinit e ω) θ n c ∧ rsee c = o n) ∧ P o) ↔
+  (∃ o, (∀ n, ∃ c, chain_of exec (init e ω) θ n c ∧ see c = Some (o n)) ∧ P o).
+Proof.
+  split; intros (o & H & HP); exists o; split; auto; intros n; apply chain_adequate; auto.
 Qed.
 
 (** The interpreter has at most 1 state for each number of turns. *)

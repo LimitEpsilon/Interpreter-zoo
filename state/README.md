@@ -133,8 +133,9 @@ Theorem chain_adequate e ω θ n x :
   (∃ c, chain_of exec (init e ω) θ n c ∧ see c = Some x).
 ```
 
-So a fact about the states of an infinite run holds in the semantics exactly when it holds in the
-interpreter. 2 other facts say that the chain of the semantics is a run:
+So a fact about the sequence of all states holds in the semantics exactly when it holds in the
+interpreter (`whole_adequate`). Fairness is a fact of this kind. 2 other facts say that the chain of
+the semantics is a run:
 
 - `exec_chain`: each element of the chain comes from the element before it by 1 turn.
 - `exec_fun`: the chain has at most 1 element for each number of turns.
@@ -175,8 +176,6 @@ of the same statement, and it needs no separate proof about traces.
   a program. See `dead_anchor`, `knot_yield` and `stored_anchor` in `Examples.v`. All other copies
   of `x` get the recursive value. So `x = f (λ_. x)` is a correct definition for an unknown `f`,
   and linking completes it (`knot_const`, `knot_fork`).
-- **Schedules.** The theorems are about the state after each number of turns. They say nothing about
-  fairness. For example, they do not say that each started thread gets a turn.
 - **Failure.** A run that fails and a run that needs more fuel have the same result, that is no
   result. So a turn that has no end also has no result, and the chain ends before this turn.
 

@@ -176,7 +176,7 @@ So an example without an atom is a fact about the analysis.
 
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
-- **Properties of a whole run.** The theorems say what a run reaches and what its cells hold. They
-  say nothing about fairness. For example, they do not say that each started thread gets a turn.
+- **Liveness.** A table says what a run can reach and what its cells can hold. It does not say what
+  a run must reach. For example, it does not say that each started thread is done at some time.
 - **Branches.** The rule for a `case` enters each branch. A rule that depends on the constructors of
   the scrutinee is more precise, but the proof about the largest table does not apply to it.

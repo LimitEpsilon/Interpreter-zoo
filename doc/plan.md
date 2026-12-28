@@ -332,8 +332,8 @@ interpreter of `Resume.v` always agreed.
   its copy in the store or in a started thread becomes the dead anchor. It stays dead, and its use
   fails. In the random tests, this is the only difference from an interpreter that writes the
   value to a shared place later.
-- **Schedules.** `schedule_adequate` is about each finite schedule. `chain_adequate` is about each
-  finite prefix of an infinite schedule. They say nothing about fairness.
+- **A turn that has no end.** It has no result. So the chain of an infinite schedule ends before this
+  turn. Fairness is not a limit, because it is a property of a sequence of states (`whole_adequate`).
 
 # Part B. The analyses
 
@@ -568,7 +568,8 @@ against the TOPLAS version.
 | functions | A global table of methods. A method can be recursive, but it is not a value. | Functions and modules are values. |
 | the store | Program variables, and fields that are private to an object. | Addresses are values. |
 | other threads | The marker keeps the code, and the global level runs it after the other threads. | A shadow for the state after each yield. |
-| a run with no end | An infinite trace. | An infinite schedule has a chain of states (`chain_adequate`). A turn that has no end has no value. |
+| a run with no end | An infinite trace, that is the limit of finite traces (definition 18). | The chain of the states after each turn (`chain_adequate`). |
+| a part without a switch that has no end | Not defined. So an atomic block has no loop (section 5.2). | No result. |
 | the states during a run | The trace has each state. | A run of a schedule has the state after each turn. |
 | messages and futures | Events, with a condition on the trace. | None. |
 
@@ -582,16 +583,17 @@ The paper makes 3 statements from this table:
    it holds no code.
 3. **The language.** Functions and modules are values, and 2 functions can share a cell.
 
-The paper does not claim messages or futures. It claims an infinite run only as the chain of its
-states after each turn. A turn that has no end has no meaning in the paper. It says "more
-expressive" only for the part of LAGC that it translates.
+The paper does not claim messages or futures. For infinite runs the 2 semantics have the same limit,
+because each part without a switch must end. The paper says "more expressive" only for the part of
+LAGC that it translates.
 
 Work:
 
 - Translate the language of section 5 of the preprint. It has loops, shared variables, a parallel
   composition, atomic blocks and procedure calls.
-- State the theorem. That is, each finite global trace has a schedule for which the translated
-  term goes through the same states, and the converse.
+- State the theorem. That is, each global trace has a schedule for which the translated term goes
+  through the same states, and the converse. The trace can be infinite, and then the schedule is
+  infinite.
 - Prove the theorem in the document. Decide if the proof is also in Rocq. An Isabelle
   mechanization of sections 2, 3 and 5 exists.
 
@@ -601,9 +603,12 @@ Open points:
   translation is a yield between 2 statements. Then each statement is 1 turn, and the states of
   the LAGC trace are the states after the turns. So the theorem can need no decision about `Bot`.
 - An atomic block is then a part without a yield.
-- With a yield between 2 statements, an infinite global trace has infinitely many turns. So its
-  states are candidates for the chain of an infinite schedule. Decide if the theorem includes the
-  infinite traces.
+- A loop also needs a yield in each iteration. The preprint has a continuation marker after the
+  guard of a loop, and the yield is at this marker.
+- For an infinite trace, the proof must extend 1 schedule turn by turn. A different schedule for each
+  finite prefix does not give an infinite schedule.
+- The recursive bindings of the translation are for loops and methods. Each right side can be a
+  function or a module of functions. Then no yield runs before a binding is complete.
 - A procedure call starts a thread and does not wait for it. Its translation is `fork`.
 
 Done when: the document has the table, the translation and the proof.
