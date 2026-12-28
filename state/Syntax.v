@@ -7,7 +7,8 @@
 
     - [tm]: the terms, with [tms] for a list of terms and [branches] for the
       branches of a match.
-    - [tm_mutind]: the induction on the 3 types together. *)
+    - [tm_mutind]: the induction on the 3 types together.
+    - [C0], [Let], [Seq]: short forms of terms. *)
 From Stdlib Require Import Utf8 String List.
 
 (** The name of a variable. *)
@@ -36,3 +37,14 @@ with branches := brnil | brcons (c : cstr) (xs : list var) (e : tm) (bs : branch
 Scheme tm_ind' := Induction for tm Sort Prop with tms_ind' := Induction for tms Sort Prop
   with branches_ind' := Induction for branches Sort Prop.
 Combined Scheme tm_mutind from tm_ind', tms_ind', branches_ind'.
+
+(** ** Short forms *)
+
+(** A constructor without fields. *)
+Definition C0 (c : cstr) : tm := Cstr c tnil.
+
+(** [let x = e1 in e2] is the application of a function. *)
+Definition Let (x : var) (e1 e2 : tm) : tm := App (Fn x e2) e1.
+
+(** [e1; e2] ignores the value of [e1]. *)
+Definition Seq (e1 e2 : tm) : tm := Let "_"%string e1 e2.

@@ -67,6 +67,7 @@ of this analysis. It is not a part of the semantics.
 | The denotation of a term has a result in a world exactly when the interpreter has a result there. | `denote_adequate` in `state/` | An analysis can be sound for each environment and each state, before linking. |
 | A program with threads has the final states of the interpreter, for each finite schedule. | `schedule_adequate` in `state/` | An analysis of 1 thread is sound for each run of the other threads. |
 | For an infinite schedule, the program has the states of the interpreter after each number of turns. | `chain_adequate` in `state/` | An analysis is sound for a program that runs forever. |
+| A switch before each memory operation is a translation of terms. The translation keeps each result of a program. | `preempt_adequate` in `state/` | The analysis of a translated program is sound for this model of threads. |
 | 2 linkings have the same result as 1 linking. | `link_link` in `state/`, `call_a` and `call_b` in `denot/` | The order of the linkings does not change what an analysis is sound for. |
 | A binding is recursive, also through a free variable and through the store. | `separate_knot` in `denot/`, `escape_result` in `state/` | The claim includes recursive modules. |
 | The cases of a read lose nothing, and 2 allocations of a term do not alias. | `split_exact`, `own_apart` in `state/` | An analysis of the store can split the cases. |
@@ -307,6 +308,13 @@ So a multirelation can be the domain of an analysis.
 - **Recursive bindings.** The author decided to accept `x = f (λ_. x)` for an unknown `f`. The
   semantics needs no change for this. Linking completes the binding when `f` does not yield. When
   `f` shows `x` to other threads at a yield, the use of this copy fails.
+- **Preemption.** The author decided that a switch before each memory operation is the model of
+  threads. It is a translation of terms (`preempt`), and not a change of the semantics. So the
+  points of a switch are a choice for each language. `preempt_adequate` proves that the translation
+  keeps each result of a program.
+- **The anchor or a cell.** The right side of a binding can yield before its value is complete. Then
+  the translation keeps the value in a cell. Each other binding keeps the anchor, because an unknown
+  call cannot change a binding (`binding_known`).
 - **The reference.** `Resume.v` is an interpreter that stops a thread and continues it. It does not
   run a part of a thread 2 times. `schedule_adequate` compares the semantics with this
   interpreter.
@@ -332,8 +340,9 @@ interpreter of `Resume.v` always agreed.
   its copy in the store or in a started thread becomes the dead anchor. It stays dead, and its use
   fails. In the random tests, this is the only difference from an interpreter that writes the
   value to a shared place later.
-- **A turn that has no end.** It has no result. So the chain of an infinite schedule ends before this
-  turn. Fairness is not a limit, because it is a property of a sequence of states (`whole_adequate`).
+- **A turn that has no end.** It has no result. So the chain of an infinite schedule ends before
+  this turn. Fairness is not a limit, because it is a property of a sequence of states
+  (`whole_adequate`).
 
 # Part B. The analyses
 
@@ -602,7 +611,8 @@ Open points:
 - An assignment is 1 atomic step in LAGC, also when it reads 2 variables. A candidate for the
   translation is a yield between 2 statements. Then each statement is 1 turn, and the states of
   the LAGC trace are the states after the turns. So the theorem can need no decision about `Bot`.
-- An atomic block is then a part without a yield.
+- An atomic block is then a part without a yield. So this step does not use `preempt`, which puts a
+  yield between the read and the write of an assignment.
 - A loop also needs a yield in each iteration. The preprint has a continuation marker after the
   guard of a loop, and the yield is at this marker.
 - For an infinite trace, the proof must extend 1 schedule turn by turn. A different schedule for each

@@ -291,6 +291,9 @@ Fixpoint flips (n : nat) (m : st) : st :=
 Inductive view := vw (cs : list vl) (n : nat) (ω : nat → bool) (fs : list vl)
   (m1 : option view).
 
+(** The cells of a view. *)
+Definition vcells (s : view) : list vl := let (cs, _, _, _, _) := s in cs.
+
 (** The view of a state of the interpreter. *)
 Fixpoint view_of (μ : rst) : view :=
   match μ with

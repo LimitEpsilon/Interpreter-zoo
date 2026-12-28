@@ -22,4 +22,9 @@ Resume.v
 Exec.v
 Schedule.v
 Chain.v
+Preempt.v
+PreemptRel.v
+PreemptRun.v
+PreemptSim.v
+PreemptAdequacy.v
 Examples.v

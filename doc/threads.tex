@@ -133,7 +133,10 @@ In each case it is the state for the next turn.
     Lemma~\ref{lem:feed} (pauses and scripts)             & \rocq{feed\_rv}                                                     \\
     Theorem~\ref{thm:schedule} (schedules)                & \rocq{schedule\_adequate}                                           \\
     Corollary~\ref{cor:chain} (infinite schedules)        & \rocq{exec\_fun}, \rocq{exec\_chain}, \rocq{chain\_adequate}, \rocq{whole\_adequate} \\
-    The run of a schedule                                & \rocq{Exec.v}, \rocq{Resume.v}
+    The run of a schedule                                & \rocq{Exec.v}, \rocq{Resume.v}                                      \\
+    Section~\ref{sec:preempt} (preemption)                & \rocq{preempt}, \rocq{pre}, \rocq{quiet}, \rocq{wait}, \rocq{fill}                  \\
+    Lemma~\ref{lem:preempt} (preemption, 1 term)          & \rocq{pre\_sim}, \rocq{sim}, \rocq{Vr}, \rocq{St}                   \\
+    Theorem~\ref{thm:preempt} (preemption)                & \rocq{preempt\_runs}, \rocq{preempt\_adequate}, \rocq{agree}
   \end{tabular}
   \caption{The statements about threads and their Rocq names.}
   \label{tab:rocq-threads}
@@ -326,6 +329,160 @@ Fairness is an example of statement 4.
 It says that a thread that starts and is not done gets a later turn.
 A chain ends before a turn that fails or that has no end.
 
+\subsection{Preemption}\label{sec:preempt}
+
+A thread stops only at a yield.
+The translation $\mathsf{P}$ puts a yield immediately before each read and each write.
+So another thread can run between 2 memory operations.
+\begin{align*}
+  \mathsf{P}_K(\synget{e})         & \triangleq(\lambda a.\synyield;\synget{a})\:\mathsf{P}_K(e)                                      \\
+  \mathsf{P}_K(\synput{e_1}{e_2})  & \triangleq(\lambda a.\lambda v.\synyield;\synput{a}{v})\:\mathsf{P}_K(e_1)\:\mathsf{P}_K(e_2)    \\
+  \mathsf{P}_K(x)                  & \triangleq\mathsf{wait}(K(x))\text{ when $K$ has $x$, and }x\text{ when it does not}
+\end{align*}
+The list $K$ has the variables that are in cells, with the name of each cell.
+The translation of a program is $\mathsf{P}(e)=\mathsf{P}_\emptyset(e)$.
+A binding has a special case.
+For each other term, $\mathsf{P}_K$ applies to the subterms.
+The semantics does not change, so the theorems of this section apply to $\mathsf{P}(e)$.
+Table~\ref{tab:rocq-threads} gives the Rocq names.
+
+\paragraph{Bindings.}
+A yield in the right side of $\synbind{x}{e_1}{e_2}$ shows the dead anchor to the other threads.
+A term is \emph{quiet} for $K$ when its run has no read, write, call or yield.
+A variable in $K$ is a read, so it is not quiet.
+The run of a quiet term cannot stop.
+Let $K'$ be $K$ without $x$, and let $c$ be longer than each name of the binding and of $K$.
+\begin{itemize}
+  \item When $e_1$ is quiet for $K'$, the translation is $\synbind{x}{\mathsf{P}_{K'}(e_1)}{\mathsf{P}_{K'}(e_2)}$.
+  \item When $e_1$ is not quiet and $x$ does not occur free in $e_1$, the run of $e_1$ is before the binding.
+        The translation is $\texttt{let }c=\mathsf{P}_{K'}(e_1)\texttt{ in }(\synbind{x}{c}{\mathsf{P}_{K'}(e_2)})$.
+  \item In each other case, $x$ is in the cell $c$ for the run of $e_1$.
+        The translation makes the empty cell $c$, runs $\mathsf{P}_{K',x\mapsto c}(e_1)$, and writes its value to $c$.
+        Then it gives this value to $x$, as in the second case.
+\end{itemize}
+The term $\mathsf{wait}(c)$ is a loop.
+It yields until $c$ has a value, and then it gives this value.
+So a thread that reads $x$ too early waits (\rocq{preempt\_wait}).
+No yield runs in the right side of a binding of $\mathsf{P}(e)$.
+
+\paragraph{The results of the translation.}
+A schedule $\theta'$ \emph{repeats} the turns of $\theta$ when it has each turn of $\theta$ 1 or more times, in the same order.
+Let $\beta$ be a function from addresses to addresses.
+2 values are \emph{alike} for $\beta$ when they have the same constructors, and $\beta$ gives the addresses of the second value.
+All modules are alike, and 2 functions with the same variable are alike.
+So 2 values that have only constructors are alike exactly when they are equal.
+
+\begin{lem}[Preemption, 1 term]\label{lem:preempt}
+  Let the interpreter with pauses run $e$ at the fuel $n$, and let it run $\mathsf{P}_K(e)$ at the fuel $6n$.
+  Let the 2 environments be related, and the 2 states.
+  Let each cell name of $K$ be longer than the names of $e$.
+  When $e$ is not quiet for $K$, let the second run have only the dead anchor in its environment and its state.
+  Then the second run simulates the first run:
+  \begin{itemize}
+    \item When the first run is done, the second run is done after some pauses. The 2 values are related, and the 2 states.
+    \item When the first run pauses, the second run pauses after some pauses, with a related state. The 2 runs continue in the same way from related states.
+  \end{itemize}
+\end{lem}
+\begin{proof}
+  \step{q0}{\pflet{the relation be as follows.
+      The \emph{place} of a weak value of the first run is a weak value or a cell of the second run.
+      When it is a cell and the binding is complete, the cell is full, and its content is related to the recursive value.
+      2 closures are related when each variable that occurs in the first closure has a related place.}}
+  \step{q1}{The relation stays true when the 2 runs get more cells, and when a cell gets its value.}
+  \begin{proof}
+    \pf\ The relation of values does not use an empty cell.
+    A full cell of the translation does not change.
+  \end{proof}
+  \step{q2}{The relation stays true when a binding ends and the recursive value replaces the anchor of $x$.}
+  \begin{proof}
+    \pf\ A value in a cell of the translation has only the dead anchor.
+    So the replacement in the second run does not change this value.
+    In the first run, the recursive value gets the place that the anchor had.
+  \end{proof}
+  \step{q3}{The lemma holds for a variable $x$ in a cell.}
+  \begin{proof}
+    \pf\ When the first run gets a value of $x$, the binding of $x$ is complete.
+    So the cell is full, and $\mathsf{wait}$ pauses 1 time and gives the related value.
+    In each other case the first run fails.
+  \end{proof}
+  \step{q4}{The lemma holds for a binding.}
+  \begin{proof}
+    \step{q41}{\case{The term $e_1$ is quiet.}}
+    \begin{proof}
+      \pf\ The 2 runs have an anchor for $x$, and the 2 anchors are related.
+      The second run of $e_1$ does not pause. The step \stepref{q2} gives the related environments for $e_2$.
+    \end{proof}
+    \step{q42}{\case{The term $e_1$ is not quiet, and $x$ does not occur in $e_1$.}}
+    \begin{proof}
+      \pf\ The anchor of the first run has no place. No closure needs this place, because $x$ does not occur in $e_1$.
+    \end{proof}
+    \step{q43}{\case{The variable $x$ is in the cell $c$.}}
+    \begin{proof}
+      \pf\ The place of the anchor is $c$. Only this thread writes to $c$.
+      So $c$ is empty at the end of the run of $e_1$, and the write makes it full. Then \stepref{q2} applies.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{q41}, \stepref{q42} and \stepref{q43}.
+    \end{proof}
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By induction on $n$ and cases on $e$, with \stepref{q1}, \stepref{q3} and \stepref{q4}.
+    A read or a write of the second run pauses 1 time more, and it continues with the same state.
+  \end{proof}
+\end{proof}
+
+\begin{thm}[Preemption]\label{thm:preempt}
+  Let $e$ be a program, $\pi$ an oracle and $\theta$ a finite schedule.
+  Let the semantics have a final state for $e$ after $\theta$.
+  Then there is a schedule $\theta'$ that repeats the turns of $\theta$, and the semantics has a final state for $\mathsf{P}(e)$ after $\theta'$.
+  There is an injective $\beta$ such that the 2 final states agree:
+  \begin{enumerate}
+    \item When the cell $i$ of the first state has the value $v$, the cell $\beta(i)$ of the second state has a value that is alike.
+    \item The same threads are done, and their values are alike.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{r1}{The start of $e$ and the start of $\mathsf{P}(e)$ are related.}
+  \begin{proof}
+    \pf\ The 2 stores are empty, and thread 0 has a function without free variables of the environment.
+  \end{proof}
+  \step{r2}{1 turn of the first run is 1 or more turns of the same thread in the second run. The states stay related.}
+  \begin{proof}
+    \pf\ By Lemma~\ref{lem:preempt}. The schedule gives the next turn to the same thread after each pause that only the second run has.
+    A turn does not fill a cell of a different thread, so the other threads stay related.
+  \end{proof}
+  \step{r3}{The theorem holds for the interpreter with pauses.}
+  \begin{proof}
+    \pf\ By induction on $\theta$, with \stepref{r1} and \stepref{r2}. Related values are alike, and $\beta$ is the function of the relation.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{r3} and Theorem~\ref{thm:schedule} for $e$ and for $\mathsf{P}(e)$.
+  \end{proof}
+\end{proof}
+
+The converse is false, because $\mathsf{P}(e)$ can stop at more points (\rocq{preempt\_race}).
+
+\paragraph{Why the anchor stays.}
+A cell for each binding is possible, but it is not good for a separate analysis.
+An unknown call or a yield can change a cell, and it cannot change a binding.
+Let a module define a recursive function $f$, call an unknown function, and then call $f$.
+With a binding, the denotation has the result of the call of $f$.
+With a cell, this result is a shadow (\rocq{binding\_known}).
+
+\paragraph{Atomic functions.}
+The translation of $e_1\synlink e_2$ is $\mathsf{P}(e_1)\synlink\mathsf{P}(e_2)$.
+So a module without a translation can link with a module that has a translation.
+Such a module can have a function that reads and writes a cell in 1 step (\rocq{Atomic}).
+
+\paragraph{The memory model.}
+The state is 1 history that all threads share, and a read gives the last write.
+So $\mathsf{P}(e)$ has the runs of a sequentially consistent memory.
+This is a property of the state, and not of the terms.
+A weaker memory needs a different state, for example with a view for each thread.
+
 \subsection{Allocations with Threads}
 
 Lemma~\ref{lem:own} needs a condition for threads.
@@ -377,6 +534,9 @@ So a multirelation can be a domain for an analysis, and it is an abstraction of 
         An interpreter that writes the value of $x$ to a shared place later can have a result for such a program.
         All other copies of $x$ get the recursive value.
         So the right side can call an unknown function $f$ with a function that reads $x$, and linking completes the binding (\rocq{knot\_const}, \rocq{knot\_fork}).
+  \item \textbf{Preemption.}
+        Theorem~\ref{thm:preempt} is about a finite schedule that has a result for $e$.
+        When $e$ fails for a schedule, the theorem says nothing about $\mathsf{P}(e)$.
   \item \textbf{Failure.}
         A run that fails and a run that needs more fuel have the same result, that is no result.
         So a turn that has no end also has no result.

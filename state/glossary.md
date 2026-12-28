@@ -83,6 +83,14 @@ has no last turn. Its **prefix** with `n` turns is a schedule (`turns`).
 
 **script**: the states at the start of the turns of 1 thread, as 1 state (`script`).
 
+**preemption**: a switch to a different thread immediately before a read or a write (`preempt`).
+
+**quiet**: a term is quiet when its run has no read, write, call or yield (`quiet`). The run of a
+quiet term cannot stop.
+
+**repeat**: a schedule repeats the turns of a schedule when it has each turn 1 or more times, in the
+same order (`stretch`).
+
 **pause**: the state that a thread gives to the other threads, with a function that continues the
 thread (`Pause`). Only the interpreter of `Resume.v` has pauses.
 
@@ -109,3 +117,20 @@ passes, and the path ends in a leaf or at a guard that stops the thread.
 
 **lift**: put the denotation of a term in the place of the term of each closure of a value of the
 interpreter (`lift`).
+
+**original run**, **translated run**: the run of a term and the run of its translation by `preempt`.
+
+**empty cell**, **full cell**: a cell that the translation adds, before and after the write of its
+value (`content`).
+
+**layout**: the address of each cell in the translated run, and the content of the cells that the
+translation adds (`layout`). A **later layout** has more cells, and it keeps each value (`wle`).
+
+**place**: what the translated run has for a weak value of the original run. It is a weak value or a
+cell (`place`).
+
+**simulate**: the translated run simulates the original run when it has the same results, up to more
+pauses (`sim`).
+
+**alike**: 2 values are alike when they have the same constructors, and a function on addresses
+gives the addresses of the second value (`alike`).

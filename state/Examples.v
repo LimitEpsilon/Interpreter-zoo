@@ -14,27 +14,15 @@
     - [runs]: the cells and the values of the threads after a schedule. *)
 From Stdlib Require Import Utf8 String List.
 From State Require Import Syntax Domain Semantics Reference StandsFor Adequacy.
-From State Require Import Resume Exec Schedule.
+From State Require Import Resume Exec Schedule Preempt.
 Import ListNotations.
 Local Open Scope string_scope.
-
-(** A constructor without fields. *)
-Definition C0 (c : cstr) : tm := Cstr c tnil.
 
 (** The value of a constructor without fields. *)
 Definition V0 (c : cstr) : vl := vl_cstr c vnil.
 
-(** [let x = e1 in e2] is the application of a function. *)
-Definition Let (x : var) (e1 e2 : tm) : tm := App (Fn x e2) e1.
-
-(** [e1; e2] ignores the value of [e1]. *)
-Definition Seq (e1 e2 : tm) : tm := Let "_" e1 e2.
-
 (** The oracle that starts with the answers [bs]. *)
 Definition oracle (bs : list bool) (n : nat) : bool := nth n bs false.
-
-(** The cells of a view. *)
-Definition vcells (s : view) : list vl := let (cs, _, _, _, _) := s in cs.
 
 (** The result of a closed term in the semantics, with the store of the final
     state. *)
@@ -309,4 +297,98 @@ Example stored_anchor :
   option_map snd (runs 12 [0] (stored (C0 "1"))) = Some [Some (V0 "1")] ∧
   exec 12 [0; 0] (init (stored (Seq Yield (C0 "1"))) (oracle [])) = None ∧
   rexec 12 [0; 0] (rinit (stored (Seq Yield (C0 "1"))) (oracle [])) = None.
+Proof. vm_compute. auto. Qed.
+
+(** ** Preemption *)
+
+(** 2 threads run [t] with the counter [x]. *)
+Definition counter (t : tm) : tm :=
+  Let "x" (Ref (C0 "0")) (Seq (Fork (Fn "_" t)) (Fork (Fn "_" t))).
+
+(** The successor of a number, as a term and as a value. *)
+Definition suc (e : tm) : tm := Cstr "S" (tcons e tnil).
+Definition Suc (v : vl) : vl := vl_cstr "S" (vcons v vnil).
+
+(** [x := S !x]. Without the translation, the counter is 2. With the translation, the 2
+    threads can read the same value, and then the counter is 1. *)
+Definition incr : tm := Put (Var "x") (suc (Get (Var "x"))).
+Example preempt_race :
+  option_map fst (runs 9 [0; 1; 2] (counter incr)) = Some [Suc (Suc (V0 "0"))] ∧
+  option_map fst (runs 9 [0; 1; 1; 1; 2; 2; 2] (preempt (counter incr))) =
+    Some [Suc (Suc (V0 "0"))] ∧
+  option_map fst (runs 9 [0; 1; 2; 1; 2; 1; 2] (preempt (counter incr))) =
+    Some [Suc (V0 "0")].
+Proof. vm_compute. auto. Qed.
+
+(** The function [update] has no translation. The threads that call it have a translation.
+    The counter is 2. *)
+Definition incr_atomic : tm :=
+  App (App (Var "update") (Var "x")) (Fn "n" (suc (Var "n"))).
+Example preempt_atomic :
+  option_map fst (runs 9 [0; 1; 2; 1; 2]
+    (Let "update" (Link Atomic (Var "update")) (preempt (counter incr_atomic)))) =
+  Some [Suc (Suc (V0 "0"))].
+Proof. vm_compute. reflexivity. Qed.
+
+(** The second thread of [too_early] reads [y] before the binding is complete. After the
+    translation it waits, and then it gets the value. *)
+Example preempt_wait :
+  option_map (fun r => nth 1 (snd r) None)
+    (runs 7 [0; 1; 1; 0; 1] (preempt too_early)) = Some (Some (V0 "1")).
+Proof. vm_compute. reflexivity. Qed.
+
+(** The program of [stored_anchor] has a result after the translation. This example uses
+    the interpreter, because the semantics unrolls the loop that waits. *)
+Example preempt_stored :
+  option_map (fun c => snd (rsee c)) (rexec 13 [0; 0; 0; 0; 0]
+    (rinit (preempt (stored (Seq Yield (C0 "1")))) (oracle []))) = Some [Some (V0 "1")].
+Proof. vm_compute. reflexivity. Qed.
+
+(** In [mixed], a call in the right side of [x] starts a thread that captures the variable
+    [y] and reads the variable [x]. The variable [x] is in a cell in the translation. So
+    the right side of [y] is not quiet, although each variable is quiet in [mixed]. *)
+Definition mixed : tm :=
+  Let "c" (Ref (C0 "0")) (Link (Bind "x" (Seq (Put (Var "c") (Fn "_"
+    (Link (Bind "y" (Cstr "P" (tcons (Fork (Fn "_" (Var "y"))) (tcons (Var "x") tnil))) Mt)
+      (Var "y")))) (C0 "1"))
+    (Bind "z" (App (Get (Var "c")) (C0 "unit")) Mt)) (Var "z")).
+Example preempt_mixed :
+  let P := vl_cstr "P" (vcons (V0 "unit") (vcons (V0 "1") vnil)) in
+  option_map (fun c => snd (rsee c)) (rexec 20 [0; 0; 0; 0; 1; 1]
+    (rinit (preempt mixed) (oracle []))) = Some [Some P; Some P].
+Proof. vm_compute. reflexivity. Qed.
+
+(** The variable [c] of the term does not clash with the name of a cell. *)
+Example preempt_name :
+  option_map snd (runs 9 [0; 0]
+    (preempt (Link (Bind "c" (Get (Ref (C0 "1"))) Mt) (Var "c")))) = Some [Some (V0 "1")].
+Proof. vm_compute. reflexivity. Qed.
+
+(** A recursive function [f] reads itself through a binding or through a cell. The module
+    calls the unknown function [g], and then it calls [f]. *)
+Definition loop (self : tm) : tm :=
+  Fn "n" (Case (Var "n") (brcons "0" [] (C0 "done")
+    (brcons "S" ["m"] (App self (Var "m")) brnil))).
+Definition then_call (f : tm) : tm :=
+  Bind "r" (Seq (App (Var "g") (C0 "unit")) (App f (suc (C0 "0")))) Mt.
+Definition rec_binding : tm := Bind "f" (loop (Var "f")) (then_call (Var "f")).
+Definition rec_cell : tm :=
+  Let "c" (Ref (C0 "none")) (Seq (Put (Var "c") (loop (Get (Var "c"))))
+    (then_call (Get (Var "c")))).
+
+(** The last field of a module is the constructor value [c] without fields, or it is a
+    shadow. *)
+Fixpoint last_field (σ : nv) : option (cstr + unit) :=
+  match σ with
+  | nv_bd _ (wvl_mu (vl_cstr c vnil)) nv_mt => Some (inl c)
+  | nv_bd _ (wvl_mu (vl_sh _)) nv_mt => Some (inr tt)
+  | nv_bd _ _ σ => last_field σ | _ => None
+  end.
+Definition result_r (e : tm) : option (cstr + unit) :=
+  match last_leaf (denote 9 e) with Some (vl_exp σ, _) => last_field σ | _ => None end.
+
+(** The unknown function cannot change a binding. So the denotation has the result of the
+    call of [f]. But it can change a cell, and then this result is a shadow. *)
+Example binding_known :
+  result_r rec_binding = Some (inl "done") ∧ result_r rec_cell = Some (inr tt).
 Proof. vm_compute. auto. Qed.

@@ -97,11 +97,32 @@ thread up to its next yield. It runs the thread again from its start, with the s
 turns as a script. The semantics has 1 result for each input, so the thread gets to the same
 yields.
 
+### Preemption
+
+`preempt e` in `Preempt.v` puts a yield immediately before each read and each write of a cell. So
+another thread can run between 2 memory operations. This is the model of threads that a scheduler
+can stop at each point, with 1 store that all threads share. The semantics does not change, so the
+theorems below also apply to `preempt e`.
+
+- **Recursive bindings.** A yield in the right side of `x = e1; e2` shows an anchor without a value
+  to the other threads. A term is quiet when its run has no read, write, call or yield. When `e1`
+  is quiet, `preempt` keeps the binding. When `e1` is not quiet, `preempt` runs `e1` before the
+  binding. If `x` occurs in `e1`, the value goes to a cell, and a read of `x` in `e1` waits for
+  this value. So no yield runs in the right side of a binding of `preempt e`.
+- **Why other bindings keep the anchor.** An unknown call or a yield can change a cell, but it
+  cannot change a binding. So the denotation knows a recursive function after an unknown call only
+  when the function is a binding (`binding_known`).
+- **Modules.** `preempt` of a link is the link of the translations. So each module has its own
+  translation.
+- **Atomic functions.** A module without a translation can read and write a cell in 1 step. `Atomic`
+  has 1 such function, `update`.
+
 ## What is proved
 
-`ev k e ρ μ` is the interpreter. It has an environment, a state and fuel, and no shadows, no
-traces and no linking. Its outcome is `Done r μ` or `Stop μ`. A cell is a position in a list. `linkb n σ m (den e)` links the
-environment `σ` and the state `m` into the denotation of `e` at the fuel `n`.
+`ev k e ρ μ` is the interpreter. It has an environment, a state and fuel, and no shadows, no traces
+and no linking. Its outcome is `Done r μ` or `Stop μ`. A cell is a position in a list.
+`linkb n σ m (den e)` links the environment `σ` and the state `m` into the denotation of `e` at the
+fuel `n`.
 
 The first theorem is about a concrete environment and a concrete state. `outcome t` is the leaf
 of a trace, or the state of the yield that has no answer. `view_out` and `seen` give the parts of
@@ -140,6 +161,25 @@ the semantics is a run:
 - `exec_chain`: each element of the chain comes from the element before it by 1 turn.
 - `exec_fun`: the chain has at most 1 element for each number of turns.
 
+The fourth theorem is about the translation of a program. When `e` has a result for a schedule,
+`preempt e` has the same result for a schedule that repeats the turns.
+
+```coq
+Theorem preempt_adequate n π e ω c x : exec n π (init e ω) = Some c → see c = Some x →
+  ∃ n' π' c' x' β, stretch π π' ∧ exec n' π' (init (preempt e) ω) = Some c' ∧
+    see c' = Some x' ∧ agree β x x'.
+```
+
+`stretch π π'` says that `π'` has each turn of `π` 1 or more times. `agree β x x'` says that 2 facts
+hold:
+
+- Each cell of `e` has its own cell in the run of `preempt e`, with a value that is alike.
+- The same threads are done, and their values are alike.
+
+2 values are alike when they have the same constructors. `β` gives the new address of each address.
+2 values that have only constructors are alike only when they are equal (`alike_data`). The converse
+of the theorem is false, because `preempt e` can stop at more points (`preempt_race`).
+
 The other theorems use a relation "stands for" between a value with unknowns and a value of the
 interpreter. The relation depends on a world, that is an environment and a state for `Init`.
 
@@ -175,7 +215,11 @@ of the same statement, and it needs no separate proof about traces.
   An interpreter that writes the recursive value to a shared place later can have a result for such
   a program. See `dead_anchor`, `knot_yield` and `stored_anchor` in `Examples.v`. All other copies
   of `x` get the recursive value. So `x = f (λ_. x)` is a correct definition for an unknown `f`,
-  and linking completes it (`knot_const`, `knot_fork`).
+  and linking completes it (`knot_const`, `knot_fork`). `preempt` replaces each binding that can
+  yield too early.
+- **Preemption.** `preempt_adequate` is about a finite schedule that has a result for `e`. When `e`
+  fails for a schedule, the theorem says nothing about `preempt e`. `preempt e` can also fail for a
+  schedule that stops `e` between 2 memory operations.
 - **Failure.** A run that fails and a run that needs more fuel have the same result, that is no
   result. So a turn that has no end also has no result, and the chain ends before this turn.
 
@@ -190,12 +234,16 @@ of the same statement, and it needs no separate proof about traces.
 - a binding that writes its anchor to the store,
 - a copy of a cell between 2 writes of another thread,
 - a call of an unknown function that starts a thread and yields,
-- a parallel composition that waits for its 2 results.
+- a parallel composition that waits for its 2 results,
+- the translation of a race, of an atomic function, and of bindings that yield too early.
 
 A program outside this directory ran random programs with random schedules. It compared 3 runs
 after each turn: the semantics, the interpreter with pauses, and a separate interpreter in OCaml.
 It ran 1,109,246 programs with 3,457,639 turns. The semantics and the interpreter with pauses
 always agreed. The OCaml interpreter was different only at the first limit above.
+
+A second check ran `preempt` on 15 small programs in the interpreter, for each schedule up to a
+length of 5 to 14 turns. No run failed. 3 of these programs fail without the translation.
 
 ## Layout
 
@@ -222,6 +270,11 @@ always agreed. The OCaml interpreter was different only at the first limit above
 | `Exec.v` | the run of a program with threads in the semantics |
 | `Schedule.v` | the theorem for a program with threads |
 | `Chain.v` | the theorem for an infinite schedule |
+| `Preempt.v` | the translation that lets a thread stop before each memory operation |
+| `PreemptRel.v` | the relation between the values of a term and of its translation |
+| `PreemptRun.v` | when the run of a translation simulates a run |
+| `PreemptSim.v` | the translation simulates each term |
+| `PreemptAdequacy.v` | the theorem for the translation of a program |
 | `Examples.v` | the examples |
 | `glossary.md` | the terms that this directory adds |
 
