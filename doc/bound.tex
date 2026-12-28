@@ -6,7 +6,7 @@ The analysis of this section keeps each shadow with a rank of at most $k$.
 Each other shadow becomes the top value, which says nothing.
 
 The analysis has the domain of the shadow semantics, and its linking is the linking of the semantics.
-So this section needs only 3 definitions: the rank, the top value and the relation $\gamma$.
+So this section needs only 4 definitions: the rank, the top value, the unknown demand and the relation $\gamma$.
 Table~\ref{tab:rocq-bound} gives the Rocq names.
 
 \begin{table}[h]
@@ -17,6 +17,7 @@ Table~\ref{tab:rocq-bound} gives the Rocq names.
     \hline
     Definition~\ref{def:rank} (rank)                   & \rocq{rk\_shdw}, \rocq{rk\_comp}, \rocq{rk\_st}               \\
     The top value $\top$                               & \rocq{top}, \rocq{top\_c}                                     \\
+    The unknown demand                                 & \rocq{unknown}                                                \\
     Definition~\ref{def:above} (above)                 & \rocq{co\_vl}, \rocq{co\_st}, \rocq{co\_tree}                 \\
     The change $\mathit{trim}_k$                       & \rocq{trim}                                                   \\
     Definition~\ref{def:boundlink} (abstract linking)  & \rocq{linkb\_t}, \rocq{link\_k}                               \\
@@ -64,32 +65,36 @@ So the analysis loses the result of this yield.
   2 closures need related environments.
   Their bodies $b$ and $b'$ need the condition that $b'(N)$ is above $b(n)$ for each $n$ and $N$.
 
+  An \emph{unknown demand} is a guard on $\top$.
   For traces, these rules give the relation.
   \begin{enumerate}
     \item Each trace is above $\bot$.
-    \item A leaf is above a leaf when its value and its state are above the value and the state of this leaf.
-    \item A guard is above a guard, and a branch node is above a branch node, when their parts are related.
-    \item If $t'$ is above $t$, then $t'$ is also above $t$ with a guard before it.
-          If $t'$ is above each branch of a branch node, then it is above the node.
-    \item If $t'$ is above $t$, then $t'$ with a guard on $\top$ before it is above $t$.
-          If 1 branch of a node on $\top$ is above $t$, then the node is above $t$.
+    \item A leaf is above a leaf, a guard is above a guard, and a branch node is above a branch node, when their parts are related.
+          A part can have $\top$ or $m_\top$ only below an unknown demand.
+    \item If $t'$ is above $t$ below an unknown demand, then $\guardt{\top}{t'}$ is above $t$.
+    \item Below an unknown demand, a trace above $t$ is also above $t$ with a guard before it.
+          A trace above each branch of a branch node is also above the node.
+    \item Below an unknown demand, a branch node on $\top$ is above $t$ when 1 of its branches is above $t$.
   \end{enumerate}
 \end{defini}
 
-Rule 4 removes information, because a guard says that a demand has an answer.
-So the leaf $(\top,m_\top)$ is above each trace.
+An unknown demand says that the path can have more demands at this place.
+So the trace $\guardt{\top}{(\top,m_\top)}$ is above each trace.
+A trace without an unknown demand has each demand of the traces below it.
+An analysis of threads needs this fact, because a thread stops at a demand.
 The set $\gamma(\Abs{t})$ has each trace $t$ such that $\Abs{t}$ is above $t$.
 
 \subsection{The Analysis}
 
 The change $\mathit{trim}_k$ replaces each shadow with a rank above $k$ by $\top$.
-It also removes each guard on $\top$.
+It puts an unknown demand before each node that it changes, and only the first unknown demand of a path stays.
 
 \begin{defini}[Abstract linking with a bound]\label{def:boundlink}
   Let $k\in\mathbb{N}\cup\{\infty\}$ be the bound, and let $N\in\mathbb{N}$ be the fuel.
   The operation $\lk{N}^{\top}$ is the linking $\lk{N}$ with 1 difference.
-  When the fuel is 0, the result is $(\top,m_\top)$ and not $\bot$.
+  When the fuel is 0, the result is $\guardt{\top}{(\top,m_\top)}$ and not $\bot$.
   \[(\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{t}=\mathit{trim}_k((\Abs\sigma,\Abs{m})\lk{N}^{\top}\Abs{t})\]
+  When $\Abs\sigma$ or $\Abs{m}$ has the rank $\infty$, the result starts with an unknown demand.
 \end{defini}
 
 The abstract denotation follows from the framework.
@@ -98,7 +103,7 @@ Each semantic operation does the operation of the shadow semantics, and then $\m
 The fuel makes the analysis finite.
 In the semantics, the fuel 0 gives $\bot$, and a larger fuel can give a leaf.
 So an analysis with a fixed fuel and the result $\bot$ is not sound for each fuel.
-The result $(\top,m_\top)$ corrects this.
+The result $\guardt{\top}{(\top,m_\top)}$ corrects this.
 
 \begin{lem}[Reads of cells]\label{lem:topread}
   Let $m'$ be above $m$, and let $a'$ be above $a$.
@@ -129,17 +134,19 @@ The result $(\top,m_\top)$ corrects this.
   Then $\mathit{trim}_k((\sigma',m')\lk{N}^{\top}t')$ is above $(\sigma,m)\lk{n}t$, for each $k$, $N$ and $n$.
 \end{lem}
 \begin{proof}
-  \step{l1}{During the linking, use a larger relation in which each shadow with the rank $\infty$ is above each value.
+  \step{l1}{During the linking, use a larger relation.
+  Below an unknown demand, each shadow with the rank $\infty$ is above each value.
   In this relation, $(\sigma',m')\lk{N}^{\top}t'$ is above $(\sigma,m)\lk{n}t$.}
   \begin{proof}
     \pf\ By induction on $N$ and on the relation.
     \step{l11}{\case{$N=0$ or $n=0$.}}
     \begin{proof}
-      \pf\ The leaf $(\top,m_\top)$ is above each trace, and each trace is above $\bot$.
+      \pf\ The trace $\guardt{\top}{(\top,m_\top)}$ is above each trace, and each trace is above $\bot$.
     \end{proof}
     \step{l12}{\case{A part is $\top$ or $m_\top$ in $t'$.}}
     \begin{proof}
-      \pf\ Linking does not change this part, so it is above the result for each part of $t$.
+      \pf\ This part is below an unknown demand.
+      Linking does not change it, so it is above the result for each part of $t$.
     \end{proof}
     \step{l13}{\case{The 2 parts are the same operation on related parts.}}
     \begin{proof}
@@ -158,6 +165,7 @@ The result $(\top,m_\top)$ corrects this.
   \qedstep
   \begin{proof}
     \pf\ $\mathit{trim}_k$ replaces each shadow with the rank $\infty$ by $\top$, for each $k$.
+    It also puts an unknown demand before the node.
     So the smaller relation holds after it, by \stepref{l1}.
     A replacement of more shadows by $\top$ keeps the relation.
   \end{proof}

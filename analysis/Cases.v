@@ -41,8 +41,8 @@
       precision only.
     - [glue] compares conditions by their syntax. So a case can have conditions that no
       world satisfies.
-    - The cases have no guards. So the analysis tells nothing about a thread that stops
-      at a yield. *)
+    - The cases have no demands. So the analysis tells nothing about a thread that stops
+      at a yield. The instance [stops] in [Stops.v] adds them. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
   StandsFor Ops Unique Observer Forward Adequacy.
@@ -69,21 +69,6 @@ Definition tr (δ : valuation) (q : cnd) : Prop :=
 Lemma none_top s : none s → is_top s. Proof. intros []. Qed.
 Lemma none_rank s : none s → no_rank s. Proof. intros []. Qed.
 Lemma none_su g k s : none s → none (su_shdw g k s). Proof. auto. Qed.
-(** A value with a rank has no top value in it. *)
-Lemma ranked_all R :
-  (∀ c c', co_comp no_rank R c c' → rk_comp c' ≠ None → co_comp none R c c') ∧
-  (∀ c c', co_shdw no_rank R c c' → rk_shdw c' ≠ None → co_shdw none R c c') ∧
-  (∀ c c', co_nv no_rank R c c' → rk_nv c' ≠ None → co_nv none R c c') ∧
-  (∀ c c', co_wvl no_rank R c c' → rk_wvl c' ≠ None → co_wvl none R c c') ∧
-  (∀ c c', co_vl no_rank R c c' → rk_vl c' ≠ None → co_vl none R c c') ∧
-  (∀ c c', co_vls no_rank R c c' → rk_vls c' ≠ None → co_vls none R c c') ∧
-  (∀ c c', co_st no_rank R c c' → rk_st c' ≠ None → co_st none R c c').
-Proof.
-  co_induct; try (match goal with H : rk_comp (Others _) ≠ None |- _ =>
-      apply rk_others_some in H; auto with cov end);
-    simpl in *; unfold no_rank in *; simpl in *; rewrite ?S_some, ?rmax_some in *;
-    try congruence; intuition auto with cov.
-Qed.
 Lemma up_none :
   (∀ v v', co_vl none eq v v' → co_vl no_rank eq v v' ∧ co_vl is_top eq v v') ∧
   (∀ v v', co_shdw none eq v v' → co_shdw no_rank eq v v' ∧ co_shdw is_top eq v v').
@@ -91,6 +76,30 @@ Proof.
   destruct (co_mono_all none no_rank eq eq none_rank) as (_ & A & _ & _ & B & _).
   destruct (co_mono_all none is_top eq eq none_top) as (_ & A' & _ & _ & B' & _).
   repeat split; auto.
+Qed.
+
+(** 2 parts of the semantics are equal when the analysis finds their abstract parts
+    equal. *)
+Lemma none_same :
+  (∀ x y x0 y0, co_vl none eq x0 x → co_vl none eq y0 y → same_vl x y = true → x0 = y0) ∧
+  (∀ x y x0 y0, co_shdw none eq x0 x → co_shdw none eq y0 y → same_shdw x y = true →
+    x0 = y0) ∧
+  (∀ x y x0 y0, co_st none eq x0 x → co_st none eq y0 y → same_st x y = true → x0 = y0).
+Proof.
+  destruct (co_mono_all none (late no_rank true) eq eq
+    (fun s (H : none s) => match H with end))
+    as (_ & Us & _ & _ & Uv & _ & Um).
+  destruct (same_co_all true eq eq) as (_ & Ss & _ & _ & Sv & _ & Sm).
+  destruct same_sound as (_ & Es & _ & _ & Ev & _ & Em).
+  destruct same_rank_l as (_ & Ls & _ & _ & Lv & _ & Lm).
+  destruct same_rank_r as (_ & Rs & _ & _ & Rv & _ & Rm).
+  repeat split; intros x y x0 y0 Hx Hy Q.
+  - apply Ev. rewrite (Sv _ _ (Uv _ _ Hx ltac:(auto)) _ _ (Uv _ _ Hy ltac:(auto))); auto;
+      intros _; [exact (Lv _ _ Q)|exact (Rv _ _ Q)].
+  - apply Es. rewrite (Ss _ _ (Us _ _ Hx ltac:(auto)) _ _ (Us _ _ Hy ltac:(auto))); auto;
+      intros _; [exact (Ls _ _ Q)|exact (Rs _ _ Q)].
+  - apply Em. rewrite (Sm _ _ (Um _ _ Hx ltac:(auto)) _ _ (Um _ _ Hy ltac:(auto))); auto;
+      intros _; [exact (Lm _ _ Q)|exact (Rm _ _ Q)].
 Qed.
 
 (** Related states have related addresses of the next allocation. *)
@@ -152,14 +161,7 @@ Section lists.
     co_vl none eq a0 a → co_vl none eq b0 b → co_vl none eq a1 a' → co_vl none eq b1 b' →
     cmp δ a0 b0 r → cmp δ a1 b1 r' → r = r'.
   Proof.
-    destruct up_none as [U _]. destruct same_sound as (_ & _ & _ & _ & E & _).
-    assert (∀ x y x0 y0, co_vl none eq x0 x → co_vl none eq y0 y → same_vl x y = true →
-      x0 = y0) as X.
-    { intros x y x0 y0 Hx Hy Q. apply E.
-      destruct (same_co_all eq eq) as (_ & _ & _ & _ & S & _).
-      rewrite (S _ _ (proj1 (U _ _ Hx)) _ _ (proj1 (U _ _ Hy))); auto.
-      - apply same_rank_l in Q. exact Q.
-      - apply same_rank_r in Q. exact Q. }
+    destruct none_same as (X & _).
     unfold same2. intros Q A B A' B' C C'.
     apply orb_prop in Q as [Q|Q]; apply andb_prop in Q as [Q1 Q2].
     - rewrite (X _ _ _ _ A A' Q1), (X _ _ _ _ B B' Q2) in C. eapply g_det; eauto.
@@ -174,14 +176,22 @@ Section lists.
       rewrite (same2_true _ _ _ _ _ _ _ _ _ _ Q2 A B A' B' C C') in Q1.
       now destruct r'.
     - intros [Q1 Q2]%andb_prop (s0 & A & C) (s1 & A' & C').
-      destruct up_none as [_ U]. destruct same_sound as (_ & E & _).
-      destruct (same_co_all eq eq) as (_ & S & _).
-      assert (s0 = s1) as <-.
-      { apply E. rewrite (S _ _ (proj1 (U _ _ A)) _ _ (proj1 (U _ _ A'))); auto.
-        - apply same_rank_l in Q1. exact Q1.
-        - apply same_rank_r in Q1. exact Q1. }
+      rewrite (proj1 (proj2 none_same) _ _ _ _ A A' Q1) in C.
       destruct (g_fun δ H _ _ _ _ _ C C') as [-> ->].
       now rewrite String.eqb_refl, Nat.eqb_refl in Q2.
+  Qed.
+  (** A condition is true when the same condition is true. *)
+  Lemma dup_ok q q' : dup q q' = true → tr δ q' → tr δ q.
+  Proof.
+    destruct same_sound as (_ & Ss & _ & _ & Sv & _).
+    destruct q as [a b r|s c n], q' as [a' b' r'|s' c' n']; simpl; try discriminate.
+    - intros [Q1 Q2]%andb_prop. apply eqb_prop in Q1. subst r'.
+      apply orb_prop in Q2 as [Q|Q]; apply andb_prop in Q as [Q3 Q4]; apply Sv in Q3, Q4;
+        subst; auto. intros (a0 & b0 & A & B & C & E). exists b0, a0.
+      repeat split; auto; [now apply g_sym|]. destruct (acmp b0 a0) eqn:X; auto.
+      apply acmp_sym in X. congruence.
+    - intros [Q1 Q2]%andb_prop. apply andb_prop in Q2 as [Q2 Q3].
+      apply Ss in Q1. apply String.eqb_eq in Q2. apply Nat.eqb_eq in Q3. now subst.
   Qed.
   (** Each operation on lists keeps the true case. *)
   Lemma glue_ok K1 K2 : Forall (tr δ) K1 → Forall (tr δ) K2 → some_of δ (glue K1 K2).
@@ -272,16 +282,17 @@ Section ask.
   Lemma at_cmp_ok a0 b0 a b r : co_vl no_rank eq a0 a → co_vl no_rank eq b0 b →
     cmp δ a0 b0 r → some_of δ (at_cmp a b r).
   Proof.
-    intros A B C. unfold at_cmp. pose proof (acmp_co eq a0 a b0 b A B) as X.
+    intros A B C. unfold at_cmp. destruct (late_true no_rank eq) as (_ & Tv & _).
+    pose proof (acmp_co true eq a0 a b0 b (Tv _ _ A) (Tv _ _ B)) as X.
     destruct (acmp a b) as [r'|] eqn:E.
-    - destruct X as [X|[X _]]; [|discriminate]. symmetry in X.
+    - destruct X as [X|(_ & X & _)]; [|discriminate]. symmetry in X.
       rewrite (g_det δ H _ _ _ _ C (g_known δ H _ _ _ X)).
       rewrite eqb_reflx. exact nil_ok.
     - destruct (fits k (rk_vl a) && fits k (rk_vl b))%bool eqn:F; [|exact nil_ok].
       apply andb_prop in F as [F1 F2]. apply fits_some in F1, F2.
       eexists. split; [now left|]. constructor; auto. exists a0, b0.
-      repeat split; auto; try (apply ranked_all; auto).
-      destruct X as [X|[_ [X|X]]]; congruence.
+      repeat split; auto; try (apply strict_all; auto).
+      destruct X as [X|(_ & _ & [X|X])]; congruence.
   Qed.
   (** The questions about a value have a list with true conditions. *)
   Lemma ask_all :
@@ -342,19 +353,19 @@ Section flat.
   Lemma ask_ok v0 v c n : co_vl no_rank eq v0 v → isv δ v0 c n → some_of δ (ask k v c n).
   Proof.
     intros A C. unfold ask. destruct (rk_vl v) eqn:E; [|exact (nil_ok δ)].
-    eapply (ask_all k δ H); [|exact C]. apply ranked_all; auto. congruence.
+    eapply (ask_all k δ H); [|exact C]. apply strict_all; auto. congruence.
   Qed.
   (** The path of a trace has a case with true conditions. *)
-  Lemma flat_ok {A A'} (PA : A → A' → Prop) t t' a :
-    co_tr no_rank eq PA t t' → pth δ t a → has δ (flat t') (PA a).
+  Lemma flat_ok {A A'} (PA : A → A' → Prop) i t t' a :
+    co_loose eq PA i t t' → pth δ t a → has δ (flat t') (PA a).
   Proof.
-    intros T. revert t t' T a.
-    apply (co_tree_rule _ _ _ _ (fun t t' => ∀ a, pth δ t a → has δ (flat t') (PA a)));
+    intros T. revert i t t' T a.
+    apply (co_tree_rule _ _ _ _ (fun _ t t' => ∀ a, pth δ t a → has δ (flat t') (PA a)));
       cbn [flat].
-    - intros t' a [].
-    - intros a a' Ha b E. apply pth_ret in E. subst. exists [], a'. simpl. auto.
-    - intros u u' t t' _ IH a P. apply pth_guard in P. auto.
-    - intros s s' bs bs' Hs F a P. apply pth_match in P as (c & n & C & P).
+    - intros _ t' a [].
+    - intros _ a a' Ha b E. apply pth_ret in E. subst. exists [], a'. simpl. auto.
+    - intros _ u u' t t' _ IH a P. apply pth_guard in P. auto.
+    - intros _ s s' bs bs' Hs F a P. apply pth_match in P as (c & n & C & P).
       assert (some_of δ (ask k (vl_sh s') c n)) as Q
         by (eapply ask_ok; [apply co_sh; exact Hs|exact C]).
       induction F as [|[[c1 n1] t] [p' t'] bs bs' [E K] _ IH]; simpl in P; [destruct P|].
@@ -370,7 +381,7 @@ Section flat.
     - intros s bs t' F a P. apply pth_match in P as (c & n & _ & P).
       destruct (sel_in c n bs) as [E|(b & I & E)]; rewrite E in P; [destruct P|].
       rewrite Forall_forall in F. eauto.
-    - intros u' t t' _ IH a P. auto.
+    - intros _ u' t t' _ IH a P. auto.
     - intros s' bs' b' t Hs I IH a P.
       assert (some_of δ (ask k (vl_sh s') (fst (fst b')) (snd (fst b')))) as Q.
       { unfold ask. cbn [rk_vl]. rewrite Hs. exact (nil_ok δ). }
@@ -417,40 +428,71 @@ Section cases.
     ∀ δ p, good δ → pth δ t p → has δ C (goo p).
 
   (** The cases of a sound trace are sound. *)
-  Lemma cases_ok t t' : co_tr no_rank eq (co_out no_rank eq) t t' → gcs t (cases_of t').
+  Lemma cases_ok i t t' : co_loose eq (co_out no_rank eq) i t t' → gcs t (cases_of t').
   Proof.
-    intros T δ p H P. destruct (flat_ok k δ H _ _ _ _ T P) as (K & p' & I & F & [G1 G2]).
+    intros T δ p H P.
+    destruct (flat_ok k δ H _ _ _ _ _ T P) as (K & p' & I & F & [G1 G2]).
     exists K, (trimp p'). repeat split; auto.
     - apply in_map_iff. exists (K, p'). auto.
     - apply (trim_all k eq). exact G1.
     - apply (trim_all k eq). exact G2.
   Qed.
   (** The same for the smaller relation of [bounded]. *)
-  Lemma cases_top t t' : co_tr is_top eq goo t t' → gcs t (cases_of t').
+  Lemma cases_top i t t' : co_tr is_top eq (co_outs is_top eq) i t t' →
+    gcs t (cases_of t').
   Proof.
-    intros T. apply cases_ok. destruct up_all as (Uv & Ue & Um).
-    eapply co_tree_mono with (5 := T) (6 := trall_all t); intros; auto using top_rank.
-    - eapply (co_mono_all is_top no_rank eq eq); eauto using top_rank.
-    - destruct H. split; auto.
+    intros T. apply (cases_ok i). apply (loose is_top) with (3 := T); auto using top_rank.
+    destruct up_all as (Uv & _ & Um). intros j p p' [G1 G2].
+    split; [apply Uv|apply Um]; now apply (late_all is_top eq j).
+  Qed.
+  (** The abstract linking of a value, after the change of the relation. *)
+  Lemma link_loose n σ m σ' m' i : co_nv (nr i) eq σ σ' → co_st (nr i) eq m m' →
+    (∀ s s', co_shdw (late is_top i) eq s s' → co_loose eq (co_vl no_rank eq) i
+      (link_shdw (linkb n) (linkv n) σ m s) (link_shdw en' lk' σ' m' s')) ∧
+    (∀ v v', co_vl (late is_top i) eq v v' → co_loose eq (co_vl no_rank eq) i
+      (link_vl (linkb n) (linkv n) σ m v) (link_vl en' lk' σ' m' v')) ∧
+    (∀ p p', co_out (late is_top i) eq p p' → co_loose eq (co_out no_rank eq) i
+      (let* v := link_vl (linkb n) (linkv n) σ m (fst p) in
+        let* m1 := link_st (linkb n) (linkv n) σ m (snd p) in Ret (v, m1))
+      (link_out σ' m' p')).
+  Proof.
+    intros H1 H2. destruct (linkb_t_co N n) as [L1 L2].
+    destruct (link_all _ _ _ _ L1 L2 eq eq_refl _ _ _ _ i H1 H2)
+      as (_ & Ls & _ & _ & Lv & _ & Lm).
+    assert (∀ {A A' : Type} (PA : bool → A → A' → Prop) PB t t',
+      (∀ i a a', PA i a a' → PB a a') → co_tr no_rank eq PA i t t' →
+        co_loose eq PB i t t')
+      as X by (intros; eapply loose; eauto).
+    repeat split; intros; try (eapply X; [|eauto]; intros j a a'; apply late_all).
+    destruct H as [G1 G2]. unfold link_out.
+    eapply co_bind; [eapply X; [|apply Lv, G1]; intros j a a'; apply late_all|].
+    intros j v v' L Hv. eapply co_bind.
+    - eapply co_up; [| | |exact L|
+        eapply X; [|apply Lm, G2]; intros l a a'; apply late_all];
+        intros l a a'; auto.
+    - intros l m1 m1' _ Hm. constructor. split; auto.
   Qed.
   (** A true condition has a case after linking. *)
   Lemma link_cnd_ok n σ m σ' m' δ q : gee σ σ' → gmm m m' → good δ →
     tr (below (linkb n) (linkv n) σ m δ) q → has δ (link_cnd σ' m' q) (fun _ => True).
   Proof.
     intros H1 H2 Hδ Q. destruct up_all as (_ & Ue & Um). apply Ue in H1. apply Um in H2.
-    destruct (linkb_t_co N n) as [L1 L2].
-    destruct (link_all _ _ _ _ L1 L2 eq eq_refl _ _ _ _ H1 H2)
-      as (_ & Ls & _ & _ & Lv & _).
-    destruct up_none as [Nv Ns]. destruct q as [a b r|s c i]; simpl in Q |- *.
+    apply (late_true no_rank eq) in H1, H2.
+    destruct (link_loose n σ m σ' m' true H1 H2) as (Ls & Lv & _).
+    assert (∀ v v', co_vl none eq v v' → co_vl (late is_top true) eq v v') as Tv
+      by (intros; now apply late_true, up_none).
+    assert (∀ s s', co_shdw none eq s s' → co_shdw (late is_top true) eq s s') as Ts
+      by (intros; now apply late_true, up_none).
+    destruct q as [a b r|s c i]; simpl in Q |- *.
     - destruct Q as (a0 & b0 & A & B & [(a1 & b1 & Pa & Pb & Q)|Q] & E); [|congruence].
       eapply (cbind_ok δ Hδ);
-        [exact (flat_ok k δ Hδ _ _ _ _ (Lv _ _ (proj2 (Nv _ _ A))) Pa)|].
+        [exact (flat_ok k δ Hδ _ _ _ _ _ (Lv _ _ (Tv _ _ A)) Pa)|].
       intros a2 A2. eapply (cbind_ok δ Hδ);
-        [exact (flat_ok k δ Hδ _ _ _ _ (Lv _ _ (proj2 (Nv _ _ B))) Pb)|].
+        [exact (flat_ok k δ Hδ _ _ _ _ _ (Lv _ _ (Tv _ _ B)) Pb)|].
       intros b2 B2. apply units_ok. eapply at_cmp_ok; eauto.
     - destruct Q as (s0 & A & v & Pv & Q).
       eapply (cbind_ok δ Hδ);
-        [exact (flat_ok k δ Hδ _ _ _ _ (Ls _ _ (proj2 (Ns _ _ A))) Pv)|].
+        [exact (flat_ok k δ Hδ _ _ _ _ _ (Ls _ _ (Ts _ _ A)) Pv)|].
       intros v2 V2. apply units_ok. eapply ask_ok; eauto.
   Qed.
   (** A case with true conditions before linking has a case after linking. *)
@@ -462,14 +504,11 @@ Section cases.
   Proof.
     intros H1 H2 Hδ I F [G1 G2] P2. pose proof (link_cnd_ok n σ m σ' m' δ) as Lq.
     specialize (fun q => Lq q H1 H2 Hδ). destruct up_all as (_ & Ue & Um).
-    apply Ue in H1. apply Um in H2. destruct (linkb_t_co N n) as [L1 L2].
-    destruct (link_all _ _ _ _ L1 L2 eq eq_refl _ _ _ _ H1 H2)
-      as (_ & _ & _ & _ & Lv & _ & Lm).
+    apply Ue in H1. apply Um in H2. apply (late_true no_rank eq) in H1, H2.
+    destruct (link_loose n σ m σ' m' true H1 H2) as (_ & _ & Lo).
     assert (has δ (cases_of (link_out σ' m' p1)) (goo p')) as X.
-    { eapply (cases_ok (let* v := link_vl (linkb n) (linkv n) σ m (fst p) in
-        let* m1 := link_st (linkb n) (linkv n) σ m (snd p) in Ret (v, m1))); auto.
-      unfold link_out. eapply co_bind; [apply Lv, G1|]. intros v v' Hv.
-      eapply co_bind; [apply Lm, G2|]. intros m1 m1' Hm. constructor. split; auto. }
+    { eapply (cases_ok true); [|exact Hδ|exact P2]. apply Lo.
+      split; now apply late_true. }
     assert (has δ (fold_right (fun q C => cbind (link_cnd σ' m' q) (fun _ => C))
       (cases_of (link_out σ' m' p1)) K) (goo p')) as (K1 & p2 & I2 & F2 & G).
     { clear I. induction F as [|q K Q F IH]; simpl; auto.
@@ -656,8 +695,8 @@ Section cases.
       eapply (cbind_ok δ H); [exact (Ht δ _ H P1)|]. intros [v' m'] [G1 G2].
       exact (K v m v' m' G1 G2 δ p H P2).
     - apply (run_link gee gmm gcs link_c); [exact Hb|exact link_c_ok].
-    - intros n x. apply cases_top. exact (o_rd _ _ _ _ _ _ Bk n x).
-    - intros n f f' a a' m m' Hf Ha Hm. apply cases_top.
+    - intros n x. apply (cases_top false). exact (o_rd _ _ _ _ _ _ Bk n x).
+    - intros n f f' a a' m m' Hf Ha Hm. apply (cases_top false).
       exact (o_ap _ _ _ _ _ _ Bk n f f' a a' m m' Hf Ha Hm).
     - intros n v v' h h' Hv K δ p H P. cbn [enter free] in P.
       pose proof (to_nv_co _ _ _ _ Hv) as X.
@@ -724,11 +763,11 @@ Section cases.
           -- simpl. split; auto. now rewrite of_len.
           -- intros i ->. apply fields_top; auto. now apply top_rank.
         * cbn [sw free cases]. apply pick_ok; auto. now apply of_co.
-    - intros n a m a' m' Ha Hm. apply cases_top.
+    - intros n a m a' m' Ha Hm. apply (cases_top false).
       exact (o_get _ _ _ _ _ _ Bk n a m a' m' Ha Hm).
-    - intros n a a' v v' m m' Ha Hv Hm. apply cases_top.
+    - intros n a a' v v' m m' Ha Hv Hm. apply (cases_top false).
       exact (o_put _ _ _ _ _ _ Bk n a a' v v' m m' Ha Hv Hm).
-    - intros n. apply cases_top. exact (o_yld _ _ _ _ _ _ Bk n).
+    - intros n. apply (cases_top false). exact (o_yld _ _ _ _ _ _ Bk n).
   Qed.
 End cases.
 

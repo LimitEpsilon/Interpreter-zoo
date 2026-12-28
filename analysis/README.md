@@ -42,6 +42,11 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Valuation.v` | answers to the questions about shadows, before and after linking |
 | `Cases.v` | the analysis with cases, as an instance, and assumptions about aliases |
 | `TypeState.v` | the type-state analysis: summaries, linking, a swap and a yield |
+| `Precond.v` | preconditions from the cases, for a term and for a caller, and the frame |
+| `PrecondExamples.v` | the preconditions of `open x; close y` |
+| `Stops.v` | the analysis with cases and demands, as an instance |
+| `Interfere.v` | the analysis of threads: actions, the check, and the theorem for each schedule |
+| `ThreadExamples.v` | threads with a lock, and the same threads with errors |
 
 [glossary.md](glossary.md) gives the terms.
 
@@ -152,6 +157,9 @@ methods are the ends of 1 parameter. Section 7 of [main.pdf](../doc/main.pdf) ha
   equal.
 - **The abstract linking** is the linking of `state/` with the fuel `N`. Without fuel it gives the
   top value. So 1 fuel is sound for the denotation at each fuel (`linkb_t_co`).
+- **Demands.** An operation on the top value can hide a demand. So the abstract trace then has an
+  unknown demand, that is a guard on the top value. A trace without an unknown demand has each
+  demand of the denotation.
 - **The relation** `co_vl` permits different anchors on the 2 sides, because the 2 linkings select
   different fresh names.
 
@@ -187,6 +195,53 @@ These are the main theorems:
 
 In `open_close_linked`, a module decides the alias and the type-states, so 1 case stays. In
 `swap_checked`, a module with 2 cells satisfies the assumption, and a module with 1 cell does not.
+
+## Preconditions
+
+The conditions of the cases with a good result give the preconditions of a term (`pre`). The
+conditions are a normal form of the assumptions on the inputs. A condition is about 2 addresses that
+the semantics cannot compare, or about a shadow. For a call, the abstract linking removes the
+conditions that the caller satisfies. The other conditions are the preconditions of the caller
+(`pre_link`). A cell that is apart from each write keeps its value.
+
+This is not the abduction of the first paper. That abduction infers the inputs to link with, for a
+summary that does not start from the unknown inputs. The analysis here does not infer them.
+
+These are the main theorems:
+
+- `pre_ok`, `pre_link_ok`: each precondition is sufficient.
+- `pre_all`, `pre_link_all`: no precondition is missing, when a test on the cases is true
+  (`decided`).
+- `pre_exact`: the result has a constructor exactly when 1 of the preconditions is true.
+- `frame_ok`: a cell that is apart from each write keeps its value.
+
+In `pre_oc`, the 5 cases of `open x; close y` with the result `closed` become 2 preconditions.
+
+## Threads
+
+The analysis of threads is modular in the threads. It has 3 parts:
+
+1. The instance `stops k N` gives a summary to each thread. The summary has the cases of the result
+   and the cases of the demands. A demand of a yield has the state in which the thread stops.
+2. An action is a change that 1 turn makes to the shared cells. It holds the kinds of the cells at
+   the start of the turn. So an action that takes a lock applies only when the lock is free.
+3. The check examines 1 thread at a time. At each yield, it uses the actions of the other threads.
+
+The analysis of a thread occurs 1 time, without the other threads and without its libraries. The
+search for the actions only decides the conditions of the summaries.
+
+These are the main theorems:
+
+- `link_s_ok`, `stops_ops`: the 2 conditions of the framework, for the cases with demands.
+- `stops_result`: each run that stops has a demand that tells the state of the stop.
+- `schedule_ok`: when each thread is safe, each schedule keeps the invariant.
+- `check_ok`: a true check implies that each thread is safe.
+- `analyze_ok`: for each schedule, the analysis tells the states and the results of the threads in
+  the interpreter.
+
+In `locked_states`, the analysis finds that a cell has the value of the thread with the lock. The
+theorem `locked_own` then holds for each schedule. In `unlocked`, the check fails without the lock
+and with a wrong lock function. The summaries of the threads do not have the lock functions.
 
 ## The closure analysis
 
@@ -338,9 +393,10 @@ of `slink_solved`.
   analysis loses the address of an allocation after an unknown call with a rank above the bound. The
   trace of a function that calls itself can grow exponentially with the fuel.
 - **Cases.** The analysis has no fixed point for a loop, so a function that calls itself uses the
-  fuel. The number of cases can grow exponentially. The cases have no guards, so they say nothing
-  about a thread that stops at a yield. The analysis of threads in section 8.4 of the document has
-  no proof in Rocq.
+  fuel. The number of cases can grow exponentially. The preconditions have no inductive predicate.
+- **Threads.** The check fails for a thread with a loop, for example a thread that waits for a lock.
+  Only the first thread can start threads, and it must be done in its first turn. A shared cell has
+  only the kind of its value. So the analysis knows nothing about an address or a function in it.
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
 - **Liveness.** A table says what a run can reach and what its cells can hold. It does not say what

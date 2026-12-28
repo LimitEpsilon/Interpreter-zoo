@@ -13,8 +13,12 @@
       the unknown inputs. A shadow with the top value in it has no rank.
     - [co_vl T R v v']: the value [v'] is sound for [v]. A shadow of the set [T] is sound
       for each value.
-    - [co_tree]: the same relation for traces.
-    - [linkb_t], [linkv_t]: the abstract linking. Without fuel it gives the top value.
+    - [unknown t]: the trace [t] below an unknown demand. An unknown demand is a guard on
+      [top]. It says that the path can have more demands at this node and below it.
+    - [co_tree]: the same relation for traces. An abstract trace without unknown demands
+      has all demands of the trace.
+    - [linkb_t], [linkv_t]: the abstract linking. Without fuel it gives an unknown demand
+      and the top value.
 
     ** Main results
 
@@ -31,6 +35,9 @@
       comparison never says that 2 top values are equal.
     - The program can also have the shadow [top]. This occurs when a closed program starts
       with a yield. The analysis then loses the result of the yield.
+    - The top value is sound only below an unknown demand, because an operation on this
+      value can hide a demand. The set [late T b] states this. It is empty when no unknown
+      demand is above the node ([b = false]).
     - The 2 sides of the relation select different fresh anchors for a recursive value.
       The parameter [R] of the relation is a relation between the 2 sets of names. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
@@ -107,25 +114,30 @@ Lemma top_rank s : is_top s → no_rank s. Proof. now intros ->. Qed.
 Definition open_top (T : shdw → Prop) (u : vl) : Prop :=
   match u with vl_sh s | vl_exp (nv_sh s) => T s | _ => False end.
 (** The relation "sound" on traces. The parameters are the relations for a guard, a
-    scrutinee and a leaf. The trace [t] can have a guard or a branch node that the
-    abstract trace does not have. The abstract trace can have a guard or a branch node on
-    a shadow of [T]. Then 1 of its branches must be sound for [t]. *)
-Inductive co_tree {A A'} (T : shdw → Prop) (PG : vl → vl → Prop) (PS : shdw → shdw → Prop)
-  (PA : A → A' → Prop) : trace A → trace A' → Prop :=
-  | te_bot t' : co_tree T PG PS PA Bot t'
-  | te_ret a a' : PA a a' → co_tree T PG PS PA (Ret a) (Ret a')
-  | te_guard u u' t t' : PG u u' → co_tree T PG PS PA t t' →
-      co_tree T PG PS PA (Guard u t) (Guard u' t')
-  | te_match s s' bs bs' : PS s s' →
-      Forall2 (fun b b' => fst b = fst b' ∧ co_tree T PG PS PA (snd b) (snd b')) bs bs' →
-      co_tree T PG PS PA (Match s bs) (Match s' bs')
-  | te_drop u t t' : co_tree T PG PS PA t t' → co_tree T PG PS PA (Guard u t) t'
-  | te_split s bs t' : Forall (fun b => co_tree T PG PS PA (snd b) t') bs →
-      co_tree T PG PS PA (Match s bs) t'
-  | te_skip u' t t' : open_top T u' → co_tree T PG PS PA t t' →
-    co_tree T PG PS PA t (Guard u' t')
-  | te_pick s' bs' b' t : T s' → In b' bs' → co_tree T PG PS PA t (snd b') →
-      co_tree T PG PS PA t (Match s' bs').
+    scrutinee and a leaf. An unknown demand is a guard on a shadow of [T]. The boolean
+    tells if an unknown demand is above this node. Without an unknown demand, the 2 traces
+    have the same nodes. After it, the trace [t] can have more guards and branch nodes.
+    The abstract trace can then have a branch node on a shadow of [T], and 1 of its
+    branches must be sound for [t]. *)
+Inductive co_tree {A A'} (T : shdw → Prop) (PG : bool → vl → vl → Prop)
+  (PS : bool → shdw → shdw → Prop) (PA : bool → A → A' → Prop) :
+  bool → trace A → trace A' → Prop :=
+  | te_bot b t' : co_tree T PG PS PA b Bot t'
+  | te_ret b a a' : PA b a a' → co_tree T PG PS PA b (Ret a) (Ret a')
+  | te_guard b u u' t t' : PG b u u' → co_tree T PG PS PA b t t' →
+      co_tree T PG PS PA b (Guard u t) (Guard u' t')
+  | te_match b s s' bs bs' : PS b s s' →
+      Forall2 (fun p p' => fst p = fst p' ∧ co_tree T PG PS PA b (snd p) (snd p'))
+        bs bs' → co_tree T PG PS PA b (Match s bs) (Match s' bs')
+  | te_drop u t t' : co_tree T PG PS PA true t t' → co_tree T PG PS PA true (Guard u t) t'
+  | te_split s bs t' : Forall (fun p => co_tree T PG PS PA true (snd p) t') bs →
+      co_tree T PG PS PA true (Match s bs) t'
+  | te_skip b u' t t' : open_top T u' → co_tree T PG PS PA true t t' →
+    co_tree T PG PS PA b t (Guard u' t')
+  | te_pick s' bs' p' t : T s' → In p' bs' → co_tree T PG PS PA true t (snd p') →
+      co_tree T PG PS PA true t (Match s' bs').
+(** The set [T] after an unknown demand. Before it, the set is empty. *)
+Definition late (T : shdw → Prop) (b : bool) (s : shdw) : Prop := b = true ∧ T s.
 
 (** The only name in the body of a closure is the dead anchor. *)
 Definition dead_pair (a a' : loc) : Prop := a = 0 ∧ a' = 0.
@@ -161,10 +173,11 @@ with co_vl (T : shdw → Prop) (R : loc → loc → Prop) : vl → vl → Prop :
   | co_exp σ σ' : co_nv T R σ σ' → co_vl T R (vl_exp σ) (vl_exp σ')
   | co_sh s s' : co_shdw T R s s' → co_vl T R (vl_sh s) (vl_sh s')
   | co_clos x (b b' : body) σ σ' : co_nv T R σ σ' →
-      (∀ n N, co_tree is_top (co_vl is_top dead_pair) (co_shdw is_top dead_pair)
-        (fun p p' => co_vl is_top dead_pair (fst p) (fst p') ∧
-          co_st is_top dead_pair (snd p) (snd p'))
-        (b n) (b' N)) →
+      (∀ n N, co_tree is_top (fun i => co_vl (late is_top i) dead_pair)
+        (fun i => co_shdw (late is_top i) dead_pair)
+        (fun i p p' => co_vl (late is_top i) dead_pair (fst p) (fst p') ∧
+          co_st (late is_top i) dead_pair (snd p) (snd p'))
+        false (b n) (b' N)) →
       co_vl T R (vl_clos x b σ) (vl_clos x b' σ')
   | co_cstr c vs vs' : co_vls T R vs vs' → co_vl T R (vl_cstr c vs) (vl_cstr c vs')
   | co_ad i : co_vl T R (vl_ad i) (vl_ad i)
@@ -224,101 +237,124 @@ Create HintDb cov.
 (** The relation on the leaves and on the bodies. *)
 Definition co_out T R (p p' : vl * st) : Prop :=
   co_vl T R (fst p) (fst p') ∧ co_st T R (snd p) (snd p').
-Notation co_tr T R PA := (co_tree T (co_vl T R) (co_shdw T R) PA).
+Notation co_tr T R PA :=
+  (co_tree T (fun i => co_vl (late T i) R) (fun i => co_shdw (late T i) R) PA).
+Notation co_outs T R := (fun i => co_out (late T i) R).
 Definition co_body (b b' : body) : Prop :=
-  ∀ n N, co_tr is_top dead_pair (co_out is_top dead_pair) (b n) (b' N).
+  ∀ n N, co_tr is_top dead_pair (co_outs is_top dead_pair) false (b n) (b' N).
 
 (** ** Traces *)
 
 Section co_tree.
-  Context {A A' : Type} (T : shdw → Prop) (PG : vl → vl → Prop) (PS : shdw → shdw → Prop).
-  Context (PA : A → A' → Prop).
+  Context {A A' : Type} (T : shdw → Prop) (PG : bool → vl → vl → Prop).
+  Context (PS : bool → shdw → shdw → Prop) (PA : bool → A → A' → Prop).
   Notation tt := (co_tree T PG PS PA).
   (** The induction. *)
-  Lemma co_tree_rule (P : trace A → trace A' → Prop) :
-    (∀ t', P Bot t') → (∀ a a', PA a a' → P (Ret a) (Ret a')) →
-    (∀ u u' t t', PG u u' → P t t' → P (Guard u t) (Guard u' t')) →
-    (∀ s s' bs bs', PS s s' →
-      Forall2 (fun b b' => fst b = fst b' ∧ P (snd b) (snd b')) bs bs' →
-      P (Match s bs) (Match s' bs')) →
-    (∀ u t t', P t t' → P (Guard u t) t') →
-    (∀ s bs t', Forall (fun b => P (snd b) t') bs → P (Match s bs) t') →
-    (∀ u' t t', open_top T u' → P t t' → P t (Guard u' t')) →
-    (∀ s' bs' b' t, T s' → In b' bs' → P t (snd b') → P t (Match s' bs')) →
-    ∀ t t', tt t t' → P t t'.
+  Lemma co_tree_rule (P : bool → trace A → trace A' → Prop) :
+    (∀ b t', P b Bot t') → (∀ b a a', PA b a a' → P b (Ret a) (Ret a')) →
+    (∀ b u u' t t', PG b u u' → P b t t' → P b (Guard u t) (Guard u' t')) →
+    (∀ b s s' bs bs', PS b s s' →
+      Forall2 (fun p p' => fst p = fst p' ∧ P b (snd p) (snd p')) bs bs' →
+      P b (Match s bs) (Match s' bs')) →
+    (∀ u t t', P true t t' → P true (Guard u t) t') →
+    (∀ s bs t', Forall (fun p => P true (snd p) t') bs → P true (Match s bs) t') →
+    (∀ b u' t t', open_top T u' → P true t t' → P b t (Guard u' t')) →
+    (∀ s' bs' p' t, T s' → In p' bs' → P true t (snd p') → P true t (Match s' bs')) →
+    ∀ b t t', tt b t t' → P b t t'.
   Proof.
-    intros H1 H2 H3 H4 H5 H6 H7 H8. fix IH 3.
-    intros t t' [ | | u u' t0 t0' Hu Ht|s s' bs bs' Hs F|u t0 t0' Ht|s bs t0' F| |].
+    intros H1 H2 H3 H4 H5 H6 H7 H8. fix IH 4.
+    intros b t t' [ | |b0 u u' t0 t0' Hu Ht|b0 s s' bs bs' Hs F|u t0 t0' Ht|s bs t0' F
+      | |].
     - apply H1.
     - apply H2; auto.
     - apply H3; [exact Hu|apply IH, Ht].
-    - apply H4; [exact Hs|]. induction F as [|b b' bs bs' [E K] _ IHF]; constructor; auto.
+    - apply H4; [exact Hs|]. induction F as [|p p' bs bs' [E K] _ IHF]; constructor; auto.
     - apply H5, IH, Ht.
-    - apply H6. induction F as [|b bs K _ IHF]; constructor; auto.
+    - apply H6. induction F as [|p bs K _ IHF]; constructor; auto.
     - apply H7; auto.
     - eapply H8; eauto.
   Qed.
-  (** A leaf that is sound for each leaf is sound for each trace. *)
-  Lemma co_tree_all t a' : (∀ a, PA a a') → tt t (Ret a').
+  (** After an unknown demand, a leaf that is sound for each leaf is sound for each
+      trace. *)
+  Lemma co_tree_all t a' : (∀ a, PA true a a') → tt true t (Ret a').
   Proof.
     intros H. revert t. fix IH 1. intros [|a|u t|s bs].
     - constructor.
     - constructor. auto.
     - apply te_drop, IH.
-    - apply te_split. induction bs as [|b bs IHb]; constructor; auto.
+    - apply te_split. induction bs as [|p bs IHb]; constructor; auto.
   Qed.
 End co_tree.
-(** The rules for the operations on traces. *)
-Lemma co_bind {A A' B B' : Type} T PG PS (PA : A → A' → Prop) (PB : B → B' → Prop)
-  t t' k k' :
-  co_tree T PG PS PA t t' → (∀ a a', PA a a' → co_tree T PG PS PB (k a) (k' a')) →
-  co_tree T PG PS PB (bind t k) (bind t' k').
+(** The relations for the parts of a node can only grow after an unknown demand. *)
+Definition grows {A A'} (P : bool → A → A' → Prop) : Prop :=
+  ∀ b a a', P b a a' → P true a a'.
+(** An unknown demand above the 2 traces keeps the relation. *)
+Lemma co_up {A A' : Type} T PG PS (PA : bool → A → A' → Prop) b b' t t' :
+  grows PG → grows PS → grows PA → (b = true → b' = true) →
+  co_tree T PG PS PA b t t' → co_tree T PG PS PA b' t t'.
 Proof.
-  intros H K. revert t t' H.
-  apply co_tree_rule; simpl; intros; try (constructor; auto; fail); auto.
-  - constructor; auto. induction H0 as [|b b' bs bs' [E Q] _ IH]; simpl; constructor;
+  intros G1 G2 G3 L H. destruct b, b'; auto; [now discriminate L|]. clear L.
+  revert H. generalize false. revert t t'.
+  assert (∀ b t t', co_tree T PG PS PA b t t' → co_tree T PG PS PA true t t') as X;
+    [|eauto].
+  apply co_tree_rule; intros; econstructor; eauto.
+Qed.
+(** The rules for the operations on traces. *)
+Lemma co_bind {A A' B B' : Type} T PG PS (PA : bool → A → A' → Prop)
+  (PB : bool → B → B' → Prop) b t t' k k' :
+  co_tree T PG PS PA b t t' →
+  (∀ i a a', (b = true → i = true) → PA i a a' → co_tree T PG PS PB i (k a) (k' a')) →
+  co_tree T PG PS PB b (bind t k) (bind t' k').
+Proof.
+  intros H K. revert b t t' H K. apply (co_tree_rule _ _ _ _ (fun b t t' =>
+    (∀ i a a', (b = true → i = true) → PA i a a' → co_tree T PG PS PB i (k a) (k' a')) →
+    co_tree T PG PS PB b (bind t k) (bind t' k'))); simpl; intros;
+    try (constructor; auto; fail); auto.
+  - constructor; auto. induction H0 as [|p p' bs bs' [E Q] _ IH]; simpl; constructor;
     auto.
   - constructor. induction H; simpl; constructor; auto.
-  - eapply te_pick with (b' := (fst b', bind (snd b') k')); auto.
-    apply in_map_iff. exists b'. auto.
+  - eapply te_pick with (p' := (fst p', bind (snd p') k')); auto.
+    apply in_map_iff. exists p'. auto.
 Qed.
-Lemma co_left {A B B' : Type} T PG PS (PB : B → B' → Prop) (t : trace A) k t' :
-  (∀ a, co_tree T PG PS PB (k a) t') → co_tree T PG PS PB (bind t k) t'.
+Lemma co_left {A B B' : Type} T PG PS (PB : bool → B → B' → Prop) (t : trace A) k t' :
+  (∀ a, co_tree T PG PS PB true (k a) t') → co_tree T PG PS PB true (bind t k) t'.
 Proof.
   intros K. revert t. fix IH 1.
   intros [|a|u t|s bs]; simpl; auto; try (constructor; auto; fail).
-  constructor. induction bs as [|b bs IHb]; simpl; constructor; simpl; auto.
+  constructor. induction bs as [|p bs IHb]; simpl; constructor; simpl; auto.
 Qed.
-Lemma co_tmap {A A' B B' : Type} T T' PG PS (PA : A → A' → Prop) PG' PS'
-  (PB : B → B' → Prop) g g' gs gs' h h' t t' :
-  (∀ u u', PG u u' → PG' (g u) (g' u')) → (∀ s s', PS s s' → PS' (gs s) (gs' s')) →
-  (∀ a a', PA a a' → PB (h a) (h' a')) → (∀ u, open_top T u → open_top T' (g' u)) →
-  (∀ s, T s → T' (gs' s)) →
-  co_tree T PG PS PA t t' → co_tree T' PG' PS' PB (tmap g gs h t) (tmap g' gs' h' t').
+Lemma co_tmap {A A' B B' : Type} T T' PG PS (PA : bool → A → A' → Prop) PG' PS'
+  (PB : bool → B → B' → Prop) g g' gs gs' h h' b t t' :
+  (∀ i u u', PG i u u' → PG' i (g u) (g' u')) →
+  (∀ i s s', PS i s s' → PS' i (gs s) (gs' s')) →
+  (∀ i a a', PA i a a' → PB i (h a) (h' a')) →
+  (∀ u, open_top T u → open_top T' (g' u)) → (∀ s, T s → T' (gs' s)) →
+  co_tree T PG PS PA b t t' →
+  co_tree T' PG' PS' PB b (tmap g gs h t) (tmap g' gs' h' t').
 Proof.
-  intros H1 H2 H3 H4 H5. revert t t'. apply co_tree_rule; simpl; intros;
+  intros H1 H2 H3 H4 H5. revert b t t'. apply co_tree_rule; simpl; intros;
     try (constructor; auto; fail).
-  - constructor; auto. induction H0 as [|b b' bs bs' [E Q] _ IH]; simpl; constructor;
+  - constructor; auto. induction H0 as [|p p' bs bs' [E Q] _ IH]; simpl; constructor;
     auto.
   - constructor. induction H; simpl; constructor; auto.
-  - eapply te_pick with (b' := (fst b', tmap g' gs' h' (snd b'))); auto.
-    apply in_map_iff. exists b'. auto.
+  - eapply te_pick with (p' := (fst p', tmap g' gs' h' (snd p'))); auto.
+    apply in_map_iff. exists p'. auto.
 Qed.
 (** A change of the relations. The relation [QG] is about the guards of [t], and [QS] and
     [QA] are about its scrutinees and its leaves. *)
-Lemma co_tree_mono {A A' : Type} (T T' : shdw → Prop) PG PS (PA : A → A' → Prop)
-  PG' PS' (PB : A → A' → Prop) QG QS QA t t' :
-  (∀ u u', PG u u' → QG u → PG' u u') → (∀ s s', PS s s' → QS s → PS' s s') →
-  (∀ a a', PA a a' → QA a → PB a a') → (∀ s, T s → T' s) →
-  co_tree T PG PS PA t t' → trall QG QS QA t → co_tree T' PG' PS' PB t t'.
+Lemma co_tree_mono {A A' : Type} (T T' : shdw → Prop) PG PS (PA : bool → A → A' → Prop)
+  PG' PS' (PB : bool → A → A' → Prop) QG QS QA b t t' :
+  (∀ i u u', PG i u u' → QG u → PG' i u u') → (∀ i s s', PS i s s' → QS s → PS' i s s') →
+  (∀ i a a', PA i a a' → QA a → PB i a a') → (∀ s, T s → T' s) →
+  co_tree T PG PS PA b t t' → trall QG QS QA t → co_tree T' PG' PS' PB b t t'.
 Proof.
-  intros H1 H2 H3 H4. revert t t'.
+  intros H1 H2 H3 H4. revert b t t'.
   assert (∀ u, open_top T u → open_top T' u) as H5 by (intros [[]| | | |]; simpl; auto).
   apply (co_tree_rule _ _ _ _
-    (fun t t' => trall QG QS QA t → co_tree T' PG' PS' PB t t'));
+    (fun b t t' => trall QG QS QA t → co_tree T' PG' PS' PB b t t'));
     simpl; intros; try (constructor; intuition auto; fail).
   - destruct H6 as [Q1 Q2]. constructor; auto. clear Q1.
-    induction H0 as [|b b' bs bs' [E Q] _ IH]; simpl in *; constructor; intuition auto.
+    induction H0 as [|p p' bs bs' [E Q] _ IH]; simpl in *; constructor; intuition auto.
   - destruct H0 as [_ Q2]. constructor.
     induction H; simpl in *; constructor; intuition auto.
   - eapply te_pick; eauto.
@@ -435,29 +471,41 @@ Proof.
     simpl in *; try discriminate;
     rewrite ?andb_true_iff in *; rewrite ?S_some, ?rmax_some; intuition eauto.
 Qed.
+(** The shadow has no rank, and an unknown demand is above this node. *)
+Notation nr b := (late no_rank b).
+(** The value has a rank, or no unknown demand is above this node. *)
+Definition ranked (b : bool) (r : option nat) : Prop := b = true → r ≠ None.
+Lemma ranked_max b r r' : ranked b (rmax r r') ↔ ranked b r ∧ ranked b r'.
+Proof. unfold ranked. rewrite rmax_some. tauto. Qed.
+Lemma ranked_S b r : ranked b (option_map S r) ↔ ranked b r.
+Proof. unfold ranked. now rewrite S_some. Qed.
+Lemma ranked_others b m : ranked b (rk_comp (Others m)) → ranked b (rk_st m).
+Proof. intros H E. apply rk_others_some; auto. Qed.
 (** The comparison has the same answer on the 2 sides, when the abstract values have a
     rank. *)
-Lemma same_co_all R R2 :
-  (∀ c c', co_comp no_rank R c c' → ∀ d d', co_comp no_rank R2 d d' → rk_comp c' ≠ None →
-    rk_comp d' ≠ None → same_comp c d = same_comp c' d') ∧
-  (∀ c c', co_shdw no_rank R c c' → ∀ d d', co_shdw no_rank R2 d d' → rk_shdw c' ≠ None →
-    rk_shdw d' ≠ None → same_shdw c d = same_shdw c' d') ∧
-  (∀ c c', co_nv no_rank R c c' → ∀ d d', co_nv no_rank R2 d d' → rk_nv c' ≠ None →
-    rk_nv d' ≠ None → same_nv c d = same_nv c' d') ∧
-  (∀ c c', co_wvl no_rank R c c' → True) ∧
-  (∀ c c', co_vl no_rank R c c' → ∀ d d', co_vl no_rank R2 d d' → rk_vl c' ≠ None →
-    rk_vl d' ≠ None → same_vl c d = same_vl c' d') ∧
-  (∀ c c', co_vls no_rank R c c' → ∀ d d', co_vls no_rank R2 d d' → rk_vls c' ≠ None →
-    rk_vls d' ≠ None → same_vls c d = same_vls c' d') ∧
-  (∀ c c', co_st no_rank R c c' → ∀ d d', co_st no_rank R2 d d' → rk_st c' ≠ None →
-    rk_st d' ≠ None → same_st c d = same_st c' d').
+Lemma same_co_all b R R2 :
+  (∀ c c', co_comp (nr b) R c c' → ∀ d d', co_comp (nr b) R2 d d' →
+    ranked b (rk_comp c') → ranked b (rk_comp d') → same_comp c d = same_comp c' d') ∧
+  (∀ c c', co_shdw (nr b) R c c' → ∀ d d', co_shdw (nr b) R2 d d' →
+    ranked b (rk_shdw c') → ranked b (rk_shdw d') → same_shdw c d = same_shdw c' d') ∧
+  (∀ c c', co_nv (nr b) R c c' → ∀ d d', co_nv (nr b) R2 d d' →
+    ranked b (rk_nv c') → ranked b (rk_nv d') → same_nv c d = same_nv c' d') ∧
+  (∀ c c', co_wvl (nr b) R c c' → True) ∧
+  (∀ c c', co_vl (nr b) R c c' → ∀ d d', co_vl (nr b) R2 d d' →
+    ranked b (rk_vl c') → ranked b (rk_vl d') → same_vl c d = same_vl c' d') ∧
+  (∀ c c', co_vls (nr b) R c c' → ∀ d d', co_vls (nr b) R2 d d' →
+    ranked b (rk_vls c') → ranked b (rk_vls d') → same_vls c d = same_vls c' d') ∧
+  (∀ c c', co_st (nr b) R c c' → ∀ d d', co_st (nr b) R2 d d' →
+    ranked b (rk_st c') → ranked b (rk_st d') → same_st c d = same_st c' d').
 Proof.
+  assert (∀ s, nr b s → ranked b (rk_shdw s) → False) as Z.
+  { intros s [E H] Q. exact (Q E H). }
   co_induct; auto;
-    match goal with H : _ no_rank R2 _ _ |- _ => destruct H end;
-    try (repeat match goal with H : rk_comp (Others _) ≠ None |- _ =>
-      apply rk_others_some in H end; simpl; auto; fail); simpl in *; auto;
-    try contradiction; unfold no_rank in *; simpl in *; try contradiction;
-    rewrite ?S_some, ?rmax_some in *; try reflexivity;
+    match goal with H : _ (nr b) R2 _ _ |- _ => destruct H end;
+    try (exfalso; eapply Z; eauto; fail);
+    try (repeat match goal with H : ranked b (rk_comp (Others _)) |- _ =>
+      apply ranked_others in H end; simpl; auto; fail);
+    simpl in *; auto; rewrite ?ranked_S, ?ranked_max in *; try reflexivity;
     repeat match goal with H : _ ∧ _ |- _ => destruct H end;
     repeat match goal with K : ∀ d d', _ → _ → _ → _ = _ |- _ =>
       erewrite K by eassumption; clear K end; reflexivity.
@@ -489,30 +537,37 @@ Proof.
 Qed.
 (** The comparison of 2 abstract addresses is sound. It has the same answer, or it is not
     known because 1 address has no rank. *)
-Lemma acmp_co R a a' b b' : co_vl no_rank R a a' → co_vl no_rank R b b' →
-  acmp a' b' = acmp a b ∨ (acmp a' b' = None ∧ (rk_vl a' = None ∨ rk_vl b' = None)).
+Lemma acmp_co b R a a' d d' : co_vl (nr b) R a a' → co_vl (nr b) R d d' →
+  acmp a' d' = acmp a d ∨
+  (b = true ∧ acmp a' d' = None ∧ (rk_vl a' = None ∨ rk_vl d' = None)).
 Proof.
-  intros H K. pose proof (acmp_rank a' b') as AR.
+  intros H K. assert (ranked b (rk_vl a') → ranked b (rk_vl d') → acmp a' d' = acmp a d)
+    as X.
+  { intros Ea Eb.
+    destruct H as [? ? [E H]|? ? H|? ? H|? ? ? ? ? H|? ? ? H|];
+      try (exfalso; exact (Ea E H));
+      destruct K as [? ? [E' K]|? ? K|? ? K|? ? ? ? ? K|? ? ? K|];
+      try (exfalso; exact (Eb E' K)); try reflexivity; try (destruct H; reflexivity);
+      try (destruct K; reflexivity).
+    simpl in Ea, Eb.
+    assert (same_shdw s s0 = same_shdw s' s'0) as X.
+    { eapply (proj1 (proj2 (same_co_all b R R))); eauto. }
+    destruct H, K; cbn [acmp]; rewrite ?X; try reflexivity. simpl in Ea, Eb.
+    match goal with C1 : co_comp _ _ ?c ?c', C2 :
+      co_comp _ _ ?e ?e' |- _ = (if same_comp ?c ?e then _ else _) =>
+      replace (same_comp c e) with (same_comp c' e'); [reflexivity|symmetry];
+      apply (proj1 (same_co_all b R R) c c' C1 e e' C2); auto end. }
+  destruct b; [|left; apply X; discriminate].
+  pose proof (acmp_rank a' d') as AR.
   destruct (rk_vl a') as [i|] eqn:Ea;
-    [|right; destruct (acmp a' b') as [r|]; auto; destruct (AR r); congruence].
-  destruct (rk_vl b') as [j|] eqn:Eb;
-    [|right; destruct (acmp a' b') as [r|]; auto; destruct (AR r); congruence].
-  left. destruct H; try (simpl in Ea; unfold no_rank in *; congruence);
-    destruct K; try (simpl in Eb; unfold no_rank in *; congruence); try reflexivity;
-    try (match goal with Q : co_shdw _ _ _ _ |- _ => destruct Q; reflexivity end).
-  simpl in Ea, Eb.
-  assert (same_shdw s s0 = same_shdw s' s'0) as X.
-  { eapply (proj1 (proj2 (same_co_all R R))); eauto; congruence. }
-  destruct H, H0; cbn [acmp]; rewrite ?X; try reflexivity.
-  simpl in Ea, Eb.
-  match goal with C1 : co_comp _ _ ?c ?c', C2 :
-    co_comp _ _ ?d ?d' |- _ = (if same_comp ?c ?d then _ else _) =>
-    replace (same_comp c d) with (same_comp c' d'); [reflexivity|symmetry];
-    apply (proj1 (same_co_all R R) c c' C1 d d' C2); congruence end.
+    [|right; destruct (acmp a' d') as [r|]; auto; destruct (AR r); congruence].
+  destruct (rk_vl d') as [j|] eqn:Eb;
+    [|right; destruct (acmp a' d') as [r|]; auto; destruct (AR r); congruence].
+  left. apply X; intros _; discriminate.
 Qed.
 (** The address of an allocation, and the answer of a choice. *)
-Lemma new_at_co R m m' k : co_st no_rank R m m' →
-    co_vl no_rank R (new_at m k) (new_at m' k).
+Lemma new_at_co b R m m' k : co_st (nr b) R m m' →
+    co_vl (nr b) R (new_at m k) (new_at m' k).
 Proof.
   intros H. revert k. ind H; intros k; simpl; auto with cov.
 Qed.
@@ -520,8 +575,8 @@ Lemma new_at_rank m k : rk_vl (new_at m k) = None → rk_st m = None.
 Proof.
   revert k. induction m; intros k; simpl; rewrite ?rmax_none; try discriminate; eauto.
 Qed.
-Lemma pick_at_co R m m' k : co_st no_rank R m m' →
-    co_vl no_rank R (pick_at m k) (pick_at m' k).
+Lemma pick_at_co b R m m' k : co_st (nr b) R m m' →
+    co_vl (nr b) R (pick_at m k) (pick_at m' k).
 Proof.
   intros H. revert k. ind H; intros k; simpl; auto with cov.
   unfold vbool. destruct (ω k); auto with cov.
@@ -530,30 +585,31 @@ Qed.
 (** ** Reads of cells and variables *)
 
 (** The relation on the answers to a read of a cell. *)
-Definition co_answer R (r r' : ans) : Prop :=
+Definition co_answer b R (r r' : ans) : Prop :=
   match r', r with
-  | Known v', Known v => co_vl no_rank R v v'
-  | Wait s', _ => no_rank s' ∨ ∃ s, r = Wait s ∧ co_shdw no_rank R s s'
+  | Known v', Known v => co_vl (nr b) R v v'
+  | Wait s', _ => nr b s' ∨ ∃ s, r = Wait s ∧ co_shdw (nr b) R s s'
   | Wrong, Wrong => True | _, _ => False
   end.
 (** The search in a history is sound. *)
-Lemma walk_co R m m' a a' : co_st no_rank R m m' → co_vl no_rank R a a' →
-  co_answer R (walk m a) (walk m' a').
+Lemma walk_co b R m m' a a' : co_st (nr b) R m m' → co_vl (nr b) R a a' →
+  co_answer b R (walk m a) (walk m' a').
 Proof.
   intros H Ha.
   ind H; simpl; auto.
-  - left. unfold no_rank in *. simpl in *. now rewrite H.
-  - destruct (rk_shdw (Deref (st_ans c') a')) eqn:E; [|now left]. right.
-    eexists. split; [reflexivity|]. constructor; auto with cov.
-  - destruct (acmp_co R a a' _ _ Ha (new_at_co R m m' 0 H)) as [E|[E1 E2]].
+  - left. destruct H as [E H]. split; auto. unfold no_rank in *. simpl in *.
+    now rewrite H.
+  - right. eexists. split; [reflexivity|]. constructor; auto with cov.
+  - destruct (acmp_co b R a a' _ _ Ha (new_at_co b R m m' 0 H)) as [E|[E0 [E1 E2]]].
     + rewrite E. destruct (acmp a (new_at m 0)) as [[]|]; simpl; auto.
       right. eexists. split; [reflexivity|]. constructor; auto with cov.
-    + rewrite E1. left. unfold no_rank. simpl. rewrite S_none, !rmax_none.
+    + rewrite E1. left. split; auto. unfold no_rank. simpl. rewrite S_none, !rmax_none.
       destruct E2; auto. left. left. eapply new_at_rank; eauto.
-  - destruct (acmp_co R a a' a0 a'0 Ha H0) as [E|[E1 E2]].
+  - destruct (acmp_co b R a a' a0 a'0 Ha H0) as [E|[E0 [E1 E2]]].
     + rewrite E. destruct (acmp a a0) as [[]|]; simpl; auto.
       right. eexists. split; [reflexivity|]. constructor; auto with cov.
-    + rewrite E1. left. unfold no_rank. simpl. rewrite S_none, !rmax_none. tauto.
+    + rewrite E1. left. split; auto. unfold no_rank. simpl. rewrite S_none, !rmax_none.
+      tauto.
 Qed.
 (** The search for an address without a rank never finds a value. *)
 Lemma walk_top m a : rk_vl a = None →
@@ -567,39 +623,43 @@ Proof.
   induction m; simpl; auto; rewrite N; auto.
 Qed.
 (** A read of a cell is sound. *)
-Lemma look_co R m m' a a' : co_st no_rank R m m' → co_vl no_rank R a a' →
-  co_answer R (look m a) (look m' a').
+Lemma look_co b R m m' a a' : co_st (nr b) R m m' → co_vl (nr b) R a a' →
+  co_answer b R (look m a) (look m' a').
 Proof.
-  intros H Ha. pose proof (walk_co R m m' a a' H Ha) as W.
-  destruct Ha; simpl; auto; try exact I.
+  intros H Ha. pose proof (walk_co b R m m' a a' H Ha) as W.
+  destruct Ha as [v s' [E H0]| | | | |]; simpl; auto; try exact I.
   pose proof (walk_top m' (vl_sh s') H0) as N. destruct (walk m' (vl_sh s')) as [v'|s1|].
   - destruct N.
-  - simpl. auto.
+  - simpl. left. split; auto.
   - simpl in *. destruct v; auto.
 Qed.
 (** The state for the next yield. *)
-Lemma next_co R m m' : co_st no_rank R m m' →
+Lemma next_co b R m m' : co_st (nr b) R m m' →
   match next m' with
-  | Some m1' => ∃ m1, next m = Some m1 ∧ co_st no_rank R m1 m1'
-  | None => rk_st m' = None ∨ next m = None
+  | Some m1' => ∃ m1, next m = Some m1 ∧ co_st (nr b) R m1 m1'
+  | None => (b = true ∧ rk_st m' = None) ∨ next m = None
   end.
 Proof.
   intros H. ind H; simpl; eauto;
     match goal with |- match next ?x with _ => _ end => destruct (next x); auto end;
     rewrite ?rmax_none; intuition auto.
 Qed.
-Lemma resume_co R m m' : co_st no_rank R m m' → co_out no_rank R (resume m) (resume m').
+Lemma resume_co b R m m' : co_st (nr b) R m m' → co_out (nr b) R (resume m) (resume m').
 Proof.
-  intros H. pose proof (next_co R m m' H) as N. unfold resume.
+  intros H. pose proof (next_co b R m m' H) as N. unfold resume.
   destruct (next m') as [m1'|].
   - destruct N as (m1 & -> & N). split; simpl; auto. repeat constructor.
-  - destruct N as [N|N]; [|rewrite N; split; simpl; auto with cov].
-    split; [apply co_top|apply co_mtop]; exact (rk_others _ N).
+  - destruct N as [[E N]|N]; [|rewrite N; split; simpl; auto with cov].
+    split; [apply co_top|apply co_mtop]; exact (conj E (rk_others _ N)).
 Qed.
 (** The unrolling of a recursive value. *)
-Lemma unroll_co R v v' : co_vl no_rank R v v' → co_vl no_rank R (unroll v) (unroll v').
+Lemma late_su (T : shdw → Prop) b g k s : (∀ s, T s → T (su_shdw g k s)) → late T b s →
+  late T b (su_shdw g k s).
+Proof. intros H [E Hs]. split; auto. Qed.
+Lemma unroll_co b R v v' : co_vl (nr b) R v v' → co_vl (nr b) R (unroll v) (unroll v').
 Proof.
-  intros H. unfold unroll. eapply (co_su_all no_rank rank_su R R); [| |exact H]; simpl.
+  intros H. unfold unroll. eapply (co_su_all (nr b)) with (R := R); [| | |exact H]; simpl.
+  - intros g k s. apply late_su. apply rank_su.
   - intros k i. destruct (Nat.eqb i k); constructor; auto.
   - intros k a a' Ha. constructor; auto.
 Qed.
@@ -607,11 +667,11 @@ Qed.
 Definition co_opt {A A'} (P : A → A' → Prop) (o : option A) (o' : option A') : Prop :=
   match o, o' with Some a, Some a' => P a a' | None, _ => True | _, _ => False end.
 (** The value of a variable, a field, and the environment of a module. *)
-Lemma read_co R x σ σ' : co_nv no_rank R σ σ' →
-  co_opt (co_vl no_rank R) (read x σ) (read x σ').
+Lemma read_co b R x σ σ' : co_nv (nr b) R σ σ' →
+  co_opt (co_vl (nr b) R) (read x σ) (read x σ').
 Proof.
-  assert (∀ s, no_rank s → no_rank (Read s x)) as Z.
-  { intros s E. unfold no_rank in *. simpl. now rewrite E. }
+  assert (∀ s, nr b s → nr b (Read s x)) as Z.
+  { intros s [E0 E]. split; auto. unfold no_rank in *. simpl. now rewrite E. }
   intros H. ind H; simpl; auto with cov.
   - destruct (read x σ); simpl; auto. constructor; auto.
   - destruct (String.eqb x x0); auto. destruct H; simpl; auto. apply unroll_co; auto.
@@ -625,24 +685,59 @@ Lemma vlen_co T R vs vs' : co_vls T R vs vs' → vlen vs = vlen vs'.
 Proof. intros H. ind H; simpl; auto. Qed.
 Lemma to_nv_co T R v v' : co_vl T R v v' → co_opt (co_nv T R) (to_nv v) (to_nv v').
 Proof. destruct 1; simpl; auto with cov. destruct (to_nv v); simpl; auto with cov. Qed.
-Lemma co_oret {A A'} T PG PS (PA : A → A' → Prop) o o' : co_opt PA o o' →
-  co_tree T PG PS PA (oret o) (oret o').
+Lemma co_oret {A A'} T PG PS (PA : bool → A → A' → Prop) b o o' : co_opt (PA b) o o' →
+  co_tree T PG PS PA b (oret o) (oret o').
 Proof. destruct o, o'; simpl; intros; try contradiction; constructor; auto. Qed.
 (** The demand of a value. *)
 Lemma isopen_co T R u u' : co_vl T R u u' → open_top T u' ∨ isopen u = isopen u'.
 Proof.
   destruct 1; simpl; auto; destruct H; simpl; auto; destruct H; simpl; auto.
 Qed.
-Lemma demand_co {A A' : Type} T R (PA : A → A' → Prop) u u' t t' : co_vl T R u u' →
-  co_tr T R PA t t' → co_tr T R PA (demand u t) (demand u' t').
+Lemma demand_co {A A' : Type} T R (PA : bool → A → A' → Prop) b u u' t t' :
+  co_vl (late T b) R u u' → co_tr T R PA b t t' →
+  co_tr T R PA b (demand u t) (demand u' t').
 Proof.
-  intros Hu Ht. unfold demand. destruct (isopen_co T R u u' Hu) as [O| ->].
-  - destruct (isopen u), (isopen u'); try (constructor; auto; fail); auto.
+  intros Hu Ht. unfold demand. destruct (isopen_co _ R u u' Hu) as [O| ->].
+  - assert (b = true) as -> by (destruct u' as [[]| | | |]; simpl in O; try contradiction;
+      apply O).
+    destruct (isopen u), (isopen u'); try (constructor; auto; fail); auto.
+    apply te_skip; [destruct u' as [[]| | | |]; simpl in *; try contradiction; apply O|].
+    exact Ht.
   - destruct (isopen u'); auto. constructor; auto.
 Qed.
-Lemma demand_left {A A' : Type} T PG PS (PA : A → A' → Prop) u t t' :
-  co_tree T PG PS PA t t' → co_tree T PG PS PA (demand u t) t'.
+Lemma demand_left {A A' : Type} T PG PS (PA : bool → A → A' → Prop) u t t' :
+  co_tree T PG PS PA true t t' → co_tree T PG PS PA true (demand u t) t'.
 Proof. unfold demand. destruct (isopen u); auto. constructor. auto. Qed.
+(** The relations on the types grow after an unknown demand. *)
+Lemma late_mono T R b b' : (b = true → b' = true) →
+  (∀ c c', co_comp (late T b) R c c' → co_comp (late T b') R c c') ∧
+  (∀ c c', co_shdw (late T b) R c c' → co_shdw (late T b') R c c') ∧
+  (∀ c c', co_nv (late T b) R c c' → co_nv (late T b') R c c') ∧
+  (∀ c c', co_wvl (late T b) R c c' → co_wvl (late T b') R c c') ∧
+  (∀ c c', co_vl (late T b) R c c' → co_vl (late T b') R c c') ∧
+  (∀ c c', co_vls (late T b) R c c' → co_vls (late T b') R c c') ∧
+  (∀ c c', co_st (late T b) R c c' → co_st (late T b') R c c').
+Proof.
+  intros L. assert (∀ s, late T b s → late T b' s) as K by (intros s [E H]; split; auto).
+  destruct (co_mono_all _ _ R R K) as (A1 & A2 & A3 & A4 & A5 & A6 & A7).
+  repeat match goal with |- _ ∧ _ => split end; auto.
+Qed.
+Lemma late_grows T R :
+  grows (fun i => co_shdw (late T i) R) ∧ grows (fun i => co_nv (late T i) R) ∧
+  grows (fun i => co_wvl (late T i) R) ∧ grows (fun i => co_vl (late T i) R) ∧
+  grows (fun i => co_vls (late T i) R) ∧ grows (fun i => co_st (late T i) R) ∧
+  grows (co_outs T R).
+Proof.
+  repeat match goal with |- _ ∧ _ => split end; intros i a a' H;
+    destruct (late_mono T R i true ltac:(auto)) as (A1 & A2 & A3 & A4 & A5 & A6 & A7);
+    try (destruct H; split); auto.
+Qed.
+(** The same for traces with 1 of these relations on the leaves. *)
+Lemma late_up {A A' : Type} T R (PA : bool → A → A' → Prop) b b' t t' : grows PA →
+  (b = true → b' = true) → co_tr T R PA b t t' → co_tr T R PA b' t t'.
+Proof.
+  destruct (late_grows T R) as (G1 & _ & _ & G2 & _). intros. eapply co_up; eauto.
+Qed.
 
 (** ** Linking *)
 
@@ -650,13 +745,13 @@ Proof. unfold demand. destruct (isopen u); auto. constructor. auto. Qed.
     only the shadow [top] as a top value. The other inputs can have each shadow
     without a rank. *)
 Definition en_co (en en' : nv → st → body → trace (vl * st)) : Prop :=
-  ∀ R σ σ' m m' b b', (R 0 0 : Prop) → co_nv no_rank R σ σ' → co_st no_rank R m m' →
+  ∀ i R σ σ' m m' b b', (R 0 0 : Prop) → co_nv (nr i) R σ σ' → co_st (nr i) R m m' →
     co_body b b' →
-    co_tr no_rank R (co_out no_rank R) (en σ m b) (en' σ' m' b').
+    co_tr no_rank R (co_outs no_rank R) i (en σ m b) (en' σ' m' b').
 Definition lk_co (lk lk' : nv → st → vl → trace vl) : Prop :=
-  ∀ R σ σ' m m' v v', (R 0 0 : Prop) → co_nv no_rank R σ σ' → co_st no_rank R m m' →
-    co_vl is_top R v v' →
-    co_tr no_rank R (co_vl no_rank R) (lk σ m v) (lk' σ' m' v').
+  ∀ i R σ σ' m m' v v', (R 0 0 : Prop) → co_nv (nr i) R σ σ' → co_st (nr i) R m m' →
+    co_vl (late is_top i) R v v' →
+    co_tr no_rank R (fun i => co_vl (nr i) R) i (lk σ m v) (lk' σ' m' v').
 
 (** The top value and the top state are sound for each value and each state. *)
 Lemma co_any T R s c : T s → T (Ans c) → ∀ p, co_out T R p (vl_sh s, st_ans c).
@@ -677,25 +772,27 @@ Proof.
   destruct (_ && _)%bool; [right; eauto|].
   destruct IH as [IH|(b & H1 & H2)]; [auto|right; eauto].
 Qed.
-Lemma branch_left {A A' : Type} T PG PS (PA : A → A' → Prop) v bs t' :
-  Forall (fun b => co_tree T PG PS PA (snd b) t') bs →
-    co_tree T PG PS PA (branch v bs) t'.
+Lemma branch_left {A A' : Type} T PG PS (PA : bool → A → A' → Prop) v bs t' :
+  Forall (fun p => co_tree T PG PS PA true (snd p) t') bs →
+    co_tree T PG PS PA true (branch v bs) t'.
 Proof.
   intros F. destruct v; simpl; try constructor; auto.
-  destruct (sel_in c (vlen vs) bs) as [->|(b & H & ->)]; [constructor|].
+  destruct (sel_in c (vlen vs) bs) as [->|(p & H & ->)]; [constructor|].
   rewrite Forall_forall in F. auto.
 Qed.
-Lemma branch_co {A A' : Type} T R (PA : A → A' → Prop) v v' bs bs' : co_vl T R v v' →
-  Forall2 (fun b b' => fst b = fst b' ∧ co_tr T R PA (snd b) (snd b')) bs bs' →
-  co_tr T R PA (branch v bs) (branch v' bs').
+Lemma branch_co {A A' : Type} T R (PA : bool → A → A' → Prop) b v v' bs bs' :
+  co_vl (late T b) R v v' →
+  Forall2 (fun p p' => fst p = fst p' ∧ co_tr T R PA b (snd p) (snd p')) bs bs' →
+  co_tr T R PA b (branch v bs) (branch v' bs').
 Proof.
-  intros Hv F. destruct Hv; try (constructor; auto; fail).
-  - apply branch_left, Forall_forall. intros b Hb.
-    destruct (F2_left _ _ _ F b Hb) as (b' & H1 & _ & H2).
+  intros Hv F.
+  destruct Hv as [v s' [-> H]| | | |c vs vs' H|]; try (constructor; auto; fail).
+  - apply branch_left, Forall_forall. intros p Hp.
+    destruct (F2_left _ _ _ F p Hp) as (p' & H1 & _ & H2).
     eapply te_pick; eauto.
   - simpl. rewrite <- (vlen_co _ _ _ _ H). generalize (vlen vs). intros n.
-    induction F as [|[[c1 n1] t] [p t'] bs bs' [E K] F IH]; simpl; [constructor|].
-    simpl in E, K. subst p. destruct (_ && _)%bool; auto.
+    induction F as [|[[c1 n1] t] [q t'] bs bs' [E K] F IH]; simpl; [constructor|].
+    simpl in E, K. subst q. destruct (_ && _)%bool; auto.
 Qed.
 
 Section link.
@@ -704,152 +801,233 @@ Section link.
   Context (R : loc → loc → Prop) (R0 : R 0 0).
 
   (** The 4 operations that linking does on a shadow. *)
-  Lemma ap_co f f' a a' m m' : co_vl no_rank R f f' → co_vl no_rank R a a' →
-      co_st no_rank R m m' →
-    co_tr no_rank R (co_out no_rank R) (ap en f a m) (ap en' f' a' m').
+  Lemma ap_co b f f' a a' m m' : co_vl (nr b) R f f' → co_vl (nr b) R a a' →
+      co_st (nr b) R m m' →
+    co_tr no_rank R (co_outs no_rank R) b (ap en f a m) (ap en' f' a' m').
   Proof.
-    intros Hf Ha Hm. destruct Hf; try (constructor; fail).
-    - simpl. apply co_tree_all, co_any; unfold no_rank in *; simpl; now rewrite H.
+    intros Hf Ha Hm. destruct Hf as [f s' [-> H]| | | | |]; try (constructor; fail).
+    - simpl. apply co_tree_all, co_any; split; auto; unfold no_rank in *; simpl;
+        now rewrite H.
     - constructor. split; simpl; auto 7 with cov.
     - simpl. apply Hen; auto with cov.
   Qed.
-  Lemma rd_co x v v' : co_vl no_rank R v v' →
-      co_tr no_rank R (co_vl no_rank R) (rd x v) (rd x v').
+  Lemma rd_co b x v v' : co_vl (nr b) R v v' →
+      co_tr no_rank R (fun i => co_vl (nr i) R) b (rd x v) (rd x v').
   Proof.
-    intros H. destruct H; try (constructor; fail).
-    - simpl. apply co_tree_all. intros a. constructor. unfold no_rank in *. simpl.
-      now rewrite H.
+    intros H. destruct H as [v s' [-> H]|? ? H| | | |]; try (constructor; fail).
+    - simpl. apply co_tree_all. intros a. constructor. split; auto.
+      unfold no_rank in *. simpl. now rewrite H.
     - simpl. apply co_oret, read_co, H.
     - constructor. auto with cov.
   Qed.
-  Lemma ds_co c i v v' : co_vl no_rank R v v' →
-      co_tr no_rank R (co_vl no_rank R) (ds c i v) (ds c i v').
+  Lemma ds_co b c i v v' : co_vl (nr b) R v v' →
+      co_tr no_rank R (fun i => co_vl (nr i) R) b (ds c i v) (ds c i v').
   Proof.
-    intros H. destruct H; try (constructor; fail).
-    - simpl. apply co_tree_all. intros a. constructor. unfold no_rank in *. simpl.
-      now rewrite H.
+    intros H. destruct H as [v s' [-> H]| | | |c0 vs vs' H|]; try (constructor; fail).
+    - simpl. apply co_tree_all. intros a. constructor. split; auto.
+      unfold no_rank in *. simpl. now rewrite H.
     - constructor. auto with cov.
     - simpl. destruct (String.eqb c c0); [|constructor]. apply co_oret, vnth_co, H.
   Qed.
-  Lemma dr_co m m' a a' : co_st no_rank R m m' → co_vl no_rank R a a' →
-    co_tr no_rank R (co_vl no_rank R) (dr m a) (dr m' a').
+  Lemma dr_co b m m' a a' : co_st (nr b) R m m' → co_vl (nr b) R a a' →
+    co_tr no_rank R (fun i => co_vl (nr i) R) b (dr m a) (dr m' a').
   Proof.
-    intros Hm Ha. pose proof (look_co R m m' a a' Hm Ha) as L. unfold dr.
+    intros Hm Ha. pose proof (look_co b R m m' a a' Hm Ha) as L. unfold dr.
     destruct (look m' a') as [v'|s'|]; simpl in L.
     - destruct (look m a); try contradiction. now constructor.
-    - destruct L as [L|(s & -> & L)]; [apply co_tree_all; intros; now constructor|].
-      constructor. auto with cov.
+    - destruct L as [[-> L]|(s & -> & L)];
+        [apply co_tree_all; intros; now constructor|]. constructor. auto with cov.
     - destruct (look m a); try contradiction. constructor.
   Qed.
 
-  Context (σ0 σ0' : nv) (m0 m0' : st).
-  Context (Hσ : co_nv no_rank R σ0 σ0') (Hm : co_st no_rank R m0 m0').
+  Context (σ0 σ0' : nv) (m0 m0' : st) (b : bool).
+  Context (Hσ : co_nv (nr b) R σ0 σ0') (Hm : co_st (nr b) R m0 m0').
   (** Linking into a recursive value. The 2 sides select different fresh names, so the
       relation on names gets 1 more pair. *)
-  Lemma mu_co v v' : co_vl is_top R v v' →
-    co_tr no_rank R (co_wvl no_rank R) (link_wvl en lk σ0 m0 (wvl_mu v))
+  Lemma mu_co v v' : co_vl (late is_top b) R v v' →
+    co_tr no_rank R (fun i => co_wvl (nr i) R) b (link_wvl en lk σ0 m0 (wvl_mu v))
       (link_wvl en' lk' σ0' m0' (wvl_mu v')).
   Proof.
     intros Hv. cbn [link_wvl]. set (ℓ := fresh σ0 m0 v). set (ℓ' := fresh σ0' m0' v').
     set (R1 := fun a a' => (R a a' ∧ a ≠ ℓ ∧ a' ≠ ℓ') ∨ (a = ℓ ∧ a' = ℓ')).
     assert (∀ a a', R a a' → a < ℓ → a' < ℓ' → R1 a a') as X.
     { intros a a' H1 H2 H3. left. repeat split; auto; lia. }
-    assert (co_tr no_rank R1 (co_vl no_rank R1) (lk σ0 m0 (su_vl (op ℓ) 0 v))
+    assert (co_tr no_rank R1 (fun i => co_vl (nr i) R1) b (lk σ0 m0 (su_vl (op ℓ) 0 v))
       (lk' σ0' m0' (su_vl (op ℓ') 0 v'))) as L.
     { apply Hlk; [left; unfold ℓ, ℓ', fresh; auto| | |].
-      3:{ eapply (co_su_all is_top top_su R1 R1).
+      3:{ eapply (co_su_all (late is_top b)) with (R := R1).
+          - intros g k s. apply late_su, top_su.
           - intros k i. simpl. destruct (Nat.eqb i k); constructor. right. auto.
           - intros k a a' Ha. constructor. exact Ha.
-          - eapply (co_mono_all is_top is_top R R1); auto.
+          - eapply (co_mono_all (late is_top b) (late is_top b) R R1); auto.
             intros a a' H1 H2 H3. apply X; auto; unfold ℓ, ℓ', fresh; lia. }
-      all: eapply (co_mono_all no_rank no_rank R R1); auto;
+      all: eapply (co_mono_all (nr b) (nr b) R R1); auto;
         intros a a' H1 H2 H3; apply X; auto; unfold ℓ, ℓ', fresh; lia. }
-    eapply co_bind with (PA := co_vl no_rank R1).
+    assert (∀ i g k s, nr i s → nr i (su_shdw g k s)) as Sn
+      by (intros i g k s; apply late_su, rank_su).
+    eapply co_bind with (PA := fun i => co_vl (nr i) R1).
     - assert (∀ a a', R1 a a' → R (kap ℓ a) (kap ℓ' a')) as Y.
       { intros a a' [(H1 & H2 & H3)|[-> ->]]; unfold kap; [|now rewrite !Nat.eqb_refl].
         apply Nat.eqb_neq in H2, H3. now rewrite H2, H3. }
       unfold killg. eapply co_tmap; [| | | | |exact L].
-      1,2: intros u u' Hu; eapply (co_su_all no_rank rank_su R1 R); [| |exact Hu]; simpl;
+      1,2: intros i u u' Hu; eapply (co_su_all (nr i) (Sn i) R1 R); [| |exact Hu]; simpl;
         constructor; auto.
       + auto.
       + intros u. apply open_su. intros s. apply rank_su.
       + intros s. apply rank_su.
-    - intros w w' Hw. constructor. constructor.
-      eapply (co_su_all no_rank rank_su R1 R); [| |exact Hw]; simpl.
+    - intros i w w' _ Hw. constructor. constructor.
+      eapply (co_su_all (nr i) (Sn i) R1 R); [| |exact Hw]; simpl.
       + constructor.
       + intros k a a' Ha. destruct Ha as [(H1 & H2 & H3)|[-> ->]];
           [|rewrite !Nat.eqb_refl; constructor].
         apply Nat.eqb_neq in H2, H3. rewrite H2, H3. constructor. auto.
   Qed.
 
+  (** Move the hypotheses about the values to the node [j]. *)
+  Ltac move_to j := repeat match goal with
+    | H : co_out (nr ?i) _ _ _ |- _ => destruct H; cbn [fst snd] in *
+    | H : ?P |- _ => match P with
+      | co_nv (nr ?i) _ _ _ => tryif constr_eq i j then fail else
+          apply (proj1 (proj2 (proj2 (late_mono no_rank R i j ltac:(auto 9))))) in H
+      | co_wvl (nr ?i) _ _ _ => tryif constr_eq i j then fail else
+          apply (proj1 (proj2 (proj2 (proj2 (late_mono no_rank R i j ltac:(auto 9))))))
+            in H
+      | co_vl (nr ?i) _ _ _ => tryif constr_eq i j then fail else
+          apply (proj1 (proj2 (proj2 (proj2 (proj2 (late_mono no_rank R i j
+            ltac:(auto 9))))))) in H
+      | co_vls (nr ?i) _ _ _ => tryif constr_eq i j then fail else
+          apply (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 (late_mono no_rank R i j
+            ltac:(auto 9)))))))) in H
+      | co_st (nr ?i) _ _ _ => tryif constr_eq i j then fail else
+          apply (proj2 (proj2 (proj2 (proj2 (proj2 (proj2 (late_mono no_rank R i j
+            ltac:(auto 9)))))))) in H
+      end end.
+  (** The rule for a sequence, when an unknown demand can come between the 2 parts. *)
+  Lemma bind_up {A A' B B'} (PA : bool → A → A' → Prop) (PB : bool → B → B' → Prop)
+    i j t t' k k' : grows PA → co_tr no_rank R PA i t t' → (i = true → j = true) →
+    (∀ l a a', (j = true → l = true) → PA l a a' →
+      co_tr no_rank R PB l (k a) (k' a')) →
+    co_tr no_rank R PB j (bind t k) (bind t' k').
+  Proof. intros G H L K. eapply co_bind; [|exact K]. eapply late_up; eauto. Qed.
+
   (** Linking into each type is sound. *)
   Lemma link_all :
-    (∀ c c', co_comp is_top R c c' → co_tr no_rank R (co_out no_rank R)
+    (∀ c c', co_comp (late is_top b) R c c' → co_tr no_rank R (co_outs no_rank R) b
       (link_comp en lk σ0 m0 c) (link_comp en' lk' σ0' m0' c')) ∧
-    (∀ c c', co_shdw is_top R c c' → co_tr no_rank R (co_vl no_rank R)
+    (∀ c c', co_shdw (late is_top b) R c c' → co_tr no_rank R (fun i => co_vl (nr i) R) b
       (link_shdw en lk σ0 m0 c) (link_shdw en' lk' σ0' m0' c')) ∧
-    (∀ c c', co_nv is_top R c c' → co_tr no_rank R (co_nv no_rank R)
+    (∀ c c', co_nv (late is_top b) R c c' → co_tr no_rank R (fun i => co_nv (nr i) R) b
       (link_nv en lk σ0 m0 c) (link_nv en' lk' σ0' m0' c')) ∧
-    (∀ c c', co_wvl is_top R c c' → co_tr no_rank R (co_wvl no_rank R)
+    (∀ c c', co_wvl (late is_top b) R c c' → co_tr no_rank R (fun i => co_wvl (nr i) R) b
       (link_wvl en lk σ0 m0 c) (link_wvl en' lk' σ0' m0' c')) ∧
-    (∀ c c', co_vl is_top R c c' → co_tr no_rank R (co_vl no_rank R)
+    (∀ c c', co_vl (late is_top b) R c c' → co_tr no_rank R (fun i => co_vl (nr i) R) b
       (link_vl en lk σ0 m0 c) (link_vl en' lk' σ0' m0' c')) ∧
-    (∀ c c', co_vls is_top R c c' → co_tr no_rank R (co_vls no_rank R)
+    (∀ c c', co_vls (late is_top b) R c c' → co_tr no_rank R (fun i => co_vls (nr i) R) b
       (link_vls en lk σ0 m0 c) (link_vls en' lk' σ0' m0' c')) ∧
-    (∀ c c', co_st is_top R c c' → co_tr no_rank R (co_st no_rank R)
+    (∀ c c', co_st (late is_top b) R c c' → co_tr no_rank R (fun i => co_st (nr i) R) b
       (link_st en lk σ0 m0 c) (link_st en' lk' σ0' m0' c')).
   Proof.
-    assert (∀ T PG PS A A' B B' (PA : A → A' → Prop) (PB : B → B' → Prop) t t' k k',
-      co_tree T PG PS PA t t' → (∀ a a', PA a a' → co_tree T PG PS PB (k a) (k' a')) →
-      co_tree T PG PS PB (bind t k) (bind t' k')) as Bd
-      by (intros; eapply co_bind; eauto).
+    pose proof (late_grows no_rank R) as (_ & G1 & G2 & G3 & G4 & G5 & G6).
+    assert (∀ s, late is_top b s → b = true ∧ s = top) as Z by (intros s H; exact H).
     co_induct; try (apply mu_co; assumption); cbn -[ap ds dr resume to_nv];
       repeat match goal with
-      | |- co_tree _ _ _ _ (bind _ _) (bind _ _) => eapply Bd; [eassumption|]; intros
-      | H : is_top _ |- _ => red in H; try injection H as H; subst
-      | |- context [let (_, _) := ?p in _] => destruct p
+      | |- co_tree _ _ _ _ _ (bind _ _) (bind _ _) =>
+        eapply bind_up; [|eassumption|solve [auto 9]|]; [assumption|]; intros;
+        cbv beta in *
       | H : co_out _ _ _ _ |- _ => destruct H; cbn [fst snd] in *
-      end; auto using ap_co, rd_co, ds_co, dr_co;
-      try (constructor; auto using new_at_co, pick_at_co, resume_co with cov; fail).
+      | |- context [let (_, _) := ?p in _] => destruct p
+      end;
+      try (match goal with |- co_tree _ _ _ _ ?j _ _ => move_to j end;
+        auto using ap_co, rd_co, ds_co, dr_co;
+        constructor; cbv beta;
+        auto using new_at_co, pick_at_co, resume_co with cov; fail).
     - constructor. split; simpl; auto with cov.
-    - simpl. apply co_tree_all. intros a. now constructor.
+    - match goal with H : late is_top b _ |- _ => apply Z in H as [Eb ->]; rewrite Eb end.
+      apply co_tree_all. intros a. constructor. now split.
     - apply co_oret, to_nv_co. assumption.
-    - simpl. apply co_tree_all. intros a. now constructor.
-    - simpl. apply co_tree_all. intros a. now constructor.
-  Qed.
-
-  (** Linking into a trace is sound. *)
-  Lemma link_tr_co t t' : co_tr is_top R (co_out is_top R) t t' →
-    co_tr no_rank R (co_out no_rank R) (link_tr en lk σ0 m0 t)
-      (link_tr en' lk' σ0' m0' t').
-  Proof.
-    destruct link_all as (_ & Ls & _ & _ & Lv & _ & Lm).
-    revert t t'. apply co_tree_rule; cbn [link_tr].
-    - constructor.
-    - intros [v m] [v' m'] [H1 H2]. simpl in H1, H2. eapply co_bind; [apply Lv, H1|].
-      intros. eapply co_bind; [apply Lm, H2|]. intros. constructor. split; auto.
-    - intros u u' t t' Hu Ht. eapply co_bind; [apply Lv, Hu|]. intros.
-      apply demand_co; auto.
-    - intros s s' bs bs' Hs F. eapply co_bind; [apply Ls, Hs|]. intros v v' Hv.
-      apply branch_co; auto.
-      induction F as [|b b' bs bs' [E K] _ IH]; simpl; constructor; auto.
-    - intros u t t' Ht. apply co_left. intros a. apply demand_left, Ht.
-    - intros s bs t' F. apply co_left. intros a. apply branch_left, Forall_map, F.
-    - intros u' t t' Hu Ht.
-      destruct u' as [[|s| ]|s| | |]; simpl in Hu; try contradiction; red in Hu;
-        subst s; simpl; apply te_skip; auto; reflexivity.
-    - intros s' bs' b' t -> Hb Ht. simpl.
-      eapply te_pick with (b' := (fst b', link_tr en' lk' σ0' m0' (snd b')));
-        [reflexivity|apply in_map_iff; eauto|exact Ht].
+    - match goal with H : late is_top b _ |- _ => apply Z in H as [Eb ->]; rewrite Eb end.
+      apply co_tree_all. intros a. constructor. now split.
+    - match goal with H : late is_top b _ |- _ =>
+        apply Z in H as [Eb E]; injection E as ->; rewrite Eb end.
+      apply co_tree_all. intros a. constructor. now split.
   Qed.
 End link.
 
+(** Linking into a trace is sound. *)
+Lemma link_tr_co en en' lk lk' R σ0 σ0' m0 m0' b t t' : en_co en en' → lk_co lk lk' →
+  (R 0 0 : Prop) → co_nv (nr b) R σ0 σ0' → co_st (nr b) R m0 m0' →
+  co_tr is_top R (co_outs is_top R) b t t' →
+  co_tr no_rank R (co_outs no_rank R) b (link_tr en lk σ0 m0 t)
+    (link_tr en' lk' σ0' m0' t').
+Proof.
+  intros Hen Hlk R0 Hσ Hm H. revert b t t' H Hσ Hm.
+  pose proof (late_grows no_rank R) as (_ & _ & _ & G3 & _ & G5 & G6).
+  assert (∀ b, co_nv (nr b) R σ0 σ0' → co_st (nr b) R m0 m0' →
+    co_nv (nr true) R σ0 σ0' ∧ co_st (nr true) R m0 m0') as Up.
+  { intros b H1 H2. destruct (late_mono no_rank R b true ltac:(auto))
+      as (_ & _ & A & _ & _ & _ & B). auto. }
+  apply (co_tree_rule _ _ _ _ (fun b t t' => co_nv (nr b) R σ0 σ0' →
+    co_st (nr b) R m0 m0' → co_tr no_rank R (co_outs no_rank R) b
+      (link_tr en lk σ0 m0 t) (link_tr en' lk' σ0' m0' t'))); cbn [link_tr].
+  - constructor.
+  - intros b [v m] [v' m'] [H1 H2] Hσ Hm. simpl in H1, H2.
+    destruct (link_all _ _ _ _ Hen Hlk R R0 _ _ _ _ b Hσ Hm)
+      as (_ & _ & _ & _ & Lv & _ & Lm).
+    eapply co_bind; [apply Lv, H1|].
+    intros i a a' L Ha.
+    eapply co_bind; [eapply late_up; [exact G5|exact L|apply Lm, H2]|].
+    intros j c c' L' Hc. constructor. split; auto.
+    now apply (late_mono no_rank R i j L').
+  - intros b u u' t t' Hu Ht Hσ Hm.
+    destruct (link_all _ _ _ _ Hen Hlk R R0 _ _ _ _ b Hσ Hm) as (_ & _ & _ & _ & Lv & _).
+    eapply co_bind; [apply Lv, Hu|]. intros i a a' L Ha.
+    apply demand_co; auto. eapply late_up; [exact G6|exact L|auto].
+  - intros b s s' bs bs' Hs F Hσ Hm.
+    destruct (link_all _ _ _ _ Hen Hlk R R0 _ _ _ _ b Hσ Hm) as (_ & Ls & _).
+    eapply co_bind; [apply Ls, Hs|]. intros i v v' L Hv. apply branch_co; auto.
+    induction F as [|p p' bs bs' [E K] _ IH]; simpl; constructor; auto. split; auto.
+    eapply late_up; [exact G6|exact L|auto].
+  - intros u t t' Ht Hσ Hm. apply co_left. intros a. apply demand_left. auto.
+  - intros s bs t' F Hσ Hm. apply co_left. intros a. apply branch_left, Forall_map.
+    eapply Forall_impl; [|exact F]. simpl. auto.
+  - intros b u' t t' Hu Ht Hσ Hm. destruct (Up b Hσ Hm).
+    destruct u' as [[|s| ]|s| | |]; simpl in Hu; try contradiction; red in Hu;
+      subst s; simpl; apply te_skip; auto; reflexivity.
+  - intros s' bs' p' t -> Hp Ht Hσ Hm. simpl.
+    eapply te_pick with (p' := (fst p', link_tr en' lk' σ0' m0' (snd p')));
+      [reflexivity|apply in_map_iff; eauto|auto].
+Qed.
+
 (** ** The abstract linking *)
 
+(** The trace without its guards. After an unknown demand, a guard gives no
+    information. *)
+Fixpoint bare {A} (t : trace A) : trace A :=
+  match t with
+  | Guard _ t => bare t | Match s bs => Match s (map (fun b => (fst b, bare (snd b))) bs)
+  | _ => t
+  end.
+Lemma bare_co {A A' : Type} T PG PS (PA : bool → A → A' → Prop) b t t' :
+  co_tree T PG PS PA b t t' → b = true → co_tree T PG PS PA true t (bare t').
+Proof.
+  revert b t t'. apply (co_tree_rule _ _ _ _
+    (fun b t t' => b = true → co_tree T PG PS PA true t (bare t'))); simpl; intros; subst;
+    try (constructor; auto; fail); auto.
+  - constructor; auto. induction H0 as [|p p' bs bs' [E Q] _ IH]; simpl; constructor;
+    auto.
+  - constructor. eapply Forall_impl; [|exact H]. simpl. auto.
+  - eapply te_pick with (p' := (fst p', bare (snd p'))); auto. apply in_map_iff. eauto.
+Qed.
+(** An unknown demand before the trace [t]. *)
+Definition unknown {A} (t : trace A) : trace A := Guard (vl_sh top) (bare t).
+Lemma unknown_co {A A' : Type} PG PS (PA : bool → A → A' → Prop) (T : shdw → Prop) b
+  t t' : T top → co_tree T PG PS PA true t t' → co_tree T PG PS PA b t (unknown t').
+Proof. intros H Ht. apply te_skip; [exact H|]. eapply bare_co; eauto. Qed.
 (** The abstract trace that is sound for each trace. *)
-Definition any_run : trace (vl * st) := Ret (vl_sh top, st_ans top_c).
+Definition any_run : trace (vl * st) := unknown (Ret (vl_sh top, st_ans top_c)).
 (** The abstract linking into a body and into a value, with the fuel [N]. It is the
-    linking of [State], but without fuel the result is the top value. *)
+    linking of [State], but without fuel the result is an unknown demand and then the top
+    value. *)
 Fixpoint linkb_t (N : nat) : nv → st → body → trace (vl * st) :=
   match N with
   | 0 => fun _ _ _ => any_run
@@ -857,31 +1035,35 @@ Fixpoint linkb_t (N : nat) : nv → st → body → trace (vl * st) :=
   end
 with linkv_t (N : nat) : nv → st → vl → trace vl :=
   match N with
-  | 0 => fun _ _ _ => Ret (vl_sh top)
+  | 0 => fun _ _ _ => unknown (Ret (vl_sh top))
   | S N => fun σ m v => link_vl (linkb_t N) (linkv_t N) σ m v
   end.
 (** The bodies of 2 closures are related for each relation on names. *)
-Lemma body_co (R : loc → loc → Prop) b b' n N : R 0 0 → co_body b b' →
-  co_tr is_top R (co_out is_top R) (b n) (b' N).
+Lemma body_co (R : loc → loc → Prop) i b b' n N : R 0 0 → co_body b b' →
+  co_tr is_top R (co_outs is_top R) i (b n) (b' N).
 Proof.
-  intros H0 H. eapply co_tree_mono; [| | | |exact (H n N)|apply trall_all]; auto.
-  - intros u u' Hu _. eapply (co_mono_all is_top is_top dead_pair R); [auto|exact Hu|].
+  intros H0 H. apply late_up with (b := false); [apply late_grows|discriminate|].
+  eapply co_tree_mono; [| | | |exact (H n N)|apply trall_all]; auto.
+  - intros j u u' Hu _.
+    eapply (co_mono_all (late is_top j) _ dead_pair R); [auto|exact Hu|].
     now intros ? ? [-> ->].
-  - intros u u' Hu _. eapply (co_mono_all is_top is_top dead_pair R); [auto|exact Hu|].
+  - intros j u u' Hu _.
+    eapply (co_mono_all (late is_top j) _ dead_pair R); [auto|exact Hu|].
     now intros ? ? [-> ->].
-  - intros u u' [Hu Hm] _. split; (eapply (co_mono_all is_top is_top dead_pair R);
-    [auto|eassumption|]);
+  - intros j u u' [Hu Hm] _.
+    split; (eapply (co_mono_all (late is_top j) _ dead_pair R); [auto|eassumption|]);
       now intros ? ? [-> ->].
 Qed.
 (** The abstract linking with the fuel [N] is sound for the linking with each fuel [n]. *)
 Theorem linkb_t_co N : ∀ n, en_co (linkb n) (linkb_t N) ∧ lk_co (linkv n) (linkv_t N).
 Proof.
   induction N as [|N IH]; intros n.
-  - split; intros R σ σ' m m' b b' R0 _ _ _; simpl; apply co_tree_all; intros a.
+  - split; intros i R σ σ' m m' b b' R0 _ _ _; simpl; apply unknown_co; try reflexivity;
+      apply co_tree_all; intros a.
     + now apply co_any.
     + now constructor.
-  - destruct n as [|n]; [split; intros R σ σ' m m' b b' R0 _ _ _; constructor|].
-    destruct (IH n) as [H1 H2]. split; intros R σ σ' m m' b b' R0 Hσ Hm Hb.
+  - destruct n as [|n]; [split; intros i R σ σ' m m' b b' R0 _ _ _; constructor|].
+    destruct (IH n) as [H1 H2]. split; intros i R σ σ' m m' b b' R0 Hσ Hm Hb.
     + rewrite linkb_S. cbn [linkb_t]. eapply link_tr_co; eauto. apply body_co; auto.
     + rewrite linkv_S. cbn [linkv_t]. eapply link_all; eauto.
 Qed.

@@ -90,13 +90,15 @@ Proof. vm_compute. auto. Qed.
 (** ** The abstract denotation of an open term *)
 
 (** The term with the unknown call. With the bound 1, the guard for the function [g]
-    stays, and the value and the state after the call are the top value. *)
+    stays. The call becomes an unknown demand, and the value and the state after it are
+    the top value. *)
 Example call_1 : den_in (bounded (Some 1) 6) unknown_call =
-  Guard (vl_sh g_) (Ret (vl_sh top, st_ans top_c)).
+  Guard (vl_sh g_) (unknown (Ret (vl_sh top, st_ans top_c))).
 Proof. vm_compute. reflexivity. Qed.
-(** With the bound 2, the state after the call stays. *)
+(** With the bound 2, the call and the state after it stay. The analysis loses the value
+    of the result, so the leaf has an unknown demand. *)
 Example call_2 : den_in (bounded (Some 2) 6) unknown_call =
-  Guard (vl_sh g_) (Guard (vl_sh (Ans c_)) (Ret (vl_sh top, st_ans c_))).
+  Guard (vl_sh g_) (Guard (vl_sh (Ans c_)) (unknown (Ret (vl_sh top, st_ans c_)))).
 Proof. vm_compute. reflexivity. Qed.
 (** Without a bound, the result is the denotation. *)
 Example exact_call : den_in (bounded None 6) unknown_call = denote 6 unknown_call.

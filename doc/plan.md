@@ -637,15 +637,18 @@ The files are `Top.v`, `Bound.v` and `BoundExamples.v` in [../analysis/](../anal
 
 ## Step 9. An analysis of the store, and an analysis of threads (done)
 
-Each addition of Part A needs an analysis that uses it. Section 8 of [main.pdf](main.pdf) has 3
-analyses. The files are `Valuation.v`, `Cases.v` and `TypeState.v` in [../analysis/](../analysis/).
+Each addition of Part A needs an analysis that uses it. Section 8 of [main.pdf](main.pdf) has 4
+analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `ThreadExamples.v`.
 
 - **The store, with a split by conditions.** The type-state sketch is an instance. A summary is a
   list of cases. A case has a history and a set of conditions on aliases and type-states.
 - **The store, with an assumption about aliases.** The first paper analyzes the swap with the
   assumption that `x` and `y` do not alias. The assumption removes cases, and linking checks it.
-- **The threads.** The analysis of 1 thread uses a set of the writes of the other threads. The idea
-  is from [M14]. The document has the derivation and the proof.
+- **The preconditions.** The conditions of the cases with a good result give a precondition of the
+  term. For a call, the abstract linking gives the preconditions of the caller.
+- **The threads.** The analysis of 1 thread uses a set of actions of the other threads. The idea is
+  from [M14]. For the author, this is the most valuable analysis of the paper. So it has a proof in
+  Rocq.
 
 #### Results
 
@@ -653,10 +656,19 @@ analyses. The files are `Valuation.v`, `Cases.v` and `TypeState.v` in [../analys
   `cases_result`, `apart_case`).
 - The check of an assumption is a question to the abstract linking. The inputs satisfy `a ≠ b` when
   the condition `a = b` has no case after linking (`under_ok`).
-- The summary of a thread needs 1 analysis. The iteration for the interference only decides the
-  conditions of the summaries. The analysis of [M14] analyzes a thread again in each iteration.
+- The conditions are a normal form of the assumptions on the inputs. So the preconditions need no
+  search. The preconditions are sufficient, and a test shows that none is missing (`pre_ok`,
+  `pre_all`, `pre_exact`). The same theorems apply after a linking, so a caller needs no second
+  method (`pre_link_ok`, `pre_link_all`).
+- The analysis of threads has a theorem about each finite schedule of the interpreter
+  (`analyze_ok`).
+- The summary of a thread needs 1 analysis. The search for the actions only decides the conditions
+  of the summaries. The analysis of [M14] analyzes a thread again in each iteration.
+- A thread is an open term. In `ThreadExamples.v`, 2 threads use a lock from a library. The summary
+  of a thread does not have the library. The analysis finds that a thread with the lock owns the
+  cell.
 
-4 points are different from the sketches and from the first version of this step:
+7 points are different from the sketches and from the first version of this step:
 
 - The relation of `state.tex` with 1 set for each world is not sufficient for linking. A part of an
   input can stand for nothing in a world. So the proof uses valuations.
@@ -665,14 +677,26 @@ analyses. The files are `Valuation.v`, `Cases.v` and `TypeState.v` in [../analys
 - The type-state sketch says that an unknown address is never an address of the term. This is false
   when an address of the inputs has no cell. The analysis keeps this case.
 - The summary of a thread also needs the state at each yield. A thread that stops there has no leaf,
-  but the other threads see its writes.
+  but the other threads see its writes. So the summary has the demands of each path (`Stops.v`).
+- An analysis can lose a demand when a value becomes the top value. The abstract trace shows this
+  with an unknown demand. The analysis of step 8 needed this change.
+- A set of the possible writes of each thread is not sufficient for a lock. An action also holds the
+  kinds of the shared cells at the start of the turn.
+- The proof uses a number of turns, and not an invariant of the full program. A thread is safe for
+  `d` more turns, for each `d`.
 
 #### Open points
 
 - A fixed point for loops. The type-state sketch has an iteration and no abstraction for it.
-- The proof in Rocq for the analysis of threads. It needs cases for the guards.
-- An analysis with inference, as in [CDOY09]. A proposal is to leave it out of the paper, because
-  the conditions of a case already have the role of an inferred precondition. The author decides.
+- Threads with loops, for example a thread that waits for a lock. The rule for a safe thread permits
+  them, but the check needs a finite summary.
+- Shared cells that hold addresses or functions. The analysis keeps only the kind of a constructor.
+- Threads that start threads.
+- Preconditions with inductive predicates, as in [CDOY09].
+- The abduction of the first paper. A summary can start from the inputs `Σ`, and the term must run
+  in the inputs `Σ₁`. Then the analysis must infer the inputs `Σ₀` to link with, such that the
+  linking of `Σ₀` into `Σ` covers `Σ₁`. The theorem `modular` gives the soundness for a known `Σ₀`.
+  The author decided to do this before step 10.
 
 # Part C. The comparison
 
@@ -776,7 +800,8 @@ The paper must give a position for each of these.
   - the use for analysis.
 - **Function summaries [SP81].** See step 5.
 - **Symbolic execution with opaque values [THV12].** It is the interface method of step 7.
-- **Heap analyses [CDOY09], [MRV12].** Step 9 has no analysis with inference.
+- **Heap analyses [CDOY09], [MRV12].** Step 9 finds preconditions, but not the frame of
+  [CDOY09]. Its conditions have no inductive predicate, and a shadow can be a function.
 
 ## Order of the work
 
@@ -791,8 +816,6 @@ The steps are in the order of the work, with these exceptions:
 - The state of a trace with no result: `Bot` alone, or `Bot` with a state.
 - The form of a call record, if step 7 needs it: an operation of the history, or a node of the
   trace.
-- The analysis with inference of step 9: in the paper or not.
-- The analysis of threads of step 9: in the document only, or also in Rocq.
 - The proof of step 10: in the document only, or also in Rocq.
 
 ## References

@@ -142,5 +142,35 @@ the next type-state.
 **assumption**: a condition on 2 addresses that a summary uses (`under`). Linking checks it
 (`checked`).
 
-**interference**: a set of the type-states that a thread can write to each cell. Only the document
-uses it.
+**contradict**: conditions contradict each other when the test `never` finds 2 of them that no run
+satisfies together.
+
+**suffice**: conditions suffice for a property when each case that stays possible has the property
+(`suffices`).
+
+**precondition**: a list of conditions that suffices for a property of the result (`pre`).
+
+**apart**: the conditions of a case show that a cell has a different address than each write
+(`apart_of`). The term does not change such a cell.
+
+**demand of a path**: the value of a guard or of a branch node on the path (`dmd`).
+
+**unknown demand**: a guard on the top value (`unknown`). It says that the path can have more
+demands at this place.
+
+**kind**: the constructor name of a value with its number of fields, or an unknown kind (`kind`).
+
+**shared cell**: 1 of the first cells of the store. The analysis of threads keeps its kind.
+
+**abstract store**: the kinds of the shared cells (`store`).
+
+**action**: a change that a turn of a thread makes (`act`). It has the abstract store at the start
+of the turn and the writes of the turn.
+
+**history of a thread**: the abstract stores at the start of each turn.
+
+**possible condition**: a condition that the history of a thread permits (`may`).
+
+**safe thread**: a thread with an action for each of its next turns, for a number of turns (`safe`).
+
+**check**: the test that each thread is safe with the actions of the other threads (`check`).

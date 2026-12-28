@@ -2,17 +2,19 @@
 
 The store and the threads add 2 unknown facts to an open term.
 2 unknown addresses can be equal or different, and the other threads can write to each cell.
-This section derives 3 analyses for these facts from the soundness condition of linking.
+This section derives 4 analyses for these facts from the soundness condition of linking.
 \begin{enumerate}
   \item The type-state analysis splits a result into cases.
         Each case has conditions on the unknown values.
   \item An analysis with an assumption about aliases removes cases.
         Linking checks the assumption.
-  \item A thread-modular analysis gives a set of writes to the other threads.
+  \item The conditions of the cases give the preconditions of a term.
+        For a call, linking gives the preconditions of the caller.
+  \item A thread-modular analysis uses 1 summary for each thread.
+        Each thread gives a set of actions to the other threads.
 \end{enumerate}
 
-The first 2 analyses are in the directory \rocq{analysis/}, and Table~\ref{tab:rocq-store} gives the Rocq names.
-The third analysis is a derivation in this document only.
+The analyses are in the directory \rocq{analysis/}, and Table~\ref{tab:rocq-store} gives the Rocq names.
 
 \begin{table}[h]
   \small
@@ -30,7 +32,18 @@ The third analysis is a derivation in this document only.
     Example~\ref{ex:openclose} (type-states)               & \rocq{open\_close\_2}, \rocq{open\_close\_ok}, \rocq{open\_close\_linked}, \rocq{use\_2\_ok} \\
     Definition~\ref{def:assume} (assumption)               & \rocq{under}, \rocq{checked}                                         \\
     Theorem~\ref{thm:assume} (a checked assumption)        & \rocq{under\_ok}                                                     \\
-    Example~\ref{ex:swapassume} (the swap)                 & \rocq{swap\_all}, \rocq{swap\_under}, \rocq{swap\_checked}
+    Example~\ref{ex:swapassume} (the swap)                 & \rocq{swap\_all}, \rocq{swap\_under}, \rocq{swap\_checked}           \\
+    Definition~\ref{def:pre} (precondition)                & \rocq{never}, \rocq{suffices}, \rocq{decided}, \rocq{pre}, \rocq{pre\_link} \\
+    Theorem~\ref{thm:pre} (preconditions)                  & \rocq{never\_ok}, \rocq{pre\_ok}, \rocq{pre\_all}, \rocq{pre\_exact}   \\
+    Corollary~\ref{cor:prelink} (the caller)               & \rocq{pre\_link\_ok}, \rocq{pre\_link\_all}                          \\
+    Theorem~\ref{thm:frame} (the frame)                    & \rocq{apart\_of}, \rocq{frame\_ok}                                   \\
+    Example~\ref{ex:pre} (preconditions)                   & \rocq{pre\_oc\_ok}, \rocq{pre\_link\_oc}, \rocq{frame\_swap}         \\
+    Definition~\ref{def:demands} (cases of demands)        & \rocq{dmd}, \rocq{cdem}, \rocq{gds}, \rocq{link\_s}                  \\
+    Theorem~\ref{thm:demands} (soundness of the demands)   & \rocq{link\_tr\_dmd}, \rocq{link\_s\_ok}, \rocq{stops\_ops}, \rocq{stops\_result} \\
+    Definition~\ref{def:action} (action)                   & \rocq{kind}, \rocq{store}, \rocq{act}, \rocq{apply}, \rocq{reach}    \\
+    Definition~\ref{def:check} (check)                     & \rocq{may}, \rocq{chk}, \rocq{check}                                 \\
+    Theorem~\ref{thm:interfere} (interference)             & \rocq{safe}, \rocq{schedule\_ok}, \rocq{chk\_safe}, \rocq{check\_ok}, \rocq{analyze\_ok} \\
+    Example~\ref{ex:interfere} (locks)                     & \rocq{locked\_own}, \rocq{locked\_states}, \rocq{session\_states}, \rocq{unlocked}
   \end{tabular}
   \caption{The statements about the store and their Rocq names.}
   \label{tab:rocq-store}
@@ -364,173 +377,402 @@ So $\Delta_m(x)$ stands for the content of the cell $x$ in each world that satis
   Under the assumption $X\neq Y$ it has 4 cases.
 \end{example}
 
-\subsection{Interference between Threads}\label{sec:interfere}
+\subsection{Preconditions}\label{sec:pre}
 
-This part derives a thread-modular analysis.
-It uses the idea of Miné (2014), who derives such an analysis from a rely-guarantee semantics.
-An analysis of 1 thread uses a set of the writes of the other threads.
-This set is the \emph{interference}.
+A case says which result a term has when its conditions are true.
+So a set of conditions can be a precondition of a good result.
 
-\paragraph{The programs.}
-Let $e_0$ be a module that allocates 1 cell for each name of a finite set $G$, and let these cells hold type-states.
-The program is $e_0\synlink(\synfork{\lambda\_.e_1};\cdots;\synfork{\lambda\_.e_j})$.
-The free variables of each $e_i$ are in $G$, and its summary has no unknown call and no $\top$.
-So the only unknown computations of $e_i$ are $\InitE$ and $\OthersE(m)$.
+\paragraph{The normal form.}
+The conditions are a normal form of the assumptions on the unknown inputs.
+The semantics computes on each known value, and $\askf$ goes through each known write.
+So only 2 forms of a condition remain:
+\begin{itemize}
+  \item 2 addresses are equal or different, and their comparison is not known.
+  \item A shadow has a constructor.
+        If the shadow is a read of a cell, then it is $\DerefSE(\selmem[.]{c},a)$ for an unknown computation $c$.
+\end{itemize}
+Thus a condition on a cell is always about the state after an unknown computation.
+2 sets of conditions have a comparison by syntax, and no search for a different form is necessary.
 
-\paragraph{The summary of a thread.}
-A thread can stop at a yield and never continue.
-Then it has no leaf, but its writes are in the store.
-So the summary of a thread needs more than the cases of Section~\ref{sec:cases}.
-It has a pair $(K,m)$ for the state $m$ of each leaf, and for each guard of $\OthersE(m)$ on a path.
-Here $K$ has the conditions of the path up to this leaf or guard.
-By Theorem~\ref{thm:outcome}, a thread that stops at $\mu'$ has a path to such a guard, and $m$ stands for $\mu'$.
-
-\begin{defini}[Interference]\label{def:interfere}
-  Let $T$ be the set of type-states.
-  An \emph{interference} $I$ gives a set $I_i(x)\subseteq T$ to each thread $i$ and each name $x$ of $G$.
-  Let $I_{\neq i}(x)$ be the union of $I_l(x)$ for each $l\neq i$.
-  Let $s_0(x)$ be the type-state of the cell $x$ after $e_0$.
-  The set $\mathit{ts}(v)$ is $\{C\}$ for a type-state $C$, and it is $T$ for a shadow.
-
-  The possible type-states of the cell $x$ in a history of the thread $i$ are:
-  \begin{alignat*}{2}
-    \possf(\selmem[.]{\InitE},x)          & \triangleq\{s_0(x)\}\cup I_{\neq i}(x)      & \qquad & \\
-    \possf(\selmem[.]{\OthersE(m)},x)     & \triangleq\possf(m,x)\cup I_{\neq i}(x)     &        & \\
-    \possf(\memput{m}{X}{v},x)            & \triangleq\mathit{ts}(v)                    &        & \\
-    \possf(\memput{m}{Y}{v},x)            & \triangleq\possf(m,x)                       &        & \text{when }y\neq x
-  \end{alignat*}
-  For each other operation, the set is the set of the state below.
-
-  A set $K$ of conditions is \emph{possible} when it obeys these rules:
+\begin{defini}[Precondition]\label{def:pre}
+  Let $\Abs{t}$ be a list of cases, and let $P$ be a set of leaves with a good result.
   \begin{itemize}
-    \item If $\DerefSE(m,X)=C$ is in $K$, then $C\in\possf(m,x)$.
-    \item $K$ has no condition $X=Y$ for 2 different names.
+    \item The conditions $K$ \emph{contradict each other} when they have a comparison and its opposite.
+          They also contradict each other when they have 2 constructors for 1 shadow, or for 1 cell with 2 equal addresses.
+          The equations of $K$ decide if 2 addresses are equal.
+    \item $K$ \emph{suffices} for $P$ when it has no contradiction and when $K\cup K'$ has a contradiction for each case $(K',p)$ with $p\notin P$.
+    \item $\Abs{t}$ is \emph{decided} for $P$ when $K$ suffices for each case $(K,p)$ with $p\in P$.
   \end{itemize}
-  Take each pair $(K,m)$ of the summary of $e_i$ with a possible $K$, and each write $\memput{m'}{X}{v}$ in $m$.
-  The set $F_i(I)(x)$ is the union of the sets $\mathit{ts}(v)$ of these writes.
-  The writes in the state of a computation $\OthersE(m'')$ are also writes in $m$.
+  The set $\mathit{pre}(P,\Abs{t})$ comes from the sets $K$ of the cases that suffice.
+  Remove 1 condition at a time from $K$ when the other conditions of $K$ also suffice.
+  Then remove each set that has all conditions of a different set.
 \end{defini}
 
-The function $F$ is monotone, because a larger interference makes more conditions possible.
-The sets $T$ and $G$ are finite, so an iteration from the empty interference gives the least $I$ with $F(I)\subseteq I$.
-
-\begin{thm}[Interference]\label{thm:interfere}
-  Let $F_i(I)(x)\subseteq I_i(x)$ for each thread $i$ and each name $x$.
-  Then these statements hold for each finite schedule for which the program has a final state.
+\begin{thm}[Preconditions]\label{thm:pre}
+  Let the interpreter give $u$ and $\mu'$ for $e$ in the world $W$, and let $\Abs{t}$ be sound for the denotation of $e$ in $W$.
   \begin{enumerate}
-    \item After each turn of a thread $e_i$, the type-state of the cell $x$ is $s_0(x)$, or it is in $I_l(x)$ for some thread $l$.
-    \item If the thread $i$ is done, then a pair of its summary with a possible $K$ has the leaf of the thread.
+    \item If the conditions of some $K\in\mathit{pre}(P,\Abs{t})$ are true in $W$, then a leaf in $P$ is above a leaf that stands for $(u,\mu')$.
+    \item Let $\Abs{t}$ be decided for $P$.
+          If no $K\in\mathit{pre}(P,\Abs{t})$ is true in $W$, then a leaf of $\Abs{t}$ outside $P$ is above a leaf that stands for $(u,\mu')$.
   \end{enumerate}
 \end{thm}
 \begin{proof}
-  \step{i1}{\pflet{$R_A$, for a set $A$ of threads, relate $\mu$ to $\mu'$ under this condition.
-      Let $x$ be a name of $G$.
-      The cell $x$ has the same type-state in $\mu$ and $\mu'$, or its type-state in $\mu'$ is in $I_l(x)$ for some $l\in A$.}}
-  \step{i2}{$R_A$ is reflexive and transitive, and $R_A\subseteq R_B$ when $A\subseteq B$.}
+  \step{p1}{Conditions that contradict each other are not all true in $W$.}
   \begin{proof}
-    \pf\ For the transitive case, use the last step that changes the type-state of $x$.
+    \pf\ By Lemma~\ref{lem:valueworld}, a question has 1 answer in $W$.
+    2 equal addresses stand for 1 cell, and a cell has 1 value in a state.
   \end{proof}
-  \step{i3}{\assume{%
-      \begin{enumerate}
-        \item The type-state of each $x$ at the start of the first turn of the thread $i$ is in $\{s_0(x)\}\cup I_{\neq i}(x)$.
-        \item For each earlier yield of the thread $i$, $R_{\{l\mid l\neq i\}}$ relates the state at the stop to the state at the next turn.
-        \item A turn of the thread $i$ starts at $\mu$ and ends at $\mu'$.
-      \end{enumerate}}
-    \prove{$R_{\{i\}}$ relates $\mu$ to $\mu'$, and statement 2 holds when this turn is the last turn.}}
+  \step{p2}{Some case $(K',p)$ of $\Abs{t}$ has true conditions in $W$, and $p$ is above a leaf that stands for $(u,\mu')$.}
   \begin{proof}
-    \step{i31}{There is a world $W$ with these answers.
-      $\InitE$ gives the state at the start, and each $\OthersE(m)$ on the path gives the state at the next turn.}
-    \begin{proof}
-      \pf\ A turn runs $e_i$ from its start in the state $\scriptf(s,\mu)$, where $s$ has the states of the earlier turns.
-      The world has the environment of $e_0$ and this state.
-    \end{proof}
-    \step{i32}{Some pair $(K,m)$ of the summary of $e_i$ has conditions that are true in $W$, and $m$ stands for $\mu'$.
-      If the thread is done, then this pair is the pair of its leaf.}
-    \begin{proof}
-      \pf\ By \stepref{i31} and Theorem~\ref{thm:outcome}, the path of the thread in $W$ ends in a leaf or in a guard.
-      The state $m$ at this end stands for $\mu'$.
-      The conditions of the path are true in $W$, and the summary has a pair for this path.
-      The summary has no $\top$, so its states are the states of the trace.
-    \end{proof}
-    \step{i33}{If a part $m'$ of $m$ or of $K$ stands for $\mu''$ in $W$, then the type-state of $x$ in $\mu''$ is in $\possf(m',x)$.}
-    \begin{proof}
-      \pf\ By induction on $m'$.
-      \step{i331}{\case{$m'=\selmem[.]{\InitE}$.}}
-      \begin{proof}
-        \pf\ By assumption 1 of \stepref{i3}.
-      \end{proof}
-      \step{i332}{\case{$m'=\selmem[.]{\OthersE(m'')}$.}}
-      \begin{proof}
-        \pf\ The state $m''$ stands for the state at a stop of the thread.
-        Use the induction hypothesis and assumption 2 of \stepref{i3}.
-      \end{proof}
-      \step{i333}{\case{$m'$ is a write.}}
-      \begin{proof}
-        \pf\ A write to $X$ changes the cell $x$ only, because different names have different cells.
-      \end{proof}
-      \qedstep
-      \begin{proof}
-        \pf\ The other operations change no cell of $G$.
-      \end{proof}
-    \end{proof}
-    \step{i34}{$K$ is possible.}
-    \begin{proof}
-      \pf\ By \stepref{i32} and \stepref{i33}.
-    \end{proof}
-    \qedstep
-    \begin{proof}
-      \pf\ The writes of this turn are the writes of $m$ that come after its last computation $\OthersE$.
-      By \stepref{i34} their type-states are in $F_i(I)(x)$, and this set is in $I_i(x)$.
-      So \stepref{i32} gives the 2 statements.
-    \end{proof}
+    \pf\ By statement 2 of Theorem~\ref{thm:cases}.
   \end{proof}
-  \step{i4}{The assumptions of \stepref{i3} hold at each turn of each thread.}
+  \step{p3}{Statement 1 holds.}
   \begin{proof}
-    \pf\ By induction on the schedule.
-    Between 2 turns of the thread $i$, only the other threads have turns.
-    By \stepref{i3} for these turns and \stepref{i2}, $R_{\{l\mid l\neq i\}}$ relates the 2 states.
-    The same argument from the state after $e_0$ gives assumption 1.
+    \pf\ $K$ suffices for $P$, because each removal keeps this property.
+    By \stepref{p1} and \stepref{p2}, $K\cup K'$ has no contradiction.
+    So $p\in P$.
+  \end{proof}
+  \step{p4}{Statement 2 holds.}
+  \begin{proof}
+    \pf\ Assume that $p\in P$ in \stepref{p2}.
+    Then $K'$ suffices, because $\Abs{t}$ is decided.
+    So $\mathit{pre}(P,\Abs{t})$ has a subset of $K'$, and its conditions are true in $W$.
+    This contradicts the assumption of statement 2.
   \end{proof}
   \qedstep
   \begin{proof}
-    \pf\ By \stepref{i3} and \stepref{i4}.
-    Statement 1 uses \stepref{i2} for all turns after $e_0$.
+    \pf\ By \stepref{p3} and \stepref{p4}.
   \end{proof}
 \end{proof}
 
-By Corollary~\ref{cor:chain}, statement 1 also holds for each prefix of an infinite schedule.
+If each leaf of $\Abs{t}$ has a known constructor, then the 2 statements give an equivalence.
+The result has the constructor $C$ exactly when some $K$ in the precondition of $C$ is true.
 
-\begin{example}[ (2 threads)]\label{ex:interfere}
-  Let $x$ and $y$ be 2 objects in the type-state $\mathtt{init}$.
-  Let $e_1$ be $\mathtt{open}\:x;\synyield;\mathtt{close}\:x$, and let $c=\OthersE(\memput{\selmem[.]{\InitE}}{X}{\mathtt{opened}})$.
-  The cases of $e_1$ that start with ${*X}=\mathtt{init}$ have a condition on the state after the yield.
-  The result is $\mathtt{closed}$ when $\DerefSE(\selmem[.]{c},X)=\mathtt{opened}$, and it is $\mathtt{error}$ for each other type-state.
+\begin{cor}[The caller]\label{cor:prelink}
+  Let $\Abs\sigma$ and $\Abs{m}$ be sound for the environment and the state of a caller.
+  Then Theorem~\ref{thm:pre} holds for the list $(\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{\sembracket{e}}$, in the world of the caller.
+\end{cor}
+\begin{proof}
+  \pf\ By statement 1 of Theorem~\ref{thm:cases}, the linked list is sound.
+\end{proof}
+
+So the preconditions of a caller need no second method.
+Linking removes each condition that the caller satisfies, and the other conditions are about the unknown inputs of the caller.
+
+A list of cases is a disjunction, so 1 term can have more than 1 precondition.
+The conditions have no inductive predicate, so there is no precondition such as ``$x$ is a list''.
+
+\paragraph{Bi-abduction is a different problem.}
+Each summary of this section starts from the unknown inputs.
+The first paper says that the linking of such a summary needs no inference.
+Its abduction is about a summary that starts from other inputs $\Sigma$, when the term must run in the inputs $\Sigma_1$.
+Then the analysis must infer the inputs $\Sigma_0$ such that the linking of $\Sigma_0$ into $\Sigma$ covers $\Sigma_1$.
+This section does not infer $\Sigma_0$.
+
+\begin{thm}[The frame]\label{thm:frame}
+  Let $\Abs{m}$ be a history from $\selmem[.]{\InitE}$ that has only allocations, writes, choices and starts of threads.
+  Let $K$ be true in $W=(\rho,\mu)$, and let $a$ stand for a cell $i$ of $\mu$.
+  Assume that $K$ has $a\neq b$ for each write to an address $b$ in $\Abs{m}$.
+  If $\Abs{m}$ is above a state that stands for $\mu'$ in $W$, then the cell $i$ has the same value in $\mu$ and in $\mu'$.
+\end{thm}
+\begin{proof}
+  \pf\ By induction on $\Abs{m}$.
+  A write to $b$ changes only the cell of $b$, and this is not the cell $i$ because $a\neq b$ is true in $W$.
+  An allocation makes a cell that is not in $\mu$.
+\end{proof}
+
+\begin{example}[ (Preconditions)]\label{ex:pre}
+  Let $P$ be the result $\mathtt{closed}$ of $\mathtt{open}\:x;\mathtt{close}\:y$ in Example~\ref{ex:openclose}.
+  The 5 cases with this result give 2 preconditions:
+  \[
+    \{{*X}=\mathtt{init},\;Y=X\}\qquad\{Y\neq X,\;{*Y}=\mathtt{opened}\}
+  \]
+  The second precondition has no condition on ${*X}$, because the definition removes it.
+  The term has the result $\mathtt{closed}$ exactly when 1 of the 2 is true.
+
+  Let a caller allocate $x$ in the type-state $\mathtt{init}$, and let its $y$ be unknown.
+  The preconditions of the caller are $\{Y=\newat{0}(\selmem[.]{\InitE})\}$ and $\{{*Y}=\mathtt{opened}\}$.
+  If the caller gives $x$ to $y$, then the precondition is $\varnothing$.
+
+  The swap of $x$ and $y$ keeps each cell $z$ with $Z\neq X$ and $Z\neq Y$.
+\end{example}
+
+\subsection{The Demands of a Term}\label{sec:demands}
+
+A thread can stop at a yield and never continue.
+Then it has no leaf, but its writes are in the store.
+So the summary of a thread needs more than the cases of Section~\ref{sec:cases}.
+It also needs the guards of $\OthersE(m)$.
+
+\begin{defini}[Cases of demands]\label{def:demands}
+  The path of $t$ in $\delta$ \emph{demands} $u$ when it passes a guard on $u$ or a branch node on $u$.
+  An abstract trace $\Abs{t}$ is a list of cases as in Definition~\ref{def:case} and a list of pairs $(K,\Abs{u})$.
+  The set $\gamma(\Abs{t})$ has each trace $t$ with the property of Definition~\ref{def:case} and with this property.
+  Let $\delta$ be good, and let the path of $t$ in $\delta$ demand $u$.
+  Then some pair $(K,\Abs{u})$ has only conditions that are true in $\delta$, and $\Abs{u}$ is above $u$.
+
+  The abstract linking links the conditions as in Definition~\ref{def:caselink}.
+  The demands of the result are the demands of $(\Abs\sigma,\Abs{m})\lk{N}^{\top}\Abs{u}$ for each pair $(K,\Abs{u})$, and the demands of $(\Abs\sigma,\Abs{m})\lk{N}^{\top}\Abs{p}$ for each case $(K,\Abs{p})$.
+\end{defini}
+
+The demand $\top$ is the unknown demand.
+It is above each demand, so 1 unknown demand is sufficient for all demands below it.
+
+\begin{thm}[Soundness of the demands]\label{thm:demands}
+  For each bound $k$ and each fuel $N$ these statements hold.
+  \begin{enumerate}
+    \item The abstract linking and the operations are sound.
+    \item If the interpreter stops at $\mu'$ for $e$ in $\rho$ and $\mu$, then some pair $(K,\Abs{u})$ of $\Abs{\sembracket{e}}$ has these 2 properties.
+          Each condition of $K$ is true in the world $(\rho,\mu)$.
+          The demand $\Abs{u}$ is above $\selval[.]{c}$ for a computation $c$ that stops at $\mu'$ in this world.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{d1}{\assume{$\delta$ is good, and the path of $(\sigma,m)\lk{n}t$ in $\delta$ demands $u'$.
+      Let $\delta'$ be the valuation of Lemma~\ref{lem:valuelink}.}
+    \prove{The path of $t$ in $\delta'$ demands some $u$ such that the path of $(\sigma,m)\lk{n}u$ in $\delta$ demands $u'$ or ends in $u'$.
+      Or this path ends in a leaf $p$ such that the path of $(\sigma,m)\lk{n}p$ demands $u'$.}}
+  \begin{proof}
+    \pf\ By induction on $t$.
+    At a guard or at a branch node on $u$, linking first links $u$ and then demands its value.
+    By statement 1 of Lemma~\ref{lem:valuelink}, the path then takes the branch of $u$ in $\delta'$.
+  \end{proof}
+  \step{d2}{A trace of Section~\ref{sec:bound} without an unknown demand on the path has a demand above each demand of the trace.
+    If the path has an unknown demand, then this demand is above each demand below it.}
+  \begin{proof}
+    \pf\ By rules 2 and 3 of Definition~\ref{def:above}.
+  \end{proof}
+  \step{d3}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ By \stepref{d1}, \stepref{d2}, and the proof of Theorem~\ref{thm:cases} for the conditions.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{d3} and Theorem~\ref{thm:operations}, the summary is sound for the denotation.
+    By Theorem~\ref{thm:outcome}, the path of a run that stops demands $\selval[.]{c}$ for such a computation $c$.
+  \end{proof}
+\end{proof}
+
+\subsection{Interference between Threads}\label{sec:interfere}
+
+This part derives an analysis that is modular in the threads.
+The summary of a thread is the list of cases and demands of its body.
+It has 1 analysis, and this analysis reads no other thread.
+Then a check examines 1 thread at a time.
+The check uses a set of the \emph{actions} of the other threads, that is the changes that 1 turn can make.
+The idea is from Miné (2014), who derives such an analysis from a rely-guarantee semantics.
+
+\paragraph{The programs.}
+The first thread allocates cells, starts the threads $1,\dots,j$, and is done at the end of its first turn.
+The first $g$ cells are the \emph{shared cells}.
+The function of each thread is a closure.
+Its environment can have shared cells and the functions of a library.
+The summary of a thread is the linking of this environment into the summary of the body.
+So a body and a library can have separate analyses.
+
+\begin{defini}[Action]\label{def:action}
+  A \emph{kind} $\kappa$ is $C/i$ or ``?''.
+  An \emph{abstract store} $b$ gives a kind to each shared cell.
+  It describes $\mu$ when each shared cell with the kind $C/i$ has a value $C\:\overline{v}$ with $i$ fields.
+
+  An \emph{action} is a pair $\alpha=(b,w)$.
+  The store $b$ describes the state at the start of a turn, and $w$ is the list of the writes of the turn.
+  A write is $i\mapsto\kappa$ for a shared cell $i$, or it is a write to an unknown address.
+  Let $w(b)$ be the store after the writes $w$ from $b$.
+  A write to an unknown address gives ``?'' to each cell.
+
+  The action $\alpha$ \emph{applies} to $b'$ when no cell has 2 different constructors in $b$ and $b'$.
+  The result $\alpha(b')$ is $w(b'')$, where $b''$ has the information of $b$ and of $b'$.
+  For a set $A$ of actions, $A^*(b)$ is the smallest set with these elements.
+  It has $b$. If it has $b'$, and $\alpha\in A$ applies to $b'$, then it has $\alpha(b')$.
+\end{defini}
+
+An action holds the store at the start of its turn, and not only the writes.
+So the set $A^*(b)$ is relational.
+For example, an action that takes a lock applies only when the lock is free.
+
+\begin{defini}[Possible conditions]\label{def:possible}
+  A \emph{history} $h=b_0,\dots,b_d$ of a thread has the store at the start of each of its turns.
+  The \emph{turn} of a computation or of a state is given by
+  \[
+    \mathit{turn}(\InitE)=0\qquad\qquad\mathit{turn}(\OthersE(m))=\mathit{turn}(m)+1
+  \]
+  and by $\mathit{turn}(m)=\mathit{turn}(c)$ for a history $m$ from $\selmem[.]{c}$.
+  A set $K$ of conditions is \emph{possible} for $h$ when it obeys these rules:
   \begin{itemize}
-    \item Let $e_2$ be $\mathtt{open}\:y;\synyield;\mathtt{close}\:y$.
-          Then $I_2(x)=\varnothing$, so $\possf(\selmem[.]{c},x)=\{\mathtt{opened}\}$.
-          The analysis gives $I_1(x)=\{\mathtt{opened},\mathtt{closed}\}$, and no thread has an error.
-    \item Let $e_2$ be $\mathtt{open}\:x$.
-          Then $I_1(x)=\{\mathtt{opened},\mathtt{closed},\mathtt{error}\}$ and $I_2(x)=\{\mathtt{opened},\mathtt{error}\}$.
-          The error is real, because the schedule with $e_1$, $e_2$ and $e_1$ gives it.
+    \item If $\DerefSE(\selmem[.]{c},\addr{i})=C/l$ is in $K$, then $b_{\mathit{turn}(c)}$ gives $C/l$ or ``?'' to the cell $i$.
+    \item The comparisons of $K$ agree with the numbers of the cells.
+          An allocation of the thread is never a shared cell.
   \end{itemize}
+  The kind of a value in $h$ uses the same rule for a read of a cell.
+\end{defini}
+
+\begin{defini}[Check]\label{def:check}
+  Let $A_i$ be a set of actions for each thread $i$, and let $A_{\neq i}$ be the union of $A_l$ for each $l\neq i$.
+  Let $P_i$ be a set of kinds, that is the property of the result of the thread $i$.
+  The predicate $S_i^{r}(h)$ is false for $r=0$.
+  Let $b$ be the last store of $h$.
+  The predicate $S_i^{r+1}(h)$ holds under these conditions, for each case and each demand of the summary with a set $K$ that is possible for $h$:
+  \begin{enumerate}
+    \item Let the demand be $\selval[.]{\OthersE(m)}$, where $m$ is a state of the last turn of $h$.
+          Let $w$ be the list of the writes of $m$ in this turn.
+          The action $(b,w)$ is in $A_i$, and $S_i^{r}(h,b')$ holds for each $b'\in A_{\neq i}^*(w(b))$.
+    \item The demand is not $\top$, and it is not the value of an unknown call.
+    \item If the leaf is $(v,m)$ and $w$ is the list of the writes of $m$ in the last turn, then $(b,w)$ is in $A_i$.
+          The kind of $v$ in $h$ is in $P_i$.
+  \end{enumerate}
+  Let $b_0$ describe the state $\mu_0$ after the first turn of the program.
+  The \emph{check} holds when $S_i^{r}(b')$ holds for each thread $i$ and each $b'\in A_{\neq i}^*(b_0)$.
+\end{defini}
+
+The check does not say how to find the sets $A_i$, and it permits sets with more actions than necessary.
+A solver finds them by iteration from the empty sets.
+The solver needs no proof, because the check examines its result.
+
+\begin{thm}[Interference]\label{thm:interfere}
+  Let the check hold for some $r$, and let $A$ be the union of the sets $A_i$.
+  Then these statements hold for each finite schedule for which the program has a final state.
+  \begin{enumerate}
+    \item After each turn, some store in $A^*(b_0)$ describes the state.
+    \item If a thread $i\geq1$ is done with the value $u$, then a kind in $P_i$ describes $u$.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{i1}{\pflet{The thread $i$ is \emph{safe} for $d$ turns from the states $s$ and a set $Q$ of stores, by recursion on $d$.
+      Each thread is safe for 0 turns.
+      The thread is safe for $d+1$ turns when $Q$ is closed under $A_{\neq i}$ and when these conditions hold.
+      Let a store in $Q$ describe $\mu$, and let the next turn of the thread after the turns in $s$ go from $\mu$ to $\mu'$.
+      \begin{enumerate}
+        \item Some $\alpha\in A_i$ describes the turn. That is, $\alpha$ applies to each store that describes $\mu$, and the result describes $\mu'$.
+        \item If the thread is done, then a kind in $P_i$ describes its value.
+        \item If the thread stops, then it is safe for $d$ turns from $s,\mu$ and a set $Q'$ with a store that describes $\mu'$.
+      \end{enumerate}}}
+  \step{i2}{\assume{Let $\mu$ be a state of a run.
+      Each thread that is not done is safe for $d+1$ turns from the states of its earlier turns and from some set.
+      A store of this set describes $\mu$.}
+    \prove{The same holds for $d$ after 1 more turn, and an action in $A$ describes this turn.}}
+  \begin{proof}
+    \step{i21}{\case{The thread $i$ of the turn.}}
+    \begin{proof}
+      \pf\ By \stepref{i1}.
+    \end{proof}
+    \step{i22}{\case{A thread $l\neq i$.}}
+    \begin{proof}
+      \pf\ The action of the turn is in $A_{\neq l}$, and the set $Q$ of $l$ is closed under $A_{\neq l}$.
+      So a store in $Q$ describes the state after the turn.
+      A thread that is safe for $d+1$ turns is also safe for $d$ turns.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{i21} and \stepref{i22}.
+    \end{proof}
+  \end{proof}
+  \step{i3}{\assume{%
+      \begin{enumerate}
+        \item The stores $b_0,\dots,b_{l-1}$ describe the states $s=\mu_0,\dots,\mu_{l-1}$ of the earlier turns of the thread $i$.
+        \item $Q$ is closed under $A_{\neq i}$, and $S_i^{r}(b_0,\dots,b_{l-1},b)$ holds for each $b\in Q$.
+      \end{enumerate}}
+    \prove{The thread $i$ is safe for $d$ turns from $s$ and $Q$, for each $d$.}}
+  \begin{proof}
+    \pf\ By induction on $d$.
+    Let $b\in Q$ describe $\mu$, let $h=b_0,\dots,b_{l-1},b$, and let the turn go from $\mu$ to $\mu'$.
+    \step{i31}{There is a world $W$ with these answers.
+      $\InitE$ gives the state $\mu_0$, and each $\OthersE(m)$ on the path gives the state at the next turn.}
+    \begin{proof}
+      \pf\ A turn runs the thread from its start in the state $\scriptf(s,\mu)$.
+      The world has the environment of the thread and this state.
+    \end{proof}
+    \step{i32}{If the thread stops, then the summary has a demand with true conditions in $W$ that is above $\selval[.]{c}$, and $c$ stops at $\mu'$.
+      If the thread is done, then the summary has a case with true conditions in $W$ for its result.}
+    \begin{proof}
+      \pf\ By \stepref{i31}, Theorem~\ref{thm:demands} and Theorem~\ref{thm:cases}.
+    \end{proof}
+    \step{i33}{The conditions of \stepref{i32} are possible for $h$.}
+    \begin{proof}
+      \pf\ The state $\selmem[.]{c'}$ with $\mathit{turn}(c')=l'$ stands for the state at the start of turn $l'$, and $b_{l'}$ describes this state.
+    \end{proof}
+    \step{i34}{Let $m$ be the state in the demand or in the case of \stepref{i32}.
+      It is a state of the last turn, and the action $(b,w)$ with the writes $w$ of $m$ describes the change from $\mu$ to $\mu'$.}
+    \begin{proof}
+      \pf\ The state $\mu'$ has no state for a next yield, so $m$ is a state of the last turn.
+      A write to a known shared cell changes the kind of this cell only.
+      After a write to an unknown address, no kind is known.
+      A write to an allocation of the thread changes no shared cell.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{i32}, \stepref{i33}, \stepref{i34} and the conditions of $S_i^r(h)$, the action is in $A_i$.
+      If the thread is done, then the kind of its value is in $P_i$.
+      If it stops, then use the induction hypothesis for $s,\mu$ and the set $A_{\neq i}^*(w(b))$.
+    \end{proof}
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ Let the schedule have $d$ turns after the first turn.
+    By \stepref{i3}, each thread is safe for $d$ turns from no state and the set $A_{\neq i}^*(b_0)$.
+    By \stepref{i2} for each turn, statement 2 holds, and an action in $A$ describes each turn.
+    So statement 1 holds.
+  \end{proof}
+\end{proof}
+
+Statement 1 is about each finite schedule.
+By Corollary~\ref{cor:chain}, it also holds for each prefix of an infinite schedule.
+The number of turns $d$ has no relation to $r$.
+So the definition of a safe thread also permits a thread that never ends.
+Only the check needs a finite number of turns for each thread.
+
+\begin{example}[ (Locks)]\label{ex:interfere}
+  Let $l$ be a lock with the content $\mathtt{free}$, and let $x$ be a shared cell.
+  A library has the functions $\mathit{acq}$ and $\mathit{rel}$.
+  The function $\mathit{acq}$ reads the lock.
+  If the lock is free, it writes the number of the thread to $l$ and gives $\mathtt{yes}$.
+  If not, it gives $\mathtt{no}$.
+  The body of the thread $i$ is:
+  \[
+    \textbf{match }\mathit{acq}\:i\textbf{ with }
+    \mathtt{yes}\Rightarrow(\synput{x}{i};\synyield;\textbf{let }r=\synget{x}\textbf{ in }\mathit{rel}\:();r)
+    \mid\mathtt{no}\Rightarrow\mathtt{busy}
+  \]
+  The summary of this body does not have the library.
+  It has 2 cases, 1 for each answer of the unknown call, and 8 demands.
+  Linking adds the library, and the solver finds the actions for the threads 1 and 2.
+  These are the abstract stores of all schedules, as pairs of the kinds of $l$ and $x$:
+  \[
+    (\mathtt{free},0)\qquad(1,1)\qquad(2,2)\qquad(\mathtt{free},1)\qquad(\mathtt{free},2)
+  \]
+  So the analysis finds that $x$ has the value of the thread that has the lock.
+  No annotation gives this fact.
+  The check holds with this property: the result of the thread $i$ is $i$ or $\mathtt{busy}$.
+
+  The check fails in 2 variants of the program.
+  \begin{itemize}
+    \item The threads do not use the lock.
+          The failure is correct, because the schedule 1, 2, 1 gives the result 2 to the thread 1.
+    \item The function $\mathit{acq}$ writes to the lock without a test.
+          The summary of the body is the same in this variant.
+  \end{itemize}
+
+  Let a second body put an object in $x$, open it, yield, and close it.
+  With the lock, the stores of all schedules are $(\mathtt{free},0)$, $(1,\mathtt{opened})$, $(2,\mathtt{opened})$ and $(\mathtt{free},\mathtt{closed})$.
+  So the result is $\mathtt{closed}$ or $\mathtt{busy}$, and never $\mathtt{error}$.
+  Without the lock, a schedule gives $\mathtt{error}$.
 \end{example}
 
 \paragraph{A comparison with the analysis of Miné.}
 The 2 analyses have the same form.
-The sets $\possf(m,x)$ are the rely part, and $F_i(I)$ is the guarantee part.
+The set $A_{\neq i}^*(b)$ is the rely part, and the actions of the summary are the guarantee part.
 A fixed point connects them.
-There are 2 differences.
+There are 3 differences.
 \begin{itemize}
-  \item The analysis of Miné analyzes a thread again for each candidate $I$ of the iteration.
+  \item The analysis of Miné analyzes a thread again for each candidate of the iteration.
         Here the analysis of a thread occurs 1 time.
         For each candidate, the iteration only decides the conditions of the summary.
         This is possible because the shadow $\OthersE(m)$ keeps the unknown interference as data.
+  \item A thread is an open term here.
+        Its library and its shared cells can be unknown during its analysis.
   \item The analysis of Miné has loops, with 1 invariant for each program point.
         Here a summary is a finite set of paths.
 \end{itemize}
-The interference $I$ forgets the order of the writes and the control points of the other threads.
-Miné shows that such an abstraction is not complete.
-The summaries themselves lose nothing here, because each pair keeps the full history of its own thread.
 
 \subsection{Differences from the Sketches and Limits}
 
@@ -554,8 +796,17 @@ The summaries themselves lose nothing here, because each pair keeps the full his
         A call splits this trace into cases.
   \item \textbf{Number of cases.}
         The number of cases can be exponential in the number of the reads.
-        The analysis finds a contradiction only between 2 conditions with the same syntax.
-  \item \textbf{Threads.}
-        The instance in Rocq has no pairs for the guards.
-        So Theorem~\ref{thm:cases} says nothing about a thread that stops, and Theorem~\ref{thm:interfere} has no proof in Rocq.
+        During linking, the analysis finds a contradiction only between 2 conditions with the same syntax.
+  \item \textbf{Threads with loops.}
+        The summary of a thread that calls itself has an unknown demand, so the check fails.
+        An example is a function that waits for a lock.
+        Its summary also becomes much larger with each unit of fuel.
+        Each finite number of turns is sufficient for a safe thread, so a loop needs only a different proof that the thread is safe.
+  \item \textbf{The set of threads.}
+        Only the first thread can start threads, and it must be done in its first turn.
+        For each other program, the check fails or the theorem does not apply.
+  \item \textbf{Shared cells.}
+        A shared cell has only the kind of its value.
+        The kind of an address and the kind of a function are ``?''.
+        So a thread cannot get an address from a shared cell and keep its precision.
 \end{itemize}

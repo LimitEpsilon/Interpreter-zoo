@@ -36,7 +36,7 @@ of the threads. See [state/README.md](state/README.md), and sections 2 and 3 of
 
 The conditions for a sound modular analysis, as an abstraction of the semantics
 of `state/`. The directory proves that an analysis can analyze the parts of a
-program separately and link the results. It also has a closure analysis and a
-type-state analysis with these properties. See
+program separately and link the results. It also has a closure analysis, a
+type-state analysis and an analysis of threads with these properties. See
 [analysis/README.md](analysis/README.md), and sections 4 to 8 of
 [doc/main.pdf](doc/main.pdf).
