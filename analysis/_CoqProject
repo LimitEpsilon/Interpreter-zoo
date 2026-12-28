@@ -17,4 +17,5 @@ Import.v
 Number.v
 Threads.v
 Solve.v
+Summary.v
 Examples.v

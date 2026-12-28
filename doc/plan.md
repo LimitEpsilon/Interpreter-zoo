@@ -512,6 +512,41 @@ results:
 - A solver computes the tables. A test proves that a table is sound and that it is the smallest
   table.
 
+#### Function summaries (started)
+
+The first paper gives the idea. The body of a function is an open term, and its parameter is a free
+variable. A call is the linking of the argument and the environment into the summary of the body.
+`Summary.v` has the general facts:
+
+- In the shadow semantics a call is a linking, by the definition of the application (`call_link`).
+- A summary loses nothing there (`call_exact`). A reviewer said that a summary from the unknown
+  environment is not precise. This is true only for the abstraction, and not for the summary.
+- For each analysis with a sound linking, the linking into a summary is sound for the call
+  (`call_sound`, `call_shows`).
+- 1 summary with 2 calls keeps the 2 arguments separate (`add_calls`).
+
+2 points are different from the sketch of the first paper:
+
+- The sketch has an inclusion between the result of a call and the linking of the summary. It is an
+  equality here.
+- The sketch puts the call site before each call string of the summary. But its rule for the call
+  stack has the last call first. Let the body have a call at `q`, and let the site `p` call the
+  body. The call string is then `q·p`. So the call site must go after each call string of the
+  summary. The example of the sketch has only empty call strings, so it does not show this.
+
+The next part is an analysis with 1 table for a whole program and with call strings. This is the
+proposed form, and it has no proof:
+
+- A label becomes a number with a call string of at most `k` numbers. With `k = 0` the analysis is
+  the closure analysis.
+- The rule for a call makes a copy of the summary for its call string. The copy is a change of the
+  labels, as for the import of a module. Then the table must resolve this copy. So the rule does
+  not enter the body again.
+- The parameter name of a function depends only on the number. So a copy describes the same
+  closures, and the semantics needs no change.
+- The theorems to prove are the soundness for each call string, and that a larger `k` never loses
+  precision.
+
 1 point is open for the closure analysis. The rule for a `case` enters each branch, because the
 proof about the largest table needs this.
 

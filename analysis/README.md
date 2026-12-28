@@ -28,6 +28,7 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Number.v` | the labels keep the meaning of a source program |
 | `Threads.v` | the soundness for each thread and each schedule, and the theorems about source programs |
 | `Solve.v` | a solver for the closure analysis |
+| `Summary.v` | function summaries: a call links its inputs into the summary of the body |
 | `Examples.v` | examples for the closure analysis |
 
 [glossary.md](glossary.md) gives the terms.
@@ -54,6 +55,20 @@ theorem `link_key`. An analysis can also give a different sound evaluation (`eva
 - `linked`: an analysis can analyze the 2 parts of a linked program separately.
 - `denote_shows`: the abstract denotation of an open term describes its outcome in each
   environment and in each state.
+
+## Function summaries
+
+A summary of a function is the abstract denotation of its body. The parameter is a free variable of
+the body. A call links the argument and the environment of the function into the summary.
+
+- `call_link`: in the shadow semantics, a call is this linking.
+- `call_exact`: a summary in the shadow semantics loses nothing.
+- `call_sound`, `call_shows`: for an analysis with a sound linking, the abstract linking into a
+  summary describes the outcome of the call.
+
+1 summary is sufficient for all calls, and each call has its own result. In `add_calls`, 2 calls of
+1 function keep their arguments separate. The closure analysis of the whole term mixes them
+(`add_mixed`).
 
 ## An analysis as an instance
 

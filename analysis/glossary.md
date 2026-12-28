@@ -76,3 +76,6 @@ and it has the label 0.
 
 **describe**: an abstract trace describes an outcome when it is sound for a trace that has this
 outcome (`shows`).
+
+**summary**: the abstract denotation of the body of a function (`summary`). Its parameter is a free
+variable.
