@@ -38,4 +38,4 @@ The conditions for a sound modular analysis, as an abstraction of the semantics
 of `state/`. The directory proves that an analysis can analyze the parts of a
 program separately and link the results. It also has a closure analysis with
 these properties. See [analysis/README.md](analysis/README.md), and sections 4
-and 5 of [doc/main.pdf](doc/main.pdf).
+to 7 of [doc/main.pdf](doc/main.pdf).

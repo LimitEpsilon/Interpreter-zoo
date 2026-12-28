@@ -6,9 +6,9 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 [../state/glossary.md](../state/glossary.md). The section "Terms of the plan" adds some. The
 references are at the end.
 
-Steps 1, 2, 4 and 6 are done. The author decided to skip step 3, because it adds nothing fundamental
-to the semantics. Step 7 is also done. It has a derivation for each of the 4 methods, and each
-method has an instance in Rocq. The next work is step 8.
+Steps 1, 2, 4, 6, 7 and 8 are done. The author decided to skip step 3, because it adds nothing
+fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each method has
+an instance in Rocq. The next work is step 9.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -123,7 +123,8 @@ an abstract state into an abstract trace.
 
 **derive**: get `denote♯` and `link♯` from the soundness conditions by calculation.
 
-**depth**: the number of `Read`, `Call` and `Dstr` around the unknown environment of a shadow.
+**rank**: the largest number of the unknown operations on a path from a shadow to an unknown input.
+These operations are a call, a yield, and the read of a variable, a field or a cell.
 
 **method**: each of the 4 basic methods of modular analysis in [CC02].
 
@@ -595,21 +596,44 @@ environment needs no place for a hidden binding.
 
 The document has the 4 derivations, and each method has an instance in Rocq.
 
-## Step 8. An analysis with a bound on the depth of shadows
+## Step 8. An analysis with a bound on the rank of shadows (done)
 
-The analysis has a parameter `k`. A shadow with a depth above `k` becomes the top value. With
-`k = 0` the analysis is the worst-case method. With no bound it is the symbolic relational
-method. So 2 of the known methods are the 2 ends of 1 parameter.
+The analysis has a parameter `k`. A shadow with a rank above `k` becomes the top value. With `k = 0`
+the analysis is a worst-case method. With no bound it is the symbolic relational method. So 2 of the
+known methods are the 2 ends of 1 parameter. The first paper and the type-state sketch do not have
+this analysis.
 
-Work (Rocq):
+The files are `Top.v`, `Bound.v` and `BoundExamples.v` in [../analysis/](../analysis/). Section 7 of
+[main.pdf](main.pdf) has the definitions and the proof.
 
-- Extend the depth to the unknown state. A state can hold a chain of unknown calls.
-- Define the analysis as an instance of step 6.
-- Prove the 2 soundness conditions. The main theorem then comes from the framework.
-- Run the analysis on the terms of `Examples.v` with `k` = 0, 1 and 2. Show a term for which
-  `k = 1` gives a smaller abstract value than `k = 0`.
+#### Results
 
-Done when: the instance is in Rocq, and the examples compute with `vm_compute`.
+- The analysis is an instance for each bound and each fuel (`link_k_ok`, `bounded_ok`). The main
+  theorems come from the framework (`bounded_result`, `apart_result`).
+- The domain and the linking are those of `state/`. The top value is a shadow of this domain, that
+  is the value after a yield in the empty store.
+- The linking of the analysis has a finite fuel, and it gives the top value when the fuel ends. So
+  1 computation is sound for the denotation at each fuel.
+- The examples compute with `vm_compute`. In `tag_ok`, the bound 1 gives a smaller result than the
+  bound 0. A call of an unknown function needs the bound 2. The unknown call of `state/Examples.v`
+  needs the bound 3.
+- With no bound, the abstract denotation of 2 terms of `state/Examples.v` is their denotation.
+
+3 points are different from the first version of this step:
+
+- The rank also counts the read of an unknown cell and the run of the other threads. These 2
+  operations are part of the unknown state.
+- The bound alone does not make the analysis finite. The analysis also needs the fuel for a function
+  that calls itself.
+- The bound also applies to a variable that the term binds. The reason is that the framework
+  analyzes the body of a binding separately.
+
+#### Open points
+
+- A theorem that a larger bound is at least as precise.
+- An address with a number for each unknown call. Then the analysis keeps a cell that the term
+  allocates after a call with a rank above the bound.
+- A trace of a smaller size. The linking runs a call for its value and again for its state.
 
 ## Step 9. An analysis of the store, and an analysis of threads
 

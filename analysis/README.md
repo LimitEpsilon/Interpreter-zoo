@@ -36,6 +36,9 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `TypeExamples.v` | 1 analysis of a client for 2 libraries, and a cell that an unknown function gets |
 | `Simplify.v` | the simplification of a table to its reachable places |
 | `SimplifyExamples.v` | a library with a local call, before and after the simplification |
+| `Top.v` | the top value, the rank of a shadow, and the abstract linking on the domain of `state/` |
+| `Bound.v` | the analysis with a bound on the rank of shadows, as an instance |
+| `BoundExamples.v` | programs with separate parts, for the bounds 0 to 3 |
 
 [glossary.md](glossary.md) gives the terms.
 
@@ -133,6 +136,30 @@ only the atoms at these places.
 
 In `small_gain`, a simplified table has 7 of 40 facts. Its linking is more precise, because the
 facts from a local call of the library are not in the table.
+
+## A bound on the rank of shadows
+
+The rank of a shadow is the number of the unknown operations around the unknown inputs. The analysis
+`bounded k N` keeps each shadow with a rank of at most `k`. Each other shadow becomes the top value.
+The bound 0 gives a worst-case method, and no bound gives the symbolic relational method. So these 2
+methods are the ends of 1 parameter. Section 7 of [main.pdf](../doc/main.pdf) has the proof.
+
+- **The domain** is the domain of `state/`. The top value is the shadow `top` of this domain, so the
+  analysis adds no form. Linking keeps `top`, and `acmp` never says that 2 top values are
+  equal.
+- **The abstract linking** is the linking of `state/` with the fuel `N`. Without fuel it gives the
+  top value. So 1 fuel is sound for the denotation at each fuel (`linkb_t_co`).
+- **The relation** `co_vl` permits different anchors on the 2 sides, because the 2 linkings select
+  different fresh names.
+
+These are the main theorems:
+
+- `link_k_ok`, `bounded_ok`: the 2 conditions of the framework, for each bound and each fuel.
+- `bounded_result`: a leaf of the abstract denotation is sound for the result of the open term.
+- `apart_result`: a leaf of the analysis with separate parts is sound for the linked program.
+
+In `tag_ok`, the bound 1 gives 1 value and the bound 0 gives 2 values. The programs of `call_ok` and
+`swap_ok` need the bound 2, and the program of `writer_ok` needs the bound 3.
 
 ## The closure analysis
 
@@ -280,6 +307,9 @@ of `slink_solved`.
 - **Simplified tables.** They have no facts about the subterms of a module.
 - **Summaries.** The theorems about `sum_link` are about the result of a term. The theorems about
   subterms and threads need a table that enters the bodies.
+- **The bound on the rank.** There is no theorem that a larger bound is at least as precise. The
+  analysis loses the address of an allocation after an unknown call with a rank above the bound. The
+  trace of a function that calls itself can grow exponentially with the fuel.
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
 - **Liveness.** A table says what a run can reach and what its cells can hold. It does not say what

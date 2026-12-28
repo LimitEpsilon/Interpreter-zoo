@@ -113,3 +113,16 @@ data type, a field of a module or an address.
 table only at these places.
 
 **simplification**: a table with only the atoms at its reachable places (`simple`).
+
+**top value**: the abstract value that is sound for each value. In `Top.v` it is the shadow `top`,
+that is the value after a yield in the empty store.
+
+**rank**: the largest number of the unknown operations on a path from a shadow to an unknown input
+(`rk_shdw`). These operations are a call, a yield, and the read of a variable, a field or a cell. A
+shadow with the top value in it has no rank.
+
+**bound**: the largest rank of a shadow that the analysis keeps (`bounded`). It is a parameter of
+the analysis.
+
+**above**: the relation "sound" of the analysis with a bound (`co_vl`). A value is above a second
+value when it has the top value at some places, and the 2 values agree at the other places.

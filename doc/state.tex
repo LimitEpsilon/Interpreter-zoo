@@ -159,8 +159,17 @@ The proofs of this section do not count guards.
 \subsection{The Denotation with a State}
 
 The denotation $\den{e}{n}$ takes no environment and no state.
+As in Section~\ref{sec:semantics}, it is a structural recursion on $e$.
+The fuel $n$ only selects 1 trace of the chain $\den{e}{0}\ext\den{e}{1}\ext\cdots$.
+
 A later subterm starts in the state after the subterm before it.
 So the denotation links this state into the later subterm.
+This linking uses 1 unit of fuel, so $\den{e_1\:e_2}{n+1}$ uses $\den{e_2}{n}$.
+It needs the fuel, because a cell can hold a function.
+For example, the trace of $(\synget{r})\:\mathtt{A}$ is finite for an unknown state.
+The linking of a state runs without end when the cell $r$ holds $\lambda x.(\synget{r})\:x$.
+In Section~\ref{sec:semantics}, all subterms have the same unknown environment, so this linking is not necessary.
+
 Let $\sigma_\ast=[\selval[.]{\InitE}]$ and $m_\ast=\selmem[.]{\InitE}$.
 \begin{alignat*}{2}
   \den{x}{n}                      & \triangleq\demandf{X}{(X,m_\ast)}\qquad\text{where }X=\ReadE(\selval[.]{\InitE},x)                                                                \\

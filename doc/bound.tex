@@ -1,0 +1,235 @@
+\section{A Bound on the Rank of Shadows}\label{sec:bound}
+
+The worst case and the symbolic relational method are the 2 ends of 1 parameter.
+The parameter is a bound $k$ on the rank of a shadow.
+The analysis of this section keeps each shadow with a rank of at most $k$.
+Each other shadow becomes the top value, which says nothing.
+
+The analysis has the domain of the shadow semantics, and its linking is the linking of the semantics.
+So this section needs only 3 definitions: the rank, the top value and the relation $\gamma$.
+Table~\ref{tab:rocq-bound} gives the Rocq names.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{ll}
+    Statement                                          & Rocq (\rocq{analysis/})                                       \\
+    \hline
+    Definition~\ref{def:rank} (rank)                   & \rocq{rk\_shdw}, \rocq{rk\_comp}, \rocq{rk\_st}               \\
+    The top value $\top$                               & \rocq{top}, \rocq{top\_c}                                     \\
+    Definition~\ref{def:above} (above)                 & \rocq{co\_vl}, \rocq{co\_st}, \rocq{co\_tree}                 \\
+    The change $\mathit{trim}_k$                       & \rocq{trim}                                                   \\
+    Definition~\ref{def:boundlink} (abstract linking)  & \rocq{linkb\_t}, \rocq{link\_k}                               \\
+    Lemma~\ref{lem:topread} (reads of cells)           & \rocq{acmp\_co}, \rocq{look\_co}                              \\
+    Lemma~\ref{lem:abovelink} (linking)                & \rocq{link\_all}, \rocq{link\_tr\_co}, \rocq{linkb\_t\_co}    \\
+    Theorem~\ref{thm:bound} (soundness)                & \rocq{link\_k\_ok}, \rocq{bounded\_ok}, \rocq{bounded\_result} \\
+    Table~\ref{tab:bound} (examples)                   & \rocq{tag\_ok}, \rocq{call\_ok}, \rocq{swap\_ok}, \rocq{writer\_ok}, \rocq{size\_ok}
+  \end{tabular}
+  \caption{The statements about the bound and their Rocq names.}
+  \label{tab:rocq-bound}
+\end{table}
+
+\subsection{The Rank and the Top Value}
+
+\begin{defini}[Rank]\label{def:rank}
+  A form is \emph{counted} when it is $\ReadE$, $\CallE$, $\OthersE$, $\DerefSE$ or a field selection.
+  The \emph{rank} of a shadow is the largest number of counted forms on a path from the shadow to an unknown input.
+  The forms $\InitE$, $\NewE$ and $\PickE$ add nothing.
+  The rank of a value, of an environment or of a state is the largest rank of its shadows.
+  The body of a closure does not count.
+\end{defini}
+
+For example, the read of a variable has the rank 1.
+The call of an unknown function and the read of an unknown cell have the rank 2.
+A state can hold a chain of unknown calls.
+The state after $n$ such calls has at least the rank $n$, because each call holds the state before it.
+
+The analysis needs a value $\top$ that is above each value.
+The domain already has a shadow with the necessary properties:
+\[\top\triangleq\selval[.]{c}\quad\text{and}\quad m_\top\triangleq\selmem[.]{c}\quad\text{where }c=\OthersE(\mempty{\omega})\]
+This is the value after a yield in the empty store, for a fixed oracle $\omega$.
+It has 2 properties.
+\begin{enumerate}
+  \item Linking does not change it, because it has no unknown input.
+  \item The comparison $\top\acmp\top$ is not known.
+        So the analysis never concludes that 2 unknown addresses are equal.
+\end{enumerate}
+A shadow with $\top$ or $m_\top$ in it has the rank $\infty$.
+A closed program that starts with a yield also has the value $\top$.
+So the analysis loses the result of this yield.
+
+\begin{defini}[Above]\label{def:above}
+  The value $v'$ is \emph{above} $v$ when a replacement of parts of $v$ by $\top$ gives $v'$.
+  The same definition applies to an environment and to a state, where the state $m_\top$ replaces a state.
+  2 closures need related environments.
+  Their bodies $b$ and $b'$ need the condition that $b'(N)$ is above $b(n)$ for each $n$ and $N$.
+
+  For traces, these rules give the relation.
+  \begin{enumerate}
+    \item Each trace is above $\bot$.
+    \item A leaf is above a leaf when its value and its state are above the value and the state of this leaf.
+    \item A guard is above a guard, and a branch node is above a branch node, when their parts are related.
+    \item If $t'$ is above $t$, then $t'$ is also above $t$ with a guard before it.
+          If $t'$ is above each branch of a branch node, then it is above the node.
+    \item If $t'$ is above $t$, then $t'$ with a guard on $\top$ before it is above $t$.
+          If 1 branch of a node on $\top$ is above $t$, then the node is above $t$.
+  \end{enumerate}
+\end{defini}
+
+Rule 4 removes information, because a guard says that a demand has an answer.
+So the leaf $(\top,m_\top)$ is above each trace.
+The set $\gamma(\Abs{t})$ has each trace $t$ such that $\Abs{t}$ is above $t$.
+
+\subsection{The Analysis}
+
+The change $\mathit{trim}_k$ replaces each shadow with a rank above $k$ by $\top$.
+It also removes each guard on $\top$.
+
+\begin{defini}[Abstract linking with a bound]\label{def:boundlink}
+  Let $k\in\mathbb{N}\cup\{\infty\}$ be the bound, and let $N\in\mathbb{N}$ be the fuel.
+  The operation $\lk{N}^{\top}$ is the linking $\lk{N}$ with 1 difference.
+  When the fuel is 0, the result is $(\top,m_\top)$ and not $\bot$.
+  \[(\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{t}=\mathit{trim}_k((\Abs\sigma,\Abs{m})\lk{N}^{\top}\Abs{t})\]
+\end{defini}
+
+The abstract denotation follows from the framework.
+Each semantic operation does the operation of the shadow semantics, and then $\mathit{trim}_k$ changes the result.
+
+The fuel makes the analysis finite.
+In the semantics, the fuel 0 gives $\bot$, and a larger fuel can give a leaf.
+So an analysis with a fixed fuel and the result $\bot$ is not sound for each fuel.
+The result $(\top,m_\top)$ corrects this.
+
+\begin{lem}[Reads of cells]\label{lem:topread}
+  Let $m'$ be above $m$, and let $a'$ be above $a$.
+  \begin{enumerate}
+    \item If $a'\acmp b'$ is known and $b'$ is above $b$, then $a\acmp b$ has the same answer.
+    \item If $m'(a')$ is a value or a shadow with a finite rank, then it is above $m(a)$.
+          If $m'(a')$ is an error, then $m(a)$ is an error.
+  \end{enumerate}
+\end{lem}
+\begin{proof}
+  \step{r1}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ A known answer says that 2 parts of $a'$ and $b'$ have the same syntax.
+    The comparison is false on the empty store, so these 2 parts have no $\top$ and no $m_\top$.
+    A part without $\top$ is above only a part with the same syntax, up to names and bodies.
+    The comparison does not use names or bodies.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By induction on the history $m'$ and \stepref{r1}.
+    If a comparison is not known in $m'$ but is known in $m$, then $a'$ or $b'$ has the rank $\infty$.
+    Then the shadow $\DerefSE(m',a')$ has the rank $\infty$ also.
+  \end{proof}
+\end{proof}
+
+\begin{lem}[Linking keeps the relation]\label{lem:abovelink}
+  Let $\sigma'$, $m'$ and $t'$ be above $\sigma$, $m$ and $t$.
+  Then $\mathit{trim}_k((\sigma',m')\lk{N}^{\top}t')$ is above $(\sigma,m)\lk{n}t$, for each $k$, $N$ and $n$.
+\end{lem}
+\begin{proof}
+  \step{l1}{During the linking, use a larger relation in which each shadow with the rank $\infty$ is above each value.
+  In this relation, $(\sigma',m')\lk{N}^{\top}t'$ is above $(\sigma,m)\lk{n}t$.}
+  \begin{proof}
+    \pf\ By induction on $N$ and on the relation.
+    \step{l11}{\case{$N=0$ or $n=0$.}}
+    \begin{proof}
+      \pf\ The leaf $(\top,m_\top)$ is above each trace, and each trace is above $\bot$.
+    \end{proof}
+    \step{l12}{\case{A part is $\top$ or $m_\top$ in $t'$.}}
+    \begin{proof}
+      \pf\ Linking does not change this part, so it is above the result for each part of $t$.
+    \end{proof}
+    \step{l13}{\case{The 2 parts are the same operation on related parts.}}
+    \begin{proof}
+      \pf\ If the function, the module, the scrutinee or the address becomes a shadow with the rank $\infty$, then the operation gives such a shadow also.
+      If not, the 2 sides do the same step.
+      A read of a cell is Lemma~\ref{lem:topread}.
+      The body of a closure is by induction on $N$.
+    \end{proof}
+    \step{l14}{\case{The 2 parts are recursive values.}}
+    \begin{proof}
+      \pf\ The 2 sides select fresh anchors $\ell$ and $\ell'$ that can be different.
+      The relation on values has a parameter, that is a relation between the names of the 2 sides.
+      Add the pair $(\ell,\ell')$ to this relation, and remove it when the 2 values close.
+    \end{proof}
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ $\mathit{trim}_k$ replaces each shadow with the rank $\infty$ by $\top$, for each $k$.
+    So the smaller relation holds after it, by \stepref{l1}.
+    A replacement of more shadows by $\top$ keeps the relation.
+  \end{proof}
+\end{proof}
+
+\begin{thm}[Soundness with a bound]\label{thm:bound}
+  For each bound $k$ and each fuel $N$, the abstract denotation and the abstract linking are sound.
+\end{thm}
+\begin{proof}
+  \pf\ The abstract linking is sound by Lemma~\ref{lem:abovelink}.
+  Each other operation keeps the relation, by the same cases.
+  Then Theorem~\ref{thm:operations} applies.
+\end{proof}
+
+So Theorems~\ref{thm:modular} and \ref{thm:linked} hold for the analysis.
+In particular, 1 leaf of the abstract trace is above a leaf that stands for the result of the term.
+
+\subsection{Examples}
+
+Table~\ref{tab:bound} gives the values of 5 linked programs.
+The analysis of each part is separate, and then the abstract linking gives the value.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{lllllll}
+    Module                             & Client                                         & $k=0$  & $k=1$  & $k=2$   & $k=3$          \\
+    \hline
+    $x=\mathtt{A}$                     & 1 or 2, by a branch on $x$                     & 1 or 2 & 1      & 1       & 1              \\
+    $f=\lambda z.1$                    & $f\:\mathtt{A}$                                & $\top$ & $\top$ & 1       & 1              \\
+    2 cells, or 1 cell with 2 names    & the swap of Example~\ref{ex:swap-state}        & $\top$ & $\top$ & 1       & 1              \\
+    $g$ writes 2 to its argument       & the term of Example~\ref{ex:call-state}        & $\top$ & $\top$ & $\top$  & 2              \\
+    the size of a list, and 2 elements & the size of this list                          & $\top$ & $\top$ & $\Succ\:\top$ & $\Succ(\Succ\:\Zero)$
+  \end{tabular}
+  \caption{The values for 4 bounds.}
+  \label{tab:bound}
+\end{table}
+
+The first client needs the bound 1.
+With the bound 0 the scrutinee is $\top$, so the linking keeps the 2 branches.
+
+The last client is a function that calls itself.
+In its body, the call for the rest of the list has the rank 3.
+With the bound 2, this call is $\top$ in the denotation of the body, so the linking finds only the first constructor.
+With the bound 3, the linking finds each constructor.
+
+\subsection{The 2 Ends and the Limits}
+
+\begin{itemize}
+  \item \textbf{The bound 0.}
+        Each variable, each result of an unknown call and each unknown cell is $\top$.
+        The analysis still keeps the cells that the term allocates before the first unknown call.
+        So this is the worst-case method with an abstract state.
+  \item \textbf{No bound.}
+        With $k=\infty$ the analysis is the symbolic relational method with a finite fuel.
+        For the 2 terms of Examples~\ref{ex:call-state} and \ref{ex:swap-state}, the abstract denotation is equal to the denotation.
+  \item \textbf{Precision.}
+        The section has no theorem that a larger bound is at least as precise.
+  \item \textbf{Variables of the term.}
+        The body of a binding is a part with a separate analysis.
+        So the bound also applies to a variable that the term itself binds.
+  \item \textbf{Addresses.}
+        An allocation after an unknown call has an address that holds this call.
+        When the rank of the call is above $k$, the address is $\top$.
+        Then the analysis loses the content of this cell.
+        The abstract state of section~\ref{sec:abstract-state} keeps it, because it gives a number to each unknown call.
+  \item \textbf{Size.}
+        The value and the state after a call both hold the call, and the linking runs each of them.
+        So the trace of a function that calls itself can grow exponentially with the fuel.
+        A small bound prevents this in the example of the size of an unknown list.
+        With the bound 2, the abstract denotation is the same for the fuel 4 and the fuel 12.
+  \item \textbf{Guards.}
+        A path of a branch node can select 2 different branches for the same shadow.
+        The denotation has this property also.
+\end{itemize}
