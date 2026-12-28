@@ -1,0 +1,329 @@
+\section{The 4 Methods of Modular Analysis}\label{sec:methods}
+
+Cousot and Cousot (2002) name 4 basic methods of modular analysis.
+The methods are the worst case, interfaces, the symbolic relational method and simplification.
+This section shows that each method is an abstraction of the shadow semantics.
+A method is a choice of the sets $\gamma(\Abs{t})$ of Definition~\ref{def:sound}.
+The abstract linking then follows from the soundness condition.
+
+Table~\ref{tab:methods} gives the 4 methods.
+Table~\ref{tab:rocq-methods} gives the Rocq names.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{lll}
+    Method              & Abstraction of an open term            & Work of the abstract linking                    \\
+    \hline
+    worst case          & no information about a shadow          & none                                            \\
+    interfaces          & a type in each interface               & compares the environment with the interface      \\
+    symbolic relational & the shadows                            & does each shadow                                \\
+    simplification      & the reachable part of a table          & does the abstract shadows of this part
+  \end{tabular}
+  \caption{The 4 methods as abstractions of the shadow semantics.}
+  \label{tab:methods}
+\end{table}
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{ll}
+    Statement                                              & Rocq (\rocq{analysis/})                                     \\
+    \hline
+    Definition~\ref{def:hastype} (types)                   & \rocq{atm}, \rocq{hv}, \rocq{hs}, \rocq{ht}, \rocq{dead}    \\
+    Lemma~\ref{lem:typelink} (linking keeps types)         & \rocq{h\_link}, \rocq{h\_linkv}                             \\
+    Theorem~\ref{thm:types} (types as interfaces)          & \rocq{link\_ty\_ok}, \rocq{types\_ok}, \rocq{typed\_result} \\
+    Corollary~\ref{cor:interface} (1 analysis of a client) & \rocq{interface}                                            \\
+    Example~\ref{ex:interface} (2 libraries)               & \rocq{client\_ok}, \rocq{lib1\_ok}, \rocq{lib2\_ok}, \rocq{client\_result} \\
+    Example~\ref{ex:cell} (a cell and an unknown function) & \rocq{cell\_ok}, \rocq{lib\_h\_ok}                          \\
+    Definition~\ref{def:simplify} (simplification)         & \rocq{closes}, \rocq{kept}, \rocq{keep}, \rocq{simple}      \\
+    Theorem~\ref{thm:simplify} (simplification)            & \rocq{simple\_same}, \rocq{simple\_link\_ok}, \rocq{simple\_link\_incl} \\
+    Example~\ref{ex:simplify} (a library with a local call) & \rocq{small\_ok}, \rocq{small\_gain}
+  \end{tabular}
+  \caption{The statements about the 4 methods and their Rocq names.}
+  \label{tab:rocq-methods}
+\end{table}
+
+\subsection{The Symbolic Relational Method}
+
+This method gives a name to each unknown and delays each effect of an unknown.
+A user of the part gives the unknowns and does the delayed effects.
+In the shadow semantics, the name is a shadow and the work of the user is the linking.
+
+So the abstraction is the identity.
+Let $\Abs\sigma$, $\Abs{m}$ and $\Abs{t}$ be sets of environments, of states and of traces, and let $\gamma$ be the identity.
+This is the smallest sound abstract linking.
+\[(\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{t}=\{(\sigma,m)\lk{n}t\mid\sigma\in\Abs\sigma,\ m\in\Abs{m},\ t\in\Abs{t},\ n\in\mathbb{N}\}\]
+It loses nothing, by Theorem~\ref{thm:outcome}.
+Each other method abstracts this set.
+
+An analysis of this kind abstracts the parts of a shadow and keeps its form.
+The closure analysis does this, because an atom $\Abs\ReadE(p,x)$ has a place for its unknown environment.
+A function summary is also of this kind (section~\ref{sec:summary}).
+The linking of these analyses does each abstract shadow again for each use of the part.
+
+\subsection{The Worst Case}
+
+This method says nothing about a shadow.
+Theorem~\ref{thm:worst} gives an instance.
+Let $\gamma(\Abs{t})$ be the traces with only values of the form $C/k$ at their leaves.
+Linking a trace of this set gives a trace of the same set.
+So the smallest sound abstract linking is not larger than the identity, and the analysis has no work at the linking.
+
+\subsection{Interfaces}\label{sec:interfaces}
+
+An interface gives a property to each free variable.
+The analysis of a part uses only this property.
+The linking then compares the environment with the interface.
+
+The properties of this section are types.
+This is their syntax, where $F$ is a set of names and $D$ is the name of a data type.
+\begin{align*}
+  \text{Atom}\quad \alpha &\;::=\; \arrowty{\tau}{F}{\tau} \mid D \mid x:\tau \mid \mathsf{addr} \\
+  \text{Type, interface}\quad \tau,\Gamma &\;::=\; \{\alpha_1,\dots,\alpha_n\}
+\end{align*}
+A type is an intersection.
+That is, a value with the type $\tau$ has each atom of $\tau$.
+The atom $\arrowty{\tau_1}{F}{\tau_2}$ is for a function with a parameter name in $F$.
+The parameter name gives the program point of the function (section~\ref{sec:source}).
+So a type also gives the control flow.
+The atom $x:\tau$ is for a module that binds $x$ to a value of the type $\tau$.
+
+The analysis has 2 parameters.
+The first is the list of the constructors of each data type, with the types of their fields.
+The second is 1 type $\kappa$ for the values of all cells.
+
+\begin{defini}[Types of open objects]\label{def:hastype}
+  $\Gamma\vDash v:\alpha$ says that the open value $v$ has the atom $\alpha$ in the interface $\Gamma$.
+  These are the main rules.
+  \begin{enumerate}
+    \item $\InitE$ has each atom of $\Gamma$.
+    \item $\ReadE(S,x)$ has each atom of $\tau$ when $\Gamma\vDash S:(x:\tau)$.
+    \item $\CallE(S,v,m)$ has each atom of $\tau_2$ when $\Gamma\vDash S:\arrowty{\tau_1}{F}{\tau_2}$ and $v$ has the type $\tau_1$.
+          The state $m$ must also have a type.
+    \item The read of an unknown cell has each atom of $\kappa$.
+    \item $\langle\lambda x.b,\sigma\rangle$ has the atom $\arrowty{\tau_1}{F}{\tau_2}$ when $x\in F$ and some interface $\Gamma_1$ has 2 properties.
+          In $\Gamma$, the environment $\sigma$ has the type $\Gamma_1$.
+          In $\Gamma_1$ with the field $x:\tau_1$, the trace $b(n)$ has the type $\tau_2$ for each $n$.
+    \item A state has a type when each value in its cells has the type $\kappa$.
+  \end{enumerate}
+  A branch for $C$ with $k$ fields is \emph{dead} when the scrutinee has a type $D$, and $D$ has no constructor $C$ with $k$ fields.
+  $\Gamma\vDash t:\tau$ is a condition on each leaf of $t$ that is not in a dead branch.
+  Its value has the type $\tau$, and its state has a type.
+\end{defini}
+
+This definition is a recursion on the object of the domain, because the body of a function is a part of the function.
+So it needs no step index, although the cells can hold functions.
+
+An abstract trace is a set of pairs of an interface and a type.
+\[\gamma(\Abs{t})=\{t\mid\Gamma\vDash t:\tau\text{ for each }(\Gamma,\tau)\in\Abs{t}\}\]
+An abstract environment is also a set of pairs, and an abstract state is a set of interfaces.
+The soundness condition for the linking then asks for a type of the linked trace.
+This is a sufficient condition for $(\Gamma,\tau)$.
+There is an interface $\Gamma_1$, the environment has the type $\Gamma_1$ in $\Gamma$, and the open term has the type $\tau$ in $\Gamma_1$.
+So the abstract linking is a composition of relations.
+\begin{equation}\label{eq:linkty}
+  (\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{t}=\{(\Gamma,\tau)\mid\Gamma\in\Abs{m}\text{ and some }\Gamma_1\text{ has }(\Gamma,\Gamma_1)\in\Abs\sigma\text{ and }(\Gamma_1,\tau)\in\Abs{t}\}
+\end{equation}
+This linking has no shadow and no body of a function.
+It only compares the types of the environment with the interface.
+
+\begin{lem}[Linking keeps types]\label{lem:typelink}
+  Let $\sigma$ have the type $\Gamma_1$ in $\Gamma$, and let $m$ have a type in $\Gamma$.
+  If $\Gamma_1\vDash t:\tau$, then $\Gamma\vDash((\sigma,m)\lk{n}t):\tau$ for each $n$.
+\end{lem}
+\begin{proof}
+  \pf\ By induction on $n$, and then on the 7 kinds of objects of the domain.
+  \step{y1}{\case{The value is $\ReadE(S,x)$, and $\Gamma_1\vDash S:(x:\tau)$.}}
+  \begin{proof}
+    \pf\ By induction the linked value of $S$ has the atom $x:\tau$ in $\Gamma$.
+    So a read of $x$ gives a value of the type $\tau$, or it gives a shadow with the type $\tau$.
+  \end{proof}
+  \step{y2}{\case{The value is $\CallE(S,v,m')$, and $\Gamma_1\vDash S:\arrowty{\tau_1}{F}{\tau_2}$.}}
+  \begin{proof}
+    \step{z1}{The linked value of $S$ has the atom $\arrowty{\tau_1}{F}{\tau_2}$, and the linked argument has the type $\tau_1$.}
+    \begin{proof}
+      \pf\ By induction on the object.
+    \end{proof}
+    \step{z2}{If the linked value of $S$ is a function, then its environment with the argument has the type that the body needs.}
+    \begin{proof}
+      \pf\ By \stepref{z1} and rule 5 of Definition~\ref{def:hastype}.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ The call links this environment into the body with a smaller fuel.
+      By \stepref{z2} and induction on $n$, the result has the type $\tau_2$.
+      If the linked value is a shadow, then the call is a shadow with the type $\tau_2$.
+    \end{proof}
+  \end{proof}
+  \step{y3}{\case{The trace is a branch on the shadow $S$.}}
+  \begin{proof}
+    \step{w1}{The linked scrutinee has each data type $D$ that $S$ has.}
+    \begin{proof}
+      \pf\ By induction on the object.
+    \end{proof}
+    \step{w2}{If the linked scrutinee is a constructor value, then the selected branch is not dead.}
+    \begin{proof}
+      \pf\ By \stepref{w1}, $D$ has this constructor with this number of fields.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{w2} and induction, the selected branch has the type.
+      If the linked scrutinee is a shadow, then a dead branch stays dead by \stepref{w1}.
+    \end{proof}
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{y1}, \stepref{y2} and \stepref{y3}.
+    The other cases use the induction directly.
+  \end{proof}
+\end{proof}
+
+\begin{thm}[Types as interfaces]\label{thm:types}
+  The linking of equation~\ref{eq:linkty} is sound.
+  The operations of section~\ref{sec:framework} have a sound instance with these sets of pairs.
+  Let $(\Gamma,\tau)\in\Abs{\sembracket{e}}$, and let the interpreter give a value for $e$ in an environment and a state with the types of $\Gamma$.
+  Then this value has the kind that each atom of $\tau$ gives.
+\end{thm}
+\begin{proof}
+  \pf\ The linking is sound by Lemma~\ref{lem:typelink}.
+  Each operation has 1 condition, and Theorem~\ref{thm:operations} gives the last statement.
+\end{proof}
+
+The instance gives a typing rule for each form of a term.
+$\Gamma\vdash e:\tau$ says that $(\Gamma,\tau)\in\Abs{\sembracket{e}}$.
+These are the rules for a linking and for a $\mathtt{case}$ without fields.
+\[
+  \frac{\Gamma\vdash e_1:\Gamma_1\qquad\Gamma_1\vdash e_2:\tau}{\Gamma\vdash e_1\synlink e_2:\tau}
+  \qquad
+  \frac{\Gamma\vdash e:\{D\}\qquad\Gamma\vdash e_i:\tau\text{ for each }C_i\text{ of }D}{\Gamma\vdash\mathtt{case}\:e\:\{C_i\to e_i\}:\tau}
+\]
+The rules are not a definition.
+They are lemmas about the instance, and the soundness of each rule is already in Theorem~\ref{thm:types}.
+
+\begin{cor}[1 analysis of a client]\label{cor:interface}
+  Let $\Gamma\vdash e_2:\tau$.
+  For each module $e_1$ with $\emptyset\vdash e_1:\Gamma$, each value of $e_1\synlink e_2$ has the kind that $\tau$ gives.
+\end{cor}
+
+\begin{example}[ (2 libraries)]\label{ex:interface}
+  Let $\mathtt{C1}$ and $\mathtt{C2}$ be 2 data types with 1 constructor.
+  The interface gives $\mathit{id}$ the type $\{\mathtt{C1}\to\mathtt{C1},\ \mathtt{C2}\to\mathtt{C2}\}$.
+  The client $\mathit{id}\:\mathtt{C1}$ has the type $\mathtt{C1}$ in this interface.
+  The first library binds $\mathit{id}$ to $\lambda x.x$.
+  The second library binds it to a function that examines its argument and has 2 branches.
+  For each of the 2 atoms, 1 branch is dead.
+  The 2 libraries have the types of the interface, so the client gives $\mathtt{C1}$ with each of them.
+\end{example}
+
+\begin{example}[ (A cell and an unknown function)]\label{ex:cell}
+  Let $\kappa=\mathtt{C1}$.
+  A client makes a cell with $\mathtt{C1}$, gives it to an unknown function $h$ and then reads the cell.
+  The type of the read is $\mathtt{C1}$.
+  The function $h$ can write to the cell, but its type permits only a write of a value of the type $\kappa$.
+\end{example}
+
+3 known analyses are near to this instance.
+\begin{itemize}
+  \item \textbf{Principal typings.}
+        Banerjee and Jensen (2003) compute 1 pair of an environment and a property for each part.
+        The environment has the smallest conditions that another part must satisfy.
+        So the linking does not analyze the part again.
+        Equation~\ref{eq:linkty} explains this fact, because it uses only the pairs.
+        Here an abstract trace is the set of all pairs, and there is no algorithm that finds a pair.
+        A principal typing is a finite form of this set.
+        Their types have rank 2, so that this form exists and is possible to compute.
+  \item \textbf{Types in signatures.}
+        Tang and Jouvelot (1994) use the types of a module signature as the abstract values of the free variables.
+        This is 1 interface for each part.
+  \item \textbf{Contracts as values.}
+        Tobin-Hochstadt and Van Horn (2012) run a part with unknown values that have contracts.
+        Such a value is a shadow with a property.
+        Their analysis can also find the part that does not satisfy a contract.
+        The semantics here has 1 form for ``no result'', so it does not give this information.
+\end{itemize}
+
+\subsection{Simplification}
+
+This method writes the unknowns in constraints, and it makes the constraints smaller before the linking.
+The table of a closure analysis is a set of such constraints.
+An abstract shadow in the table is a constraint that the linking solves.
+
+The linking does not read each place of a stored table.
+It starts at the place of the result and at the places of the state.
+Then it follows the places that the atoms mention.
+
+\begin{defini}[Simplification]\label{def:simplify}
+  A set $K$ of places is \emph{closed} for the table $T$ and the place $r$ under these conditions.
+  \begin{enumerate}
+    \item $K$ has $r$, the place of the cells and the place of the functions of the threads.
+    \item $K$ has the places of each unknown computation of $T$, and the places of the addresses of the writes.
+    \item If $p\in K$ and an atom of $T(p)$ mentions the place $q$, then $q\in K$.
+  \end{enumerate}
+  The \emph{simplification} of $T$ at $r$ has the atoms of $T$ at the places of the smallest closed set.
+  It has no atoms at the other places.
+\end{defini}
+
+\begin{thm}[Simplification]\label{thm:simplify}
+  Let $T'$ be the simplification of $T$ at $r$.
+  \begin{enumerate}
+    \item $T'$ and $T$ describe the same traces at $r$.
+    \item The abstract linking of $T'$ is sound for each trace that $T$ describes.
+    \item The abstract linking of $T'$ is included in the abstract linking of $T$.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{s1}{If $T$ describes an object with atoms that mention only places of $K$, then $T'$ describes this object with the same atoms.}
+  \begin{proof}
+    \pf\ By induction on the object.
+    A description of a part of the object uses the atoms at a place that an atom of the object mentions.
+    This place is in $K$, so $T'$ has these atoms.
+  \end{proof}
+  \step{s2}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ $T'$ describes each trace that $T$ describes by \stepref{s1}.
+    $T'$ is included in $T$, and a larger table describes more traces.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ Statement 2 is by \stepref{s2} and Theorem~\ref{thm:cfasound}.
+    Statement 3 holds because a table that resolves $T$ also resolves $T'$.
+  \end{proof}
+\end{proof}
+
+\begin{example}[ (A library with a local call)]\label{ex:simplify}
+  A library binds $\mathit{id}$ to $\lambda x.x$ and $p$ to $\mathit{id}\:\mathtt{C1}$.
+  Its table has 40 facts, and the simplification has 7.
+  Let a client have the call $\mathit{id}\:\mathtt{C2}$.
+  With the full table, this call gives $\mathtt{C1}$ or $\mathtt{C2}$.
+  With the simplification, it gives only $\mathtt{C2}$.
+  The reason is the places of the body of $\mathit{id}$.
+  They have $\mathtt{C1}$ from the call in the library, and no atom at a reachable place mentions them.
+\end{example}
+
+So a simplification can make a result more precise, although the 2 tables describe the same traces.
+The linking uses the form of the table, and it adds facts to the places of a body that it enters.
+A smaller table has fewer facts at these places before the linking.
+
+Flanagan and Felleisen (1999) simplify the constraints of each component, and they keep the observable behavior.
+Statement 1 of the theorem is this property here.
+Their algorithms also make the reachable constraints smaller.
+This section removes only the unreachable places.
+
+\subsection{Differences and Limits}
+
+\begin{itemize}
+  \item \textbf{Combinations.}
+        The function summaries of section~\ref{sec:summary} are correct with each sound table of a body.
+        By Theorem~\ref{thm:simplify}, a stored summary can be a simplification.
+  \item \textbf{Inference.}
+        The analysis with types has no algorithm that finds an interface.
+        The Rocq examples give the types and prove the rules.
+  \item \textbf{Precision of types.}
+        All cells have the same type $\kappa$.
+        The section has no theorem that compares the precision of the types with the closure analysis.
+  \item \textbf{Subterms and threads.}
+        Theorem~\ref{thm:types} is about the result of a term.
+        A simplified table has no facts about the subterms of its part.
+        So Theorems~\ref{thm:points} and \ref{thm:threads} do not hold for it.
+\end{itemize}

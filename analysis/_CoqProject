@@ -21,3 +21,7 @@ Summary.v
 Calls.v
 CallExamples.v
 Examples.v
+Types.v
+TypeExamples.v
+Simplify.v
+SimplifyExamples.v

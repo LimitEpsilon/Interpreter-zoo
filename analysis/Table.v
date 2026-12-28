@@ -83,10 +83,12 @@ Inductive place :=
 (** The abstract computations. [c_call γ p q] is a call of a function at [p] with an
     argument at [q]. It enters the body in the context [γ]. *)
 Inductive acomp := c_init | c_call (γ : list nat) (p q : place) | c_others.
-(** The abstract shadows. Each shadow has the places of its parts. *)
+(** The abstract shadows. Each shadow has the places of its parts. [s_deref p] is a read
+    of the cell at the address at [p]. *)
 Inductive ashd :=
   | s_ans (c : acomp) | s_read (p : place) (x : var)
-  | s_fld (p : place) (c : cstr) (i : nat) | s_deref | s_new | s_pick.
+  | s_fld (p : place) (c : cstr) (i : nat) | s_deref (p : place)
+  | s_new | s_pick.
 (** The atoms. They are a function, a constructor value, a binding, the empty module,
     an address and a shadow. The atom [a_sh s X] is a shadow below bindings of the names
     [X]. These bindings hide the names [X] of the shadow. *)
@@ -150,7 +152,7 @@ Section rules.
     | s_fld p c i =>
       (∃ ps q, at_ t p (a_con c ps) ∧ nth_error ps i = Some q ∧ at_ t q a) ∨
       (unk p ∧ a = a_sh s [])
-    | s_deref => at_ t p_cell a ∨ (opn ∧ a = a_sh s [])
+    | s_deref _ => at_ t p_cell a ∨ (opn ∧ a = a_sh s [])
     | s_new => a = a_ad ∨ (opn ∧ a = a_sh s [])
     | s_pick => a = a_con "true" [] ∨ a = a_con "false" [] ∨ (opn ∧ a = a_sh s [])
     end.
@@ -185,7 +187,7 @@ Section rules.
           at_ t (p_env (lab e')) (a_bd x (p_fld (lab e) c i)) ∧
           gets (s_fld (p_out (lab e)) c i) (p_fld (lab e) c i)
     | LRef ℓ e => here [] E e ∧ flows (p_out (lab e)) p_cell ∧ gets s_new (p_out ℓ)
-    | LGet ℓ e => here [] E e ∧ gets s_deref (p_out ℓ)
+    | LGet ℓ e => here [] E e ∧ gets (s_deref (p_out (lab e))) (p_out ℓ)
     | LPut ℓ e1 e2 => here [] E e1 ∧ here [] E e2 ∧ pad t (p_out (lab e1)) ∧
         flows (p_out (lab e2)) p_cell ∧ flows (p_out (lab e2)) (p_out ℓ)
     | LFlip ℓ => gets s_pick (p_out ℓ)

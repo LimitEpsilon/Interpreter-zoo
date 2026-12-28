@@ -244,7 +244,7 @@ Section step.
           destruct (S3 _ _ A) as (G & FL & BD). rewrite inn_inn.
           left. split; [exact G|]. exists k, no, (nv_bd (par (pt j)) (wvl_v v) σ), m2.
           split; [constructor; [constructor|]; auto|split; [auto|split; [|auto]]].
-          split; [eauto|]. eapply de_sub; [exact FL|exact D].
+          apply de_bd; [eauto|]. eapply de_sub; [exact FL|exact D].
       - destruct S as (S1 & S2 & S3 & _).
         destruct (leaf_den k e1 _ _ (here_starts _ _ _ St S1) H)
           as (f & m1 & [H2 H3] & H4 & H5).
@@ -254,20 +254,21 @@ Section step.
           eapply de_sub; [exact S3|exact H4].
         + exists k, no, (nv_sh s), m1.
           split; [constructor; auto|split; [auto|split; [|auto]]].
-          eapply ds_sub; [exact S3|exact H4].
+          apply de_sh. eapply ds_sub; [exact S3|exact H4].
       - destruct S as (S1 & S2 & S3 & S4 & _). left. split; [apply S1|].
         exists 0, (fun j q => j = rfresh ρ μ ∧ q = p_out (lab e1)),
           (nv_bd x (wvl_an (F (rfresh ρ μ))) E0), M0.
         split; [constructor; [constructor|apply RE]|split;
           [apply RM|split; [|apply d_M0, B]]].
-        split; [exists (p_out (lab e1)); split; [right; auto|exact S3]|].
+        apply de_bd; [exists (p_out (lab e1)); split; [right; auto|exact S3]|].
         apply (d_below t B _ [x] _ _ St S1).
       - destruct S as (S1 & S2 & S3 & S4 & _).
         destruct (leaf_right k x e1 v μ1) as (w & m & [H1 H2] & H3 & H4); auto;
           [apply S1|intros Φ; apply (d_below t B Φ [x] _ _ St S1)|].
         left. split; [apply S2|]. exists k, no, (nv_bd x w E0), m.
         split; [constructor; [exact H1|apply RE]|split; [exact H2|split; [|exact H4]]].
-        split; [exists (p_out (lab e1)); auto|]. apply (d_below t B _ [x] _ _ St S2).
+        apply de_bd; [exists (p_out (lab e1)); auto|].
+        apply (d_below t B _ [x] _ _ St S2).
       - destruct S as (S1 & _). left.
         apply (sees_elem _ _ _ _ H 0 M0); [|apply RM|apply d_M0, B].
         intros e0 He. eapply here_starts; eauto.
@@ -333,7 +334,7 @@ Section step.
         eapply (D n); [|intros a; apply L].
         eapply Ms; [apply N; unfold Ψ; auto|apply dle_refl|apply sub_refl|exact X].
       - intros σ ρ p R X. apply (pick J W _ _ _ (Te σ ρ R)). intros n.
-        eapply (D n); [|intros a; apply L].
+        eapply (D n); [reflexivity| |intros a; apply L].
         eapply Me; [apply N; unfold Ψ; auto|apply dle_refl|apply sub_refl|exact X].
       - intros v r p R X. apply (pick J W _ _ _ (Tv v r R)). intros n.
         eapply (D n); [|intros a; apply L].
@@ -368,7 +369,7 @@ Section step.
         destruct (E1 _ _ A) as (G & FL & BD). rewrite inn_inn. split; [exact G|].
         eexists _, _, (nv_bd (par (pt j)) (wvl_v v') σ), m'.
         split; [constructor; [constructor|]; eauto|split; [eauto|split; [|eauto]]].
-        split; [eauto|]. eapply de_sub; [exact FL|exact D].
+        apply de_bd; [eauto|]. eapply de_sub; [exact FL|exact D].
     Qed.
   End outer.
 
@@ -436,21 +437,7 @@ Section step.
   (** Each variable of the environment is at its place. *)
   Lemma known_env t e ρ μ : known t None e ρ μ → ∀ x v, rread x ρ = Some v →
     ∃ q, at_ t (p_env (lab e)) (a_bd x q) ∧ covers t q v.
-  Proof.
-    intros (J & Φ & σ & m & R & _ & D & _). generalize dependent (at_ t (p_env (lab e))).
-    induction R as [|s ρ Hs|y w w' σ ρ Hw Hσ IH]; intros S D x v; simpl.
-    - discriminate.
-    - destruct (proj1 (proj2 (R_empty J)) _ _ Hs).
-    - destruct D as [(q & D1 & A) D2]. destruct (String.eqb_spec x y) as [->|N].
-      + intros E. destruct (R_force J None I w w' v Hw E) as (v' & E1 & E2). exists q.
-        split; auto.
-        assert (dv t Φ [] v' (at_ t q)) as D3.
-        { destruct w; simpl in E1; try discriminate; injection E1 as <-; [exact D1|].
-          apply d_unroll, D1. }
-        destruct (dv_covers J None t Φ v' v q E2 D3) as [K|[_ K]]; [exact K|congruence].
-      + intros E. destruct (IH _ D2 x v E) as (q' & A' & K). exists q'. split; auto.
-        apply A'. simpl. intros [|[]]. auto.
-  Qed.
+  Proof. intros (J & Φ & σ & m & R & _ & D & _). exact (de_covers J σ ρ t Φ _ R D). Qed.
 
   (** The main theorem: the linked table covers each subterm that a run enters. *)
   Theorem points t u σ' m' σ m ρ μ e e' ρ' μ' : is_den e t → is_link σ' m' t u →

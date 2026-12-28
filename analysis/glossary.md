@@ -97,3 +97,19 @@ variable.
 
 **copy of a summary**: the stored summary after a change of its call strings to the context of a
 call (`copied`).
+
+**interface**: a type for each free variable of a part (`ty`).
+
+**type atom**: 1 property of a value (`atm`). It is a function type with a set of parameter names, a
+data type, a field of a module or an address.
+
+**type**: a list of type atoms. A value with the type has each atom of the list.
+
+**dead branch**: a branch that no constructor of the type of the scrutinee selects (`dead`).
+
+**mention**: an atom mentions the places in it (`part`).
+
+**reachable place**: a place of the smallest closed set of places (`kept`). A linking reads a stored
+table only at these places.
+
+**simplification**: a table with only the atoms at its reachable places (`simple`).

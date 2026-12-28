@@ -39,7 +39,7 @@ Section relabel.
   Definition rs (a : ashd) : ashd :=
     match a with
     | s_ans c => s_ans (rc c) | s_read p x => s_read (rp p) (rv s x)
-    | s_fld p c i => s_fld (rp p) c i | _ => a
+    | s_fld p c i => s_fld (rp p) c i | s_deref p => s_deref (rp p) | _ => a
     end.
   Definition ra (a : atom) : atom :=
     match a with
@@ -278,7 +278,7 @@ Section relabel.
         injection E as <- ->. rewrite nth_error_map in N.
         destruct (nth_error qs i) as [q0|] eqn:N0; [|discriminate]. injection N as <-.
         apply t_at in A as (a & -> & A). exists a. split; auto. left. eauto.
-      - intros [A|[K ->] ]; [|exists (a_sh s_deref []); simpl; auto].
+      - intros [A|[K ->] ]; [|exists (a_sh (s_deref p) []); simpl; auto].
         apply (t_at p_cell) in A as (a & -> & A). exists a. simpl. auto.
       - intros [->|[K ->] ]; [exists a_ad|exists (a_sh s_new [])]; simpl; auto.
       - intros [->|[->|[K ->] ] ];

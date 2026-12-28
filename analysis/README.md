@@ -32,6 +32,10 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Calls.v` | call strings, and the linking that uses a stored summary for each call |
 | `CallExamples.v` | a solver for this linking, and examples with call strings |
 | `Examples.v` | examples for the closure analysis |
+| `Types.v` | types as interfaces, as an instance: the linking compares types and uses no shadow |
+| `TypeExamples.v` | 1 analysis of a client for 2 libraries, and a cell that an unknown function gets |
+| `Simplify.v` | the simplification of a table to its reachable places |
+| `SimplifyExamples.v` | a library with a local call, before and after the simplification |
 
 [glossary.md](glossary.md) gives the terms.
 
@@ -88,6 +92,47 @@ values. Then 1 condition for each operation is sufficient (`ops_sound`, `denote_
 `Worst.v` shows that the conditions are possible to satisfy. The theorem `worst_result` is an
 example of a fact about all contexts. When the abstract denotation of an open term is a constructor
 name, the interpreter gives this constructor in each environment and in each state.
+
+## The 4 methods
+
+A modular analysis is a sound abstraction of the linking. Section 6 of [main.pdf](../doc/main.pdf)
+derives the 4 known methods from this definition:
+
+| Method | Abstraction of an open term | Work of the linking | Files |
+|---|---|---|---|
+| worst case | no information about a shadow | none | `Worst.v` |
+| interfaces | a type in each interface | compares the environment with the interface | `Types.v` |
+| symbolic relational | the shadows | does each shadow | `Closure.v`, `Calls.v` |
+| simplification | the reachable part of a table | does the abstract shadows of this part | `Simplify.v` |
+
+### Types as interfaces
+
+The abstract value of an open term is a set of pairs of an interface and a type. The abstract
+linking is the composition of 2 sets of pairs (`link_ty`). So it uses no shadow and enters no body.
+
+- `link_ty_ok`, `types_ok`: the linking and each operation are sound.
+- `t_var` to `t_fork`, `t_sub`: the typing rules are lemmas about the instance.
+- `typed_result`: a type describes the result of the interpreter.
+- `interface`: a client has 1 analysis for all modules with the types of its interface. The theorem
+  `client_result` is an example.
+
+A type is an intersection of atoms. The atom of a function has a set of parameter names, so a type
+also gives the control flow. The rule for a `case` has no condition for a branch that the type of
+the scrutinee excludes. All cells have 1 type.
+
+### Simplification
+
+A linking reads a stored table only at some places. It starts at the place of the result and at the
+places of the state. Then it follows the places that the atoms mention. The function `simple` keeps
+only the atoms at these places.
+
+- `simple_same`: a table and its simplification describe the same traces.
+- `simple_link_ok`, `simple_link_incl`: the linking of the simplification is sound, and it is at
+  least as precise.
+- `cut_ok`: the same facts for a list of facts, with a test.
+
+In `small_gain`, a simplified table has 7 of 40 facts. Its linking is more precise, because the
+facts from a local call of the library are not in the table.
 
 ## The closure analysis
 
@@ -230,6 +275,9 @@ of `slink_solved`.
 
 ## Limits
 
+- **Types.** The file `Types.v` has no inference. It has no theorem that compares the precision of
+  the types with the closure analysis.
+- **Simplified tables.** They have no facts about the subterms of a module.
 - **Summaries.** The theorems about `sum_link` are about the result of a term. The theorems about
   subterms and threads need a table that enters the bodies.
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure

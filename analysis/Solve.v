@@ -126,7 +126,7 @@ Section need.
         | a_con c' ps => if String.eqb c c' then
             match nth_error ps i with Some q => atoms q | None => [] end else []
         | _ => [] end) (atoms p) ++ when (isunk p) (a_sh s [])
-    | s_deref => atoms p_cell ++ when isopn (a_sh s [])
+    | s_deref _ => atoms p_cell ++ when isopn (a_sh s [])
     | s_new => a_ad :: when isopn (a_sh s [])
     | s_pick => a_con "true" [] :: a_con "false" [] :: when isopn (a_sh s [])
     end.
@@ -160,7 +160,7 @@ Section need.
     | LCase _ e bs => n_here [] E e ++ flat_map (fun '(c, xs, e') => n_here xs E e' ++
         n_flows (p_out (lab e')) out ++ n_xs e e' c 0 xs) (lbrs_list bs)
     | LRef _ e => n_here [] E e ++ n_flows (p_out (lab e)) p_cell ++ n_gets s_new out
-    | LGet _ e => n_here [] E e ++ n_gets s_deref out
+    | LGet _ e => n_here [] E e ++ n_gets (s_deref (p_out (lab e))) out
     | LPut _ e1 e2 => n_here [] E e1 ++ n_here [] E e2 ++ f_pad (p_out (lab e1)) ::
         n_flows (p_out (lab e2)) p_cell ++ n_flows (p_out (lab e2)) out
     | LFlip _ => n_gets s_pick out

@@ -26,9 +26,9 @@
 
     ** Notes
 
-    - A description of an environment has a set of atoms, and not a place. The part below
-      a binding of [x] has the set [under [x] S]. So the description can ignore an atom
-      that the binding hides.
+    - A description of an environment has a set of atoms, and not a place. It also has the
+      list of the names that the bindings above hide. A hidden binding needs no atom and
+      no place. So a table can omit the values that no term can read.
     - The proof of [run_ok_all] uses the table [largest]. The denotation of the body of a
       function has the unknown environment at its start. The largest table describes
       this denotation, and linking it gives the facts of the table of the caller.
@@ -64,14 +64,14 @@ Section describes.
     | Ans c => ∃ a, mc Δ c a ∧ base t a ∧ S (a_sh (s_ans a) [])
     | Read s x => ∃ q X, ¬ In x X ∧ ds Δ s (under X (at_ t q)) ∧ S (a_sh (s_read q x) [])
     | Dstr s c i => ∃ q, ds Δ s (at_ t q) ∧ S (a_sh (s_fld q c i) [])
-    | Deref m a => (dm Δ m ∧ opn t) ∧ (∃ q, dv Δ a (at_ t q)) ∧ S (a_sh s_deref [])
+    | Deref m a => (dm Δ m ∧ opn t) ∧ ∃ q, dv Δ a (at_ t q) ∧ S (a_sh (s_deref q) [])
     | New c _ => (∃ a, mc Δ c a ∧ base t a) ∧ S (a_sh s_new [])
     | Pick c _ => (∃ a, mc Δ c a ∧ base t a) ∧ S (a_sh s_pick [])
     end
-  with de (Δ : list place) (σ : nv) (S : atom → Prop) {struct σ} : Prop :=
+  with dx (Δ : list place) (σ : nv) (X : list var) (S : atom → Prop) {struct σ} : Prop :=
     match σ with
-    | nv_mt => S a_mt | nv_sh s => ds Δ s S
-    | nv_bd x w σ => (∃ q, dw Δ w q ∧ S (a_bd x q)) ∧ de Δ σ (under [x] S)
+    | nv_mt => S a_mt | nv_sh s => ds Δ s (under X S)
+    | nv_bd x w σ => (¬ In x X → ∃ q, dw Δ w q ∧ S (a_bd x q)) ∧ dx Δ σ (add X [x]) S
     end
   with dw (Δ : list place) (w : wvl) (p : place) {struct w} : Prop :=
     match w with
@@ -80,9 +80,9 @@ Section describes.
     end
   with dv (Δ : list place) (v : vl) (S : atom → Prop) {struct v} : Prop :=
     match v with
-    | vl_exp σ => de Δ σ S | vl_sh s => ds Δ s S
+    | vl_exp σ => dx Δ σ [] S | vl_sh s => ds Δ s S
     | vl_clos x b σ => ∃ ℓ e, (x = par (pt ℓ) ∧ b = den (er e)) ∧ S (a_clos ℓ e) ∧
-        de Δ σ (at_ t (p_env ℓ))
+        dx Δ σ [] (at_ t (p_env ℓ))
     | vl_cstr c vs => ∃ ps, S (a_con c ps) ∧ dl Δ vs ps
     | vl_ad _ => S a_ad
     end
@@ -100,6 +100,8 @@ Section describes.
     | st_fork m v => dm Δ m ∧ (dv Δ v (at_ t p_thr) ∨ main_fn v)
     | st_next m m1 => dm Δ m ∧ dm Δ m1
     end.
+  (** The description of an environment with no hidden name. *)
+  Definition de (Δ : list place) (σ : nv) (S : atom → Prop) : Prop := dx Δ σ [] S.
 End describes.
 
 (** [Ψ] has the places of [Φ] for each name up to [n], and [Δ'] starts with [Δ]. *)
@@ -132,6 +134,7 @@ Ltac dcase := match goal with
   | |- _ → _ => intro | |- _ ∧ _ => split
   | H : _ ∧ _ |- _ => destruct H | H : ∃ _, _ |- _ => destruct H
   | H : False |- _ => destruct H | H : _ ∨ main_fn _ |- _ => destruct H
+  | H : ¬ ?P → _, N : ¬ ?P |- _ => specialize (H N)
   end.
 Ltac dgo := repeat dcase; eauto 9 with dd.
 
@@ -141,8 +144,8 @@ Lemma d_mono t u Φ Ψ (I : incl t u) :
   (∀ c Δ Δ' a, nle Φ Ψ (sup_comp c) → dle Δ Δ' → mc t Φ Δ c a → mc u Ψ Δ' c a) ∧
   (∀ s Δ Δ' S S', nle Φ Ψ (sup_shdw s) → dle Δ Δ' → sub S S' → ds t Φ Δ s S →
     ds u Ψ Δ' s S') ∧
-  (∀ σ Δ Δ' S S', nle Φ Ψ (sup_nv σ) → dle Δ Δ' → sub S S' → de t Φ Δ σ S →
-    de u Ψ Δ' σ S') ∧
+  (∀ σ Δ Δ' X S S', nle Φ Ψ (sup_nv σ) → dle Δ Δ' → sub S S' → dx t Φ Δ σ X S →
+    dx u Ψ Δ' σ X S') ∧
   (∀ w Δ Δ' p, nle Φ Ψ (sup_wvl w) → dle Δ Δ' → dw t Φ Δ w p → dw u Ψ Δ' w p) ∧
   (∀ v Δ Δ' S S', nle Φ Ψ (sup_vl v) → dle Δ Δ' → sub S S' → dv t Φ Δ v S →
     dv u Ψ Δ' v S') ∧
@@ -169,7 +172,8 @@ Lemma d_su t Φ Ψ g Δ Δ' (G : ∀ E a p, dw t Φ (E ++ Δ) (wvl_an a) p →
     dw t Ψ (E ++ Δ') (g (List.length E) a) p) :
   (∀ c E a, mc t Φ (E ++ Δ) c a → mc t Ψ (E ++ Δ') (su_comp g (List.length E) c) a) ∧
   (∀ s E S, ds t Φ (E ++ Δ) s S → ds t Ψ (E ++ Δ') (su_shdw g (List.length E) s) S) ∧
-  (∀ σ E S, de t Φ (E ++ Δ) σ S → de t Ψ (E ++ Δ') (su_nv g (List.length E) σ) S) ∧
+  (∀ σ E X S, dx t Φ (E ++ Δ) σ X S →
+    dx t Ψ (E ++ Δ') (su_nv g (List.length E) σ) X S) ∧
   (∀ w E p, dw t Φ (E ++ Δ) w p → dw t Ψ (E ++ Δ') (su_wvl g (List.length E) w) p) ∧
   (∀ v E S, dv t Φ (E ++ Δ) v S → dv t Ψ (E ++ Δ') (su_vl g (List.length E) v) S) ∧
   (∀ vs E ps, dl t Φ (E ++ Δ) vs ps → dl t Ψ (E ++ Δ') (su_vls g (List.length E) vs) ps) ∧
@@ -207,6 +211,26 @@ Proof. intros H D. eapply de_mono; [| | |exact H|exact D]; auto with dd. Qed.
 Lemma dv_sub t Φ Δ v S S' : sub S S' → dv t Φ Δ v S → dv t Φ Δ v S'.
 Proof. intros H D. eapply dv_mono; [| | |exact H|exact D]; auto with dd. Qed.
 
+(** The names that a set hides are hidden names of the description. *)
+Lemma dx_under t Φ Δ σ S : ∀ X Y, dx t Φ Δ σ Y (under X S) → dx t Φ Δ σ (add X Y) S.
+Proof.
+  induction σ as [|s|z w σ IH] using nv_ind1; simpl; intros X Y H.
+  - exact H.
+  - eapply ds_sub; [|exact H]. intros a. apply under_add.
+  - destruct H as [H1 H2]. split.
+    + intros N. rewrite in_add in N. destruct H1 as (q & K1 & K2); [tauto|].
+      exists q. split; [exact K1|]. apply K2. tauto.
+    + rewrite <- add_assoc. apply IH, H2.
+Qed.
+(** The rules for an environment with 1 more binding, and for a shadow. *)
+Lemma de_bd t Φ Δ x w σ S : (∃ q, dw t Φ Δ w q ∧ S (a_bd x q)) →
+  de t Φ Δ σ (under [x] S) → de t Φ Δ (nv_bd x w σ) S.
+Proof.
+  intros H1 H2. split; [intros _; exact H1|]. exact (dx_under _ _ _ _ _ [x] [] H2).
+Qed.
+Lemma de_sh t Φ Δ s S : de t Φ Δ (nv_sh s) S ↔ ds t Φ Δ s S.
+Proof. split; apply ds_sub; intros a; apply under_nil. Qed.
+
 (** The description of a shadow has an atom for this shadow. It makes the state
     unknown. *)
 Lemma ds_sh t Φ Δ s S : ds t Φ Δ s S → ∃ a, S (a_sh a []).
@@ -228,9 +252,9 @@ Proof.
   destruct v as [σ|s|x b σ|c vs|k]; simpl; eauto; intros H; right; [|eauto|..].
   - right. destruct σ as [|s|x w σ]; simpl in H.
     + exists a_mt. split; auto; discriminate.
-    + destruct (ds_sh _ _ _ _ _ H) as [a K]. exists (a_sh a []).
+    + destruct (ds_sh _ _ _ _ _ H) as [a K]. eexists. split; [exact K|discriminate].
+    + destruct H as [(q & _ & K) _]; [intros []|]. exists (a_bd x q).
       split; auto; discriminate.
-    + destruct H as [(q & _ & K) _]. exists (a_bd x q). split; auto; discriminate.
   - right. destruct H as (ℓ & e & _ & K & _). exists (a_clos ℓ e).
     split; auto; discriminate.
   - right. destruct H as (ps & K & _). exists (a_con c ps). split; auto; discriminate.
@@ -312,7 +336,7 @@ Lemma d_binds t Φ Δ σ S0 xs : ∀ ws S, List.length ws = List.length xs →
 Proof.
   induction xs as [|x xs IH]; intros [|w ws] S Hl D H0 H; try discriminate; simpl.
   - eapply de_sub; [|exact D]. intros a K. apply under_nil, H0, K.
-  - split; [apply (H 0 x w); auto|]. apply IH; auto.
+  - apply de_bd; [apply (H 0 x w); auto|]. apply IH; auto.
     + intros a K. apply under_cons, H0, K.
     + intros i y v N1 N2. destruct (H (Datatypes.S i) y v N1 N2) as (q & K1 & K2).
       exists q. split; auto. simpl. auto.
@@ -353,22 +377,28 @@ Section functions.
 
   (** Each function on values, on environments and on states gives an object with the
       atoms of its shadow. *)
-  Lemma d_read x q σ : ∀ X v, de σ (under X (at_ u q)) → ¬ In x X → read x σ = Some v →
-    dv v (vals (s_read q x)).
+  Lemma d_read_x x q σ : ∀ X v, dx u Φ [] σ X (at_ u q) → ¬ In x X →
+    read x σ = Some v → dv v (vals (s_read q x)).
   Proof.
     induction σ as [|s|y w σ IH] using nv_ind1; simpl; intros X v.
     - discriminate.
     - intros H N E. injection E as <-. simpl. exists q, X. split; [auto|split; [auto|]].
       right. split; auto. destruct (ds_sh _ _ _ _ _ H) as [a K]. simpl in K.
       eexists a, _. split; [exact K|]. rewrite in_add. simpl. tauto.
-    - intros [(q' & W & A) H] N. destruct (String.eqb_spec x y) as [->|Ne].
-      + specialize (A N). assert (sub (at_ u q') (vals (s_read q y))) as F.
-        { intros a K. left. eauto. }
+    - intros [K H] N. destruct (String.eqb_spec x y) as [->|Ne].
+      + destruct (K N) as (q' & W & A).
+        assert (sub (at_ u q') (vals (s_read q y))) as F.
+        { intros a K1. left. eauto. }
         destruct w as [v'|v'|a]; simpl; intros E; [| |discriminate];
           injection E as <-; eapply dv_sub; eauto. apply d_unroll. exact W.
-      + apply (IH (add X [y])).
-        * eapply de_sub; [|exact H]. intros a. apply under_add.
-        * rewrite in_add. simpl. intros [|[|[]]]; auto.
+      + apply (IH (add X [y])); [exact H|].
+        rewrite in_add. simpl. intros [|[|[]]]; auto.
+  Qed.
+  Lemma d_read x q σ X v : de σ (under X (at_ u q)) → ¬ In x X → read x σ = Some v →
+    dv v (vals (s_read q x)).
+  Proof.
+    intros H N. apply (d_read_x x q σ (add X [])); [exact (dx_under _ _ _ _ _ X [] H)|].
+    rewrite in_add. simpl. tauto.
   Qed.
   Lemma d_nth i vs v : ∀ ps, dl vs ps → vnth i vs = Some v →
     ∃ q, nth_error ps i = Some q ∧ dv v (at_ u q).
@@ -378,7 +408,10 @@ Section functions.
     intros [H1 H2] E. destruct i as [|i]; simpl; [injection E as <-; eauto|eauto].
   Qed.
   Lemma d_to_nv v σ S : dv v S → to_nv v = Some σ → de σ S.
-  Proof. destruct v; simpl; try discriminate; intros H E; injection E as <-; exact H. Qed.
+  Proof.
+    destruct v; simpl; try discriminate; intros H E; injection E as <-; [exact H|].
+    apply de_sh, H.
+  Qed.
   Lemma d_new m k : dm m → dv (new_at m k) (vals s_new).
   Proof.
     intros H. revert k H. induction m using st_ind1; simpl; intros k H; auto;
@@ -416,11 +449,12 @@ Section functions.
   Qed.
   Lemma d_walk a q m : (∃ k, a = vl_ad k) ∨ (∃ s, a = vl_sh s) → dv a (at_ u q) →
     dm m → match walk m a with
-    | Known v => dv v (vals s_deref) | Wait s => ds s (vals s_deref) | Wrong => True end.
+    | Known v => dv v (vals (s_deref q)) | Wait s => ds s (vals (s_deref q))
+    | Wrong => True end.
   Proof.
-    intros A Ha. assert (∀ m, dm m → opn u → ds (Deref m a) (vals s_deref)) as K.
+    intros A Ha. assert (∀ m, dm m → opn u → ds (Deref m a) (vals (s_deref q))) as K.
     { intros m' Hm O. simpl. repeat split; eauto. }
-    assert (∀ v, dv v (at_ u p_cell) → dv v (vals s_deref)) as K1.
+    assert (∀ v, dv v (at_ u p_cell) → dv v (vals (s_deref q))) as K1.
     { intros v. apply dv_sub. intros b B. left. exact B. }
     induction m using st_ind1; simpl; intros Hm; auto; try (apply IHm; tauto);
       try (apply IHm1; tauto).
@@ -436,7 +470,8 @@ Section functions.
         exact (d_cmp _ _ _ _ A Ha Hb P E).
   Qed.
   Lemma d_look a q m : dv a (at_ u q) → dm m → match look m a with
-    | Known v => dv v (vals s_deref) | Wait s => ds s (vals s_deref) | Wrong => True end.
+    | Known v => dv v (vals (s_deref q)) | Wait s => ds s (vals (s_deref q))
+    | Wrong => True end.
   Proof. intros H Hm. destruct a; simpl; auto; eapply d_walk; eauto. Qed.
   Lemma d_next m m1 : dm m → next m = Some m1 → dm m1.
   Proof.
@@ -494,7 +529,8 @@ Section link.
       rewrite <- (er_inn γ e). eapply leaves_imp; [|apply Hen; [exact G| |exact Hm]].
       + intros y [Hy1 Hy2]. split; auto. eapply dv_sub; [|exact Hy1].
         intros b K. left. eauto.
-      + simpl. split; [eauto|]. eapply de_sub; [|exact Hs]. exact S.
+      + apply de_bd; [exists q; split; [exact Ha|exact B]|].
+        eapply de_sub; [|exact Hs]. exact S.
   Qed.
 
   Context (Φ : nat → place → Prop) (σ0 : nv) (m0 : st).
@@ -519,8 +555,8 @@ Section link.
         (link_comp en lk σ0 m0 c)) ∧
     (∀ s S S', ds t Φ [] s S → into S S' →
       leaves (fun v => dv u Φ [] v S') (link_shdw en lk σ0 m0 s)) ∧
-    (∀ σ S S', de t Φ [] σ S → into S S' →
-      leaves (fun σ => de u Φ [] σ S') (link_nv en lk σ0 m0 σ)) ∧
+    (∀ σ X S S', add X [] = X → dx t Φ [] σ X S → into S S' →
+      leaves (fun σ => dx u Φ [] σ X S') (link_nv en lk σ0 m0 σ)) ∧
     (∀ w p, dw t Φ [] w p → leaves (fun w => dw u Φ [] w p) (link_wvl en lk σ0 m0 w)) ∧
     (∀ v S S', dv t Φ [] v S → into S S' →
       leaves (fun v => dv u Φ [] v S') (link_vl en lk σ0 m0 v)) ∧
@@ -548,7 +584,8 @@ Section link.
         eapply d_read; eauto.
       + assert (sub (vals u r0 (s_read q x)) S') as F by eauto.
         apply (ds_sub _ _ _ (Read s0 x) _ _ F).
-        apply (d_read u Φ r0 x q (nv_sh s0) X (vl_sh (Read s0 x)) Hv N eq_refl).
+        apply (d_read u Φ r0 x q (nv_sh s0) X (vl_sh (Read s0 x))
+          (proj2 (de_sh _ _ _ _ _) Hv) N eq_refl).
     - intros s IH c i S S' (q & H1 & H2) I.
       eapply leaves_bind; [apply (IH _ _ H1 (into_at q))|].
       intros v Hv. assert (sub (vals u r0 (s_fld q c i)) S') as F by eauto.
@@ -558,10 +595,10 @@ Section link.
         intros v E. destruct Hv as (ps & A & Hl).
         destruct (d_nth _ _ _ _ _ _ Hl E) as (q' & N & D).
         eapply dv_sub; [|exact D]. intros b B. apply F. left. eauto 6.
-    - intros m IHm a IHa S S' ((H1 & H2) & (q & H3) & H4) I.
+    - intros m IHm a IHa S S' ((H1 & H2) & q & H3 & H4) I.
       eapply leaves_bind; [apply (IHm H1)|]. intros m' Hm'.
       eapply leaves_bind; [apply (IHa _ _ H3 (into_at q))|]. intros a' Ha'.
-      assert (sub (vals u r0 s_deref) S') as F by eauto.
+      assert (sub (vals u r0 (s_deref q)) S') as F by eauto.
       unfold dr. pose proof (d_look u Φ r0 _ _ _ Ha' Hm') as K.
       destruct (look m' a'); simpl; auto; [eapply dv_sub|eapply ds_sub]; eauto.
     - intros c IH k S S' ((a & H1 & H2) & H3) I.
@@ -570,13 +607,23 @@ Section link.
     - intros c IH k S S' ((a & H1 & H2) & H3) I.
       eapply leaves_bind; [apply (IH _ H1 H2)|].
       intros [v m] [K _]. simpl. eapply dv_sub; [|apply (d_pick u Φ r0)]; eauto.
-    - intros S S' H I. apply (I _ H).
-    - intros s IH S S' H I. eapply leaves_bind; [apply (IH _ _ H I)|]. intros v Hv.
-      apply leaves_oret. intros σ E. exact (d_to_nv _ _ _ _ _ Hv E).
-    - intros x w IHw σ IHσ S S' [(q & H1 & H2) H3] I.
-      eapply leaves_bind; [apply (IHw _ H1)|]. intros w' Hw'.
-      eapply leaves_bind; [apply (IHσ _ _ H3 (into_under _ _ _ I))|]. intros σ' Hσ'.
-      simpl. split; auto. exists q. split; auto. exact (I _ H2).
+    - intros X S S' _ H I. apply (I _ H).
+    - intros s IH X S S' N H I.
+      eapply leaves_bind; [apply (IH _ _ H (into_under _ _ _ I))|]. intros v Hv.
+      apply leaves_oret. intros σ E. rewrite <- N. apply dx_under.
+      exact (d_to_nv _ _ _ _ _ Hv E).
+    - intros x w IHw σ IHσ X S S' N [H1 H3] I.
+      assert (leaves (fun w => ¬ In x X → ∃ q, dw u Φ [] w q ∧ S' (a_bd x q))
+        (link_wvl en lk σ0 m0 w)) as K.
+      { destruct (in_dec string_dec x X) as [B|B].
+        - eapply leaves_imp; [|apply any]. intros w' _ B'. contradiction.
+        - destruct (H1 B) as (q & K1 & K2).
+          eapply leaves_imp; [|apply (IHw _ K1)]. intros w' Hw' _. exists q.
+          split; [exact Hw'|exact (I _ K2)]. }
+      eapply leaves_bind; [exact K|]. intros w' Hw'.
+      eapply leaves_bind; [apply (IHσ (add X [x]) S S')|]; auto.
+      { rewrite <- add_assoc. reflexivity. }
+      intros σ' Hσ'. simpl. split; auto.
     - intros v IH p H. eapply leaves_bind; [apply (IH _ _ H (into_at p))|]. simpl. auto.
     - intros v IH p H. set (ℓ := fresh σ0 m0 v).
       set (Φ' := fun ℓ' q => (ℓ' ≠ ℓ ∧ Φ ℓ' q) ∨ (ℓ' = ℓ ∧ q = p)).
@@ -596,10 +643,11 @@ Section link.
         * intros q [[X _]|[_ X]]; tauto.
         * intros ℓ' q X [[_ Y]|[Y _]]; tauto.
     - intros [i|ℓ] p H; simpl; auto.
-    - intros σ IH S S' H I. eapply leaves_bind; [apply (IH _ _ H I)|]. simpl. auto.
+    - intros σ IH S S' H I. eapply leaves_bind; [apply (IH [] _ _ eq_refl H I)|].
+      simpl. auto.
     - intros s IH S S' H I. apply (IH _ _ H I).
     - intros x b σ IH S S' (ℓ & e & E & A & H) I.
-      eapply leaves_bind; [apply (IH _ _ H (into_at (p_env ℓ)))|].
+      eapply leaves_bind; [apply (IH [] _ _ eq_refl H (into_at (p_env ℓ)))|].
       intros σ' Hσ'. simpl. exists ℓ, e. split; [exact E|split; auto]. exact (I _ A).
     - intros c vs IH S S' (ps & A & H) I. eapply leaves_bind; [apply (IH _ H)|].
       intros vs' Hvs'. simpl. exists ps. split; auto. exact (I _ A).
@@ -779,7 +827,7 @@ Section denote.
       set (Φ := fun (i : nat) q => i = 1 ∧ q = p_out (lab e1)).
       eapply leaves_bind with (P := good t Φ (at_ t (p_out (lab e1)))).
       { unfold killg. eapply leaves_tmap; [|intros a Ha; exact Ha].
-        apply (R t C); [apply S1| |apply d_M0]. split.
+        apply (R t C); [apply S1| |apply d_M0]. apply de_bd.
         - exists (p_out (lab e1)). split; [right; split; auto|exact S3].
         - apply (d_below Φ [x] _ _ H S1). }
       intros [v1 m1] [Hv1 Hm1]. simpl in Hv1, Hm1. cbv zeta.
@@ -789,11 +837,11 @@ Section denote.
         intros i q X [Y _]. tauto. }
       eapply leaves_bind.
       { apply (R t C no _ _ e2); [apply S2| |].
-        - split; [exists (p_out (lab e1)); auto|]. apply (d_below no [x] _ _ H S2).
+        - apply de_bd; [exists (p_out (lab e1)); auto|]. apply (d_below no [x] _ _ H S2).
         - eapply d_plug; [|discriminate|exact Hu|exact Hm1]. intros i q X. exact X. }
       intros [v2 m2] [Hv2 Hm2]. eapply leaves_bind;
         [apply leaves_oret; intros σ E; exact (d_to_nv _ _ _ _ _ Hv2 E)|].
-      intros σ Hσ. apply leaves_demand. split; [|exact Hm2]. cbn [fst]. split.
+      intros σ Hσ. apply leaves_demand. split; [|exact Hm2]. cbn [fst]. apply de_bd.
       + exists (p_out (lab e1)). auto.
       + eapply de_sub; [exact S5|exact Hσ].
     - intros ℓ c es IH H. destruct (C _ (proj1 H)) as (S1 & S2). cbn [er denote].
@@ -994,12 +1042,30 @@ Lemma dv_covers J W t Φ v r p : Rv J W v r → dv t Φ [] v (at_ t p) →
 Proof.
   intros H D. destruct H as [σ ρ H|s r H|x e σ ρ H|c vs rs H|k]; simpl in *.
   - destruct H as [|s ρ H|x w w' σ ρ H1 H2]; simpl in *; auto.
-    + right. split; [eapply ds_unk, D|]. intros ->. eapply (R_empty J), H.
-    + destruct D as [(q & _ & D) _]. eauto.
+    + right. split; [eapply ds_unk, de_sh, D|]. intros ->. eapply (R_empty J), H.
+    + destruct D as [(q & _ & D) _]; [intros []|]. eauto.
   - right. split; [eapply ds_unk, D|]. intros ->. eapply (R_empty J), H.
   - destruct D as (ℓ & e' & E & A & _). eauto.
   - destruct D as (ps & A & _). eauto.
   - auto.
+Qed.
+(** Each variable of a described environment is in the set, and its place has its kind. *)
+Lemma de_covers J σ ρ t Φ S : Re J None σ ρ → de t Φ [] σ S →
+  ∀ x v, rread x ρ = Some v → ∃ q, S (a_bd x q) ∧ covers t q v.
+Proof.
+  intros R D x v. assert (¬ In x []) as N0 by (intros []). revert D N0.
+  unfold de. generalize (@nil var).
+  induction R as [|s ρ Hs|y w w' σ ρ Hw Hσ IH]; intros X D N0; simpl.
+  - discriminate.
+  - destruct (proj1 (proj2 (R_empty J)) _ _ Hs).
+  - destruct D as [D1 D2]. destruct (String.eqb_spec x y) as [->|N].
+    + destruct (D1 N0) as (q & D3 & A). intros E.
+      destruct (R_force J None I w w' v Hw E) as (v' & E1 & E2). exists q.
+      split; auto. assert (dv t Φ [] v' (at_ t q)) as D4.
+      { destruct w; simpl in E1; try discriminate; injection E1 as <-; [exact D3|].
+        apply d_unroll, D3. }
+      destruct (dv_covers J None t Φ v' v q E2 D4) as [K|[_ K]]; [exact K|congruence].
+    + apply (IH (add X [y]) D2). rewrite in_add. simpl. intros [|[|[]]]; auto.
 Qed.
 (** The same fact for a sound result of the analysis. *)
 Lemma shows_covers W t r μ : shows cgt W (Done r μ) t →

@@ -223,19 +223,7 @@ Section shown.
   (** A read of a described environment. *)
   Lemma shown_read p ρ : shown_e p ρ → ∀ x v, rread x ρ = Some v →
     ∃ q, at_ u p (a_bd x q) ∧ covers u q v.
-  Proof.
-    intros (J & σ & R & D). generalize dependent (at_ u p).
-    induction R as [|s ρ Hs|y w w' σ ρ Hw Hσ IH]; intros S D x v; simpl.
-    - discriminate.
-    - destruct (proj1 (proj2 (R_empty J)) _ _ Hs).
-    - destruct D as [(q & D1 & A) D2]. destruct (String.eqb_spec x y) as [->|N].
-      + intros E. destruct (R_force J None I w w' v Hw E) as (v' & E1 & E2). exists q.
-        split; auto. apply shown_covers. exists J, v'. split; auto.
-        destruct w; simpl in E1; try discriminate; injection E1 as <-; [exact D1|].
-        apply d_unroll, D1.
-      + intros E. destruct (IH _ D2 x v E) as (q' & A' & K). exists q'. split; auto.
-        apply A'. simpl. intros [|[]]. auto.
-  Qed.
+  Proof. intros (J & σ & R & D). exact (de_covers J σ ρ u yes _ R D). Qed.
 End shown.
 
 (** ** Infinite schedules *)
@@ -504,14 +492,14 @@ Section program.
       destruct (proj1 U2 _ _ A) as (G & M & B). apply safe_go; auto.
       exists J, (nv_bd (par (pt j)) (wvl_v vunit) σ).
       split; [constructor; [constructor; apply Un|exact Rσ]|].
-      split; [exists p_unit; split; [exists []; simpl; auto|exact B]|].
+      apply de_bd; [exists p_unit; split; [exists []; simpl; auto|exact B]|].
       eapply de_sub; [exact M|exact D].
     - assert (i0 = 0) as -> by (apply par_inj; congruence).
       assert (ρ = rnil) as -> by congruence. rewrite H0 in X.
       injection X as <-. eapply (parts_safe u C O r0); eauto.
       exists 0, (nv_bd (par 0) (wvl_v vunit) nv_mt).
       split; [constructor; [constructor; apply Un|constructor]|].
-      split; [exists p_unit; split; [exists []; simpl; auto|exact A1]|exact A2].
+      apply de_bd; [exists p_unit; split; [exists []; simpl; auto|exact A1]|exact A2].
   Qed.
   (** The invariant holds after each turn, and at the start. *)
   Lemma mstep_ok N i μ p μ' p' : ok_st μ → Forall ok_th p →

@@ -137,7 +137,7 @@ Section copy.
   Lemma d_copy :
     (∀ c Δ a, mc t Φ Δ c a → mc T Ψ (map (rp sg) Δ) c (rc sg a)) ∧
     (∀ x Δ S, ds t Φ Δ x S → ds T Ψ (map (rp sg) Δ) x (img S)) ∧
-    (∀ σ Δ S, de t Φ Δ σ S → de T Ψ (map (rp sg) Δ) σ (img S)) ∧
+    (∀ σ Δ X S, dx t Φ Δ σ X S → dx T Ψ (map (rp sg) Δ) σ X (img S)) ∧
     (∀ w Δ p, dw t Φ Δ w p → dw T Ψ (map (rp sg) Δ) w (rp sg p)) ∧
     (∀ v Δ S, dv t Φ Δ v S → dv T Ψ (map (rp sg) Δ) v (img S)) ∧
     (∀ vs Δ ps, dl t Φ Δ vs ps → dl T Ψ (map (rp sg) Δ) vs (map (rp sg) ps)) ∧
@@ -162,16 +162,15 @@ Section copy.
       eapply ds_sub; [|exact (H _ _ H1)]. intros a K. apply img_under in K.
       eapply under_mono; [apply img_at|exact K].
     - exists (rp sg x). split; [exact (W _ _ x (H _ _ H0))|exact (A S (s_fld x c i) H1)].
-    - exists (rp sg x). exact (V _ _ x (H0 _ _ H2)).
-    - exact (A S s_deref H3).
+    - exists (rp sg x). split; [exact (V _ _ x (H0 _ _ H2))|exact (A S (s_deref x) H4)].
     - exists (rc sg x). split; [auto|apply B; auto].
     - exact (A S s_new H1).
     - exists (rc sg x). split; [auto|apply B; auto].
     - exact (A S s_pick H1).
     - exists a_mt. auto.
+    - exact (ds_sub _ _ _ s _ _ (img_under X S) (H _ _ H0)).
     - exists (rp sg x0). split; [auto|]. exists (a_bd x x0). simpl.
       rewrite rv_strings. auto.
-    - eapply de_sub; [apply img_under|]. auto.
     - exact (V _ _ p (H _ _ H0)).
     - exact (V _ (rp sg p :: _) p (H _ _ H0)).
     - destruct a as [i|i]; [rewrite nth_error_map, H; reflexivity|].
@@ -179,7 +178,7 @@ Section copy.
     - exists (rb sg x0), (rl sg x1). split; [|split].
       + rewrite (proj1 (er_strings g)). auto.
       + exists (a_clos x0 x1). auto.
-      + eapply de_sub; [exact (img_at (p_env x0))|]. auto.
+      + eapply de_sub; [exact (img_at (p_env x0))|]. unfold de. auto.
     - exists (map (rp sg) x). split; [exists (a_con c x); auto|auto].
     - exists a_ad. auto.
     - destruct ps; [exact I|destruct H].

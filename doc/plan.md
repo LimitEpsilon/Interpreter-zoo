@@ -6,9 +6,9 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 [../state/glossary.md](../state/glossary.md). The section "Terms of the plan" adds some. The
 references are at the end.
 
-Steps 1, 2, 4 and 6 are done. The author decided to skip step 3, because it adds nothing
-fundamental to the semantics. Step 7 has 2 analyses, the closure analysis and the function
-summaries with call strings. The next work is the other methods of step 7.
+Steps 1, 2, 4 and 6 are done. The author decided to skip step 3, because it adds nothing fundamental
+to the semantics. Step 7 is also done. It has a derivation for each of the 4 methods, and each
+method has an instance in Rocq. The next work is step 8.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -454,18 +454,18 @@ The free algebra domain of [LL24] is the model for this form. The parts correspo
 `Worst.v` is the worst-case analysis as an instance. It shows that the conditions are possible to
 satisfy. Its theorem `worst_result` is about each environment and each state of an open term.
 
-## Step 7. The 4 methods
+## Step 7. The 4 methods (done)
 
 [CC02] names 4 basic methods of modular analysis. Part 2 of the claim says that each method is
-an abstraction of the shadow semantics. The names of the methods agree with [CC02]. The columns
-about shadows and linking are a draft.
+an abstraction of the shadow semantics. The names of the methods agree with [CC02]. Section 6 of
+[main.pdf](main.pdf) has the 4 derivations.
 
-| Method | Abstraction of a shadow | What `link♯` does | Analysis to compare |
+| Method | Abstraction of an open term | What `link♯` does | Analysis to compare |
 |---|---|---|---|
-| worst case | the top value | nothing | none |
-| interfaces | a specification of the free variable | checks the environment against the specification | [THV12] |
-| symbolic relational | the shadow itself | runs each shadow on abstract values | [SP81] |
-| simplification | the shadow, in a constraint | solves the constraints | [FF99] |
+| worst case | the top value for each shadow | nothing | none |
+| interfaces | a type in each interface | compares the environment with the interface | [BJ03], [TaJo94], [THV12] |
+| symbolic relational | the shadows | runs each shadow on abstract values | [SP81] |
+| simplification | the reachable part of a table | solves the constraints of this part | [FF99] |
 
 2 parts of [CC02] are important for this step:
 
@@ -484,7 +484,7 @@ The first paper has 2 analyses for this step:
   simplification method.
 - A function summary with call strings, as in [SP81].
 
-Work (document, and Rocq for 1 method or more):
+These are the parts of the work:
 
 - For each method, derive `denote♯` and `link♯` from the soundness conditions of step 6.
 - For each method, show that the result is the known analysis, or state the difference.
@@ -553,10 +553,47 @@ linking with summaries.
 1 point is open for the closure analysis. The rule for a `case` enters each branch, because the
 proof about the largest table needs this.
 
-Done when: the document has the 4 derivations, and 1 or more is an instance in Rocq.
+#### Interfaces, and a linking without shadows
 
-Risk: the derivation for [BJ03] can fail. Then the paper states the limit. That is, the claim
-holds only for the methods that run the shadows again.
+`Types.v` has the method of interfaces. It is also the derivation for [BJ03], so 1 instance gives
+the 2 parts of the work:
+
+- The abstract value of an open term is a set of pairs of an interface and a type. The soundness
+  condition gives the linking. It is the composition of 2 sets of pairs (`link_ty`).
+- So the linking runs no shadow and enters no body. This work is a property of the abstraction.
+- The types are intersections, and a function type has a set of parameter names. [BJ03] also has
+  intersections and labels of functions.
+- The definition of the types is 1 recursion on the domain. It needs no step index, also with
+  functions in the cells. The reason is that the body of a function is a part of the function.
+- The typing rules are lemmas about the instance.
+- The rule for a `case` ignores a branch that the type of the scrutinee excludes. The proof about
+  the largest table is not necessary here, so the open point of the closure analysis does not occur.
+
+These are the differences from the known analyses. [BJ03] computes 1 principal typing for each part.
+Here the set has all typings, and there is no inference. [THV12] also finds the part that does not
+satisfy a contract. The semantics here has 1 form for "no result".
+
+#### Simplification
+
+`Simplify.v` keeps only the places of a table that a linking can read:
+
+- A table and its simplification describe the same traces (`simple_same`). This is the property of
+  [FF99] that a simplification keeps the observable behavior.
+- The linking of the simplification is at least as precise (`simple_link_incl`), and it can be more
+  precise (`small_gain`).
+- [FF99] has more algorithms, which also make the reachable constraints smaller.
+
+The proof depends on 2 properties of the closure analysis. An abstract read of a cell has the place
+of its address, as the other shadows have the places of their parts. The description of an
+environment needs no place for a hidden binding.
+
+#### Open points
+
+- An algorithm that finds an interface.
+- A theorem that compares the precision of the types with the closure analysis.
+- The theorems about subterms and threads for the types.
+
+The document has the 4 derivations, and each method has an instance in Rocq.
 
 ## Step 8. An analysis with a bound on the depth of shadows
 
@@ -653,8 +690,8 @@ Open points:
   yield between the read and the write of an assignment.
 - A loop also needs a yield in each iteration. The preprint has a continuation marker after the
   guard of a loop, and the yield is at this marker.
-- For an infinite trace, the proof must extend 1 schedule turn by turn. A different schedule for each
-  finite prefix does not give an infinite schedule.
+- For an infinite trace, the proof must extend 1 schedule turn by turn. A different schedule for
+  each finite prefix does not give an infinite schedule.
 - The recursive bindings of the translation are for loops and methods. Each right side can be a
   function or a module of functions. Then no yield runs before a binding is complete.
 - A procedure call starts a thread and does not wait for it. Its translation is `fork`.
@@ -722,9 +759,9 @@ The steps are in the order of the work, with these exceptions:
 
 ## References
 
-This plan uses the text of [K19], parts of [AP10], [CC02], [DKL22] and [FS15], and the preprint of
-[DHH+24]. The
-other references come from memory and from searches. Check each one before the paper cites it.
+This plan uses the text of [K19], parts of [AP10], [BJ03], [CC02], [DKL22] and [FS15], and the
+preprint of [DHH+24]. It uses only the abstracts of [FF99], [TaJo94] and [THV12]. The other
+references come from memory and from searches. Check each one before the paper cites it.
 
 - [AP10] M. Abadi, G. Plotkin. A model of cooperative threads. arXiv 1009.2405, 2010.
 - [B96] S. Brookes. Full abstraction for a shared-variable parallel language. Information and
@@ -757,6 +794,8 @@ other references come from memory and from searches. Check each one before the p
   programs. SAS 2012.
 - [SP81] M. Sharir, A. Pnueli. Two approaches to interprocedural data flow analysis. In Program
   Flow Analysis: Theory and Applications, 1981.
+- [TaJo94] Y. M. Tang, P. Jouvelot. Separate abstract interpretation for control-flow analysis.
+  TACS 1994, LNCS 789.
 - [THV12] S. Tobin-Hochstadt, D. Van Horn. Higher-order symbolic execution via contracts. OOPSLA
   2012.
 - [XZH+20] L. Xia and others. Interaction trees: representing recursive and impure programs in
