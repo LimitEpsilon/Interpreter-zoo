@@ -126,3 +126,21 @@ the analysis.
 
 **above**: the relation "sound" of the analysis with a bound (`co_vl`). A value is above a second
 value when it has the top value at some places, and the 2 values agree at the other places.
+
+**valuation**: answers to the questions about shadows (`valuation`). A question asks for the
+constructor of a shadow, or it asks if 2 addresses are equal. A world gives a valuation (`seen`).
+
+**condition**: a question with an answer (`cnd`). It is true in a valuation that gives this answer
+(`tr`).
+
+**case**: a list of conditions and a leaf (`cs`). A summary of the type-state analysis is a list of
+cases.
+
+**type-state**: a constructor without fields that a cell holds. A method of an object is a write of
+the next type-state.
+
+**assumption**: a condition on 2 addresses that a summary uses (`under`). Linking checks it
+(`checked`).
+
+**interference**: a set of the type-states that a thread can write to each cell. Only the document
+uses it.

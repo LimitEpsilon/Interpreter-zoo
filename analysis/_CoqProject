@@ -28,3 +28,6 @@ SimplifyExamples.v
 Top.v
 Bound.v
 BoundExamples.v
+Valuation.v
+Cases.v
+TypeState.v

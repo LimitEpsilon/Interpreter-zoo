@@ -1,0 +1,561 @@
+\section{Analyses of the Store and of Threads}\label{sec:store}
+
+The store and the threads add 2 unknown facts to an open term.
+2 unknown addresses can be equal or different, and the other threads can write to each cell.
+This section derives 3 analyses for these facts from the soundness condition of linking.
+\begin{enumerate}
+  \item The type-state analysis splits a result into cases.
+        Each case has conditions on the unknown values.
+  \item An analysis with an assumption about aliases removes cases.
+        Linking checks the assumption.
+  \item A thread-modular analysis gives a set of writes to the other threads.
+\end{enumerate}
+
+The first 2 analyses are in the directory \rocq{analysis/}, and Table~\ref{tab:rocq-store} gives the Rocq names.
+The third analysis is a derivation in this document only.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{ll}
+    Statement                                              & Rocq (\rocq{analysis/})                                              \\
+    \hline
+    Definition~\ref{def:valuation} (valuation)             & \rocq{valuation}, \rocq{good}, \rocq{pth}                            \\
+    Lemma~\ref{lem:valuelink} (valuations and linking)     & \rocq{below}, \rocq{good\_below}, \rocq{link\_tr\_path}              \\
+    Lemma~\ref{lem:valueworld} (the valuation of a world)  & \rocq{seen}, \rocq{good\_seen}                                       \\
+    Definition~\ref{def:case} (case)                       & \rocq{cnd}, \rocq{tr}, \rocq{cs}, \rocq{gcs}                         \\
+    The questions $\askf$ and the cases of a trace         & \rocq{ask}, \rocq{at\_cmp}, \rocq{flat}                              \\
+    Definition~\ref{def:caselink} (linking of cases)       & \rocq{link\_cnd}, \rocq{link\_c}                                     \\
+    Theorem~\ref{thm:cases} (soundness of the cases)       & \rocq{link\_c\_ok}, \rocq{cases\_ops}, \rocq{cases\_result}, \rocq{apart\_case} \\
+    Example~\ref{ex:openclose} (type-states)               & \rocq{open\_close\_2}, \rocq{open\_close\_ok}, \rocq{open\_close\_linked}, \rocq{use\_2\_ok} \\
+    Definition~\ref{def:assume} (assumption)               & \rocq{under}, \rocq{checked}                                         \\
+    Theorem~\ref{thm:assume} (a checked assumption)        & \rocq{under\_ok}                                                     \\
+    Example~\ref{ex:swapassume} (the swap)                 & \rocq{swap\_all}, \rocq{swap\_under}, \rocq{swap\_checked}
+  \end{tabular}
+  \caption{The statements about the store and their Rocq names.}
+  \label{tab:rocq-store}
+\end{table}
+
+\subsection{Valuations}
+
+Section~\ref{sec:abstract-state} gives a set $\gamma_W(\Abs{v})$ to an abstract value for each world $W$.
+This form is not sufficient for linking.
+An input of linking can have a part that stands for nothing in $W$, for example a variable that the term does not use.
+So the relation of an analysis must also speak about such a part.
+A valuation does this, because it speaks about shadows and not about the values that they stand for.
+
+\begin{defini}[Valuation]\label{def:valuation}
+  A \emph{valuation} $\delta$ gives answers to 2 kinds of questions.
+  \begin{itemize}
+    \item Is the shadow $S$ the constructor $C$ with $k$ fields?
+          The positive answer is $S=C/k$.
+    \item Are the addresses $a$ and $b$ equal?
+          The answer is $a=b$ or $a\neq b$.
+  \end{itemize}
+  A valuation can have no answer to a question.
+  It is \emph{good} under these conditions:
+  \begin{enumerate}
+    \item Each question has at most 1 answer, and the answers agree with $a=a$ and with the known comparisons $a\acmp b$.
+    \item Let $\DerefSE(\memput{m}{b}{v},a)=C/k$.
+          Then $a=b$ and $v=C/k$, or $a\neq b$ and $\DerefSE(m,a)=C/k$.
+    \item An allocation is a write to its address, and a read in the empty store has no answer.
+          For the other operations, the answer is the answer for the state below.
+  \end{enumerate}
+  A constructor value $C\:\overline{v}$ with $k$ fields has the answer $C/k$ in each valuation.
+\end{defini}
+
+The \emph{path} of a trace $t$ in $\delta$ passes each guard.
+At a branch node on $S$, it takes the branch of the answer for $S$.
+We write $t\pathd{\delta}p$ when the path of $t$ ends in the leaf $p$.
+
+\begin{lem}[Valuations and linking]\label{lem:valuelink}
+  Let $\delta$ be good, and let $n$, $\sigma$ and $m$ be a fuel, an environment and a state.
+  Then there is a good valuation $\delta'$ with these properties:
+  \begin{enumerate}
+    \item If $S=C/k$ in $\delta'$, then $(\sigma,m)\lk{n}S\pathd{\delta}v$ for a value $v$ with $v=C/k$ in $\delta$.
+    \item If $a=b$ is the answer of $\delta'$ and $a\acmp b$ is not known, then the values of $a$ and $b$ after linking are equal in $\delta$.
+          The same holds for $a\neq b$.
+    \item If $(\sigma,m)\lk{n}t\pathd{\delta}p'$, then $t\pathd{\delta'}p$ and $(\sigma,m)\lk{n}p\pathd{\delta}p'$ for some leaf $p$.
+  \end{enumerate}
+\end{lem}
+\begin{proof}
+  \step{v1}{\pflet{$\delta'$ give to each question about unlinked values the answer of $\delta$ for the linked values.
+    If a comparison is known before linking, then $\delta'$ gives the known answer.}}
+  \step{v2}{Statements 1 and 2 hold.}
+  \begin{proof}
+    \pf\ By \stepref{v1}.
+  \end{proof}
+  \step{v3}{$\delta'$ is good.}
+  \begin{proof}
+    \step{v31}{Each question has at most 1 answer.}
+    \begin{proof}
+      \pf\ The path of a trace in $\delta$ is unique, because each branch node has at most 1 answer.
+      Linking keeps a known comparison, because it keeps the number of an allocation.
+    \end{proof}
+    \step{v32}{A read of a cell has condition 2 of Definition~\ref{def:valuation}.}
+    \begin{proof}
+      \pf\ Linking changes $\DerefSE(\memput{m_1}{b}{v},a)$ to a read in the state $\memput{m_1'}{b'}{v'}$ at the address $a'$.
+      If $a'\acmp b'$ is known, then the read gives $v'$ or goes to $m_1'$.
+      If it is not known, then the result is the shadow $\DerefSE(\memput{m_1'}{b'}{v'},a')$, and $\delta$ has condition 2 for it.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{v31}, \stepref{v32} and the same argument for the other operations.
+    \end{proof}
+  \end{proof}
+  \step{v4}{Statement 3 holds.}
+  \begin{proof}
+    \pf\ By induction on $t$.
+    At a branch node on $S$, the path in $\delta$ first links $S$ to a value $v$, and then takes the branch of $v$.
+    By \stepref{v1}, this branch is the branch of $S$ in $\delta'$.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{v2}, \stepref{v3} and \stepref{v4}.
+  \end{proof}
+\end{proof}
+
+\begin{lem}[The valuation of a world]\label{lem:valueworld}
+  For each world $W$, let $\delta_W$ give the facts about the values that the shadows stand for in $W$.
+  Then $\delta_W$ is good.
+\end{lem}
+\begin{proof}
+  \pf\ A shadow stands for at most 1 value.
+  A state after a write stands for the state of the interpreter after this write.
+\end{proof}
+
+A \emph{condition} is an answer to a question.
+A condition is true in a world $W$ when it is an answer of $\delta_W$.
+
+\subsection{The Type-State Analysis}\label{sec:cases}
+
+The first idea is from the type-state sketch: a bottom-up analysis splits a read into cases.
+The sketch has a language of commands with a heap.
+This part derives the analysis for the full language from Definition~\ref{def:sound}.
+
+\begin{defini}[Case]\label{def:case}
+  A \emph{case} is a pair $(K,p)$ of a finite set $K$ of conditions and a leaf $p$.
+  An abstract trace $\Abs{t}$ is a finite list of cases.
+  The set $\gamma(\Abs{t})$ has each trace $t$ with this property.
+  If $\delta$ is good and $t\pathd{\delta}p$, then some case $(K,\Abs{p})$ of $\Abs{t}$ has only conditions that are true in $\delta$, and $\Abs{p}$ is above $p$.
+\end{defini}
+
+The abstract values, environments and states are those of Section~\ref{sec:bound}, with a bound $k$ and a fuel $N$.
+The word ``above'' is from Definition~\ref{def:above}.
+
+\paragraph{The operations.}
+The soundness condition of each operation gives its definition.
+\begin{itemize}
+  \item A leaf $p$ is the case $(\varnothing,p)$.
+  \item A sequence takes a case $(K_1,p_1)$ of the first term and a case $(K_2,p_2)$ of the second term after $p_1$.
+        The result is $(K_1\cup K_2,p_2)$.
+        A pair of conditions such as $a=b$ and $a\neq b$ removes the case.
+  \item A branch on $v$ takes a set $K$ of $\askf(v,C/i)$ for each branch $C/i$, and adds $K$ to each case of this branch.
+  \item Each other operation does the operation of Section~\ref{sec:bound}, and then takes the cases of the trace.
+        The cases of a trace are the leaves of its paths.
+        A branch node adds conditions as a branch does, and a guard adds nothing.
+\end{itemize}
+
+The function $\askf(v,C/i)$ gives the sets of conditions under which $v$ is $C/i$.
+\begin{align*}
+  \askf(C'\:\overline{v},C/i)               & \triangleq\{\varnothing\}\text{ when }C'\:\overline{v}\text{ is }C/i\text{, and }\varnothing\text{ when it is not} \\
+  \askf(\DerefSE(\memput{m}{b}{v},a),C/i)   & \triangleq\mathit{eq}(a,b)\otimes\askf(v,C/i)\;\cup\;\mathit{ne}(a,b)\otimes\askf(\DerefSE(m,a),C/i) \\
+  \askf(S,C/i)                              & \triangleq\{\{S=C/i\}\}\text{ for each other shadow }S
+\end{align*}
+The set $\mathcal{K}_1\otimes\mathcal{K}_2$ has each union of a set of $\mathcal{K}_1$ and a set of $\mathcal{K}_2$ without a contradiction.
+The set $\mathit{eq}(a,b)$ is $\{\{a=b\}\}$ when $a\acmp b$ is not known, $\{\varnothing\}$ when they are equal, and $\varnothing$ when they are different.
+The definition of $\mathit{ne}(a,b)$ is symmetric.
+This is the function $\splitf$ of Section~\ref{sec:abstract-state} for a read that a branch uses.
+A value with $\top$ gives $\{\varnothing\}$, because it can be each constructor.
+
+\begin{defini}[Linking of cases]\label{def:caselink}
+  Let $\triangleright$ be the sequence of 2 lists of cases, and let $\Abs\sigma$ and $\Abs{m}$ be the inputs.
+  The conditions have these results:
+  \begin{itemize}
+    \item $\linkq(S=C/i)$ has the cases of $(\Abs\sigma,\Abs{m})\lk{N}^{\top}S$. Each leaf $v$ adds a set of $\askf(v,C/i)$.
+    \item $\linkq(a=b)$ has the cases of the linking of $a$ and $b$.
+          The leaves $a'$ and $b'$ add a set of $\mathit{eq}(a',b')$.
+          The result for $a\neq b$ uses $\mathit{ne}(a',b')$.
+  \end{itemize}
+  The abstract linking links each case $(\{q_1,\dots,q_j\},p)$ of $\Abs{t}$:
+  \[
+    (\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{t}\triangleq\bigcup_{(\{q_1,\dots,q_j\},p)\in\Abs{t}}
+    \linkq(q_1)\triangleright\cdots\triangleright\linkq(q_j)\triangleright\mathit{cases}((\Abs\sigma,\Abs{m})\lk{N}^{\top}p)
+  \]
+\end{defini}
+
+So linking changes the conditions, and it runs no term of the summary again.
+If the inputs decide a condition, then the condition goes away or it removes the case.
+If they do not decide it, then the case keeps a condition on the unknown values of the inputs.
+
+\begin{thm}[Soundness of the cases]\label{thm:cases}
+  For each bound $k$ and each fuel $N$ these statements hold.
+  \begin{enumerate}
+    \item The abstract linking and the operations are sound.
+    \item If the interpreter gives $u$ and $\mu'$ for $e$ in $\rho$ and $\mu$, then some case $(K,\Abs{p})$ of $\Abs{\sembracket{e}}$ has these 2 properties.
+          Each condition of $K$ is true in the world $(\rho,\mu)$.
+          The leaf $\Abs{p}$ is above a leaf that stands for $(u,\mu')$ in this world.
+    \item If $e_1\synlink e_2$ is a closed program with a result, then a case with $K=\varnothing$ of the linked summaries has the second property.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{c1}{\assume{$\delta$ is good, $\sigma\in\gamma(\Abs\sigma)$, $m\in\gamma(\Abs{m})$, $t\in\gamma(\Abs{t})$ and $(\sigma,m)\lk{n}t\pathd{\delta}p'$.}
+    \prove{Some case of $(\Abs\sigma,\Abs{m})\Absrel\semlink\Abs{t}$ has true conditions in $\delta$, and its leaf is above $p'$.}}
+  \begin{proof}
+    \step{c11}{There are a good $\delta'$ and a leaf $p$ with $t\pathd{\delta'}p$ and $(\sigma,m)\lk{n}p\pathd{\delta}p'$.}
+    \begin{proof}
+      \pf\ By Lemma~\ref{lem:valuelink}.
+    \end{proof}
+    \step{c12}{Some case $(K,\Abs{p})$ of $\Abs{t}$ has true conditions in $\delta'$, and $\Abs{p}$ is above $p$.}
+    \begin{proof}
+      \pf\ By \stepref{c11}, because $t\in\gamma(\Abs{t})$.
+    \end{proof}
+    \step{c13}{For each condition $q$ of $K$, some case of $\linkq(q)$ has true conditions in $\delta$.}
+    \begin{proof}
+      \pf\ By statements 1 and 2 of Lemma~\ref{lem:valuelink}, the linked values have the answer $q$ in $\delta$.
+      By Lemma~\ref{lem:abovelink}, the abstract linking gives values above them.
+      By condition 2 of Definition~\ref{def:valuation}, $\askf$ has a set of true conditions for a true answer.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{c12}, \stepref{c13} and Lemma~\ref{lem:abovelink} for the leaf.
+      True conditions have no contradiction, so the sequence keeps the case.
+    \end{proof}
+  \end{proof}
+  \step{c2}{The operations are sound.}
+  \begin{proof}
+    \pf\ A path of a sequence is a path of the first term and then a path of the second term.
+    A path of a branch has an answer for the scrutinee, and $\askf$ has a set of true conditions for it.
+    The other operations are sound by Theorem~\ref{thm:bound}.
+    The run of a subterm is sound by \stepref{c1} and Lemma~\ref{lem:linkkey}.
+  \end{proof}
+  \step{c3}{Statement 2 holds.}
+  \begin{proof}
+    \pf\ By \stepref{c2} and Theorem~\ref{thm:operations}, with the valuation $\delta_{(\rho,\mu)}$ of Lemma~\ref{lem:valueworld}.
+  \end{proof}
+  \step{c4}{Statement 3 holds.}
+  \begin{proof}
+    \pf\ By \stepref{c1}, \stepref{c2} and Theorem~\ref{thm:linked} in the empty world.
+    No condition is true in the empty world, so the case has $K=\varnothing$.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{c1}, \stepref{c2}, \stepref{c3} and \stepref{c4}.
+  \end{proof}
+\end{proof}
+
+\begin{example}[ (Type-states)]\label{ex:openclose}
+  A type-state is a constructor without fields: $\mathtt{init}$, $\mathtt{opened}$, $\mathtt{closed}$ or $\mathtt{error}$.
+  An object is a cell with a type-state, and a method is a write:
+  \[\mathtt{open}\:x\triangleq\synput{x}{(\textbf{match }\synget{x}\textbf{ with }\mathtt{init}\Rightarrow\mathtt{opened}\mid\cdots\Rightarrow\mathtt{error})}\]
+  The method $\mathtt{close}$ changes $\mathtt{opened}$ to $\mathtt{closed}$, and each other type-state to $\mathtt{error}$.
+  Let $X=\ReadE(\selval[.]{\InitE},x)$, and let ${*X}=\DerefSE(\selmem[.]{\InitE},X)$.
+
+  The summary of $\mathtt{open}\:x;\mathtt{close}\:y$ has 20 cases.
+  The result $\mathtt{closed}$ has 5 cases, and the other cases have the result $\mathtt{error}$:
+  \[
+    \{{*X}=\mathtt{init},\;Y=X\}\qquad\{{*X}=s,\;Y\neq X,\;{*Y}=\mathtt{opened}\}\quad\text{for each type-state }s
+  \]
+  So the summary gives a precondition.
+  If $x$ is in the type-state $\mathtt{init}$, and $y$ is the same object or an open object, then the result is $\mathtt{closed}$.
+
+  Linking with a module decides each condition.
+  Let $x$ be an object in the type-state $\mathtt{init}$.
+  \begin{center}
+    \small
+    \begin{tabular}{lll}
+      Binding of $y$ in the module                & Case that linking keeps                          & Result            \\
+      \hline
+      $y=x$                                       & $Y=X$                                            & $\mathtt{closed}$ \\
+      a different object, $\mathtt{opened}$       & $Y\neq X$, ${*Y}=\mathtt{opened}$                & $\mathtt{closed}$ \\
+      a different object, $\mathtt{init}$         & $Y\neq X$, ${*Y}=\mathtt{init}$                  & $\mathtt{error}$
+    \end{tabular}
+  \end{center}
+  If the environment gives the unknown object $X$ to $y$, then linking gives the summary of $\mathtt{open}\:x;\mathtt{close}\:x$.
+  This summary has 4 cases with conditions on ${*X}$, and no condition on an alias.
+\end{example}
+
+\subsection{An Assumption about Aliases}\label{sec:assume}
+
+The first paper analyzes the swap under the assumption that $x$ and $y$ are not aliases.
+Linking then checks that the module satisfies the assumption.
+With cases, this method has a short definition.
+
+\begin{defini}[Assumption]\label{def:assume}
+  Let the assumption be $a\neq b$.
+  \begin{itemize}
+    \item $\Abs{t}|_{a\neq b}$ has the cases of $\Abs{t}$ without the condition $a=b$.
+    \item The inputs $\Abs\sigma$ and $\Abs{m}$ \emph{satisfy} the assumption when $\linkq(a=b)$ has no case.
+  \end{itemize}
+  The definition for the assumption $a=b$ is symmetric.
+\end{defini}
+
+\begin{thm}[A checked assumption]\label{thm:assume}
+  Let $\sigma\in\gamma(\Abs\sigma)$, $m\in\gamma(\Abs{m})$ and $t\in\gamma(\Abs{t})$.
+  If $\Abs\sigma$ and $\Abs{m}$ satisfy $a\neq b$, then $(\sigma,m)\lk{n}t\in\gamma((\Abs\sigma,\Abs{m})\Absrel\semlink(\Abs{t}|_{a\neq b}))$.
+\end{thm}
+\begin{proof}
+  \step{a1}{\assume{$\delta$ is good and $(\sigma,m)\lk{n}t\pathd{\delta}p'$.}
+    \prove{Some case of the linking of $\Abs{t}|_{a\neq b}$ has true conditions in $\delta$, and its leaf is above $p'$.}}
+  \begin{proof}
+    \step{a11}{Some case $(K,\Abs{p})$ of $\Abs{t}$ has true conditions in the valuation $\delta'$ of Lemma~\ref{lem:valuelink}.}
+    \begin{proof}
+      \pf\ By steps $\langle2\rangle1$ and $\langle2\rangle2$ of the proof of Theorem~\ref{thm:cases}.
+    \end{proof}
+    \step{a12}{$K$ does not have the condition $a=b$.}
+    \begin{proof}
+      \pf\ If $K$ has this condition, then it is true in $\delta'$.
+      Then $\linkq(a=b)$ has a case, by step $\langle2\rangle3$ of the same proof.
+      This contradicts the assumption that the inputs satisfy $a\neq b$.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{a11} and \stepref{a12}, the case is in $\Abs{t}|_{a\neq b}$.
+      The last step of the same proof links it.
+    \end{proof}
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{a1} and Definition~\ref{def:case}.
+  \end{proof}
+\end{proof}
+
+The check is a question about the abstract inputs only.
+It does not need a proof of $a\neq b$ from the module.
+If the check fails, then the client can link the summary without the assumption.
+
+\paragraph{The abstract memory of the first paper.}
+Let $G$ be a finite set of names, and assume that 2 different names of $G$ have different addresses.
+Let $m$ be a history from $\selmem[.]{\InitE}$ that has only writes to the names of $G$.
+An \emph{abstract memory} is a map from $G$ to values:
+\[
+  \Delta_{\selmem[.]{\InitE}}(x)\triangleq{*X}\qquad\qquad
+  \Delta_{\memput{m}{X}{v}}\triangleq\Delta_m[x\mapsto v]
+\]
+The second equation is a strong update.
+It is correct because of the assumption.
+By Lemma~\ref{lem:split}, exactly 1 case of a read of $x$ has true conditions.
+Under the assumption, this is the case of the last write to $X$, or the case ${*X}$ when there is no such write.
+So $\Delta_m(x)$ stands for the content of the cell $x$ in each world that satisfies the assumption.
+
+\begin{example}[ (The swap under an assumption)]\label{ex:swapassume}
+  Let $e$ be the swap $\textbf{let }t=\synget{x}\textbf{ in }\synput{x}{\synget{y}};\synput{y}{t}$.
+  Its abstract memories under $X\neq Y$ are:
+  \begin{center}
+    \small
+    \begin{tabular}{ll}
+      Point                       & Abstract memory                          \\
+      \hline
+      start                       & $\{x\mapsto{*X},\;y\mapsto{*Y}\}$        \\
+      after $\synput{x}{\synget{y}}$ & $\{x\mapsto{*Y},\;y\mapsto{*Y}\}$        \\
+      after $\synput{y}{t}$       & $\{x\mapsto{*Y},\;y\mapsto{*X}\}$
+    \end{tabular}
+  \end{center}
+  Let a module have 2 different cells $\addr{0}$ and $\addr{1}$ with the contents 1 and 2, and let $x=\addr{0}$ and $y=\addr{1}$.
+  Then $\linkq(X=Y)$ has no case, because $\addr{0}\acmp\addr{1}$ is known to be different.
+  Linking puts 1 for ${*X}$ and 2 for ${*Y}$, so the result is $\{\addr{0}\mapsto2,\;\addr{1}\mapsto1\}$.
+  An analysis with intervals puts the intervals of the 2 cells in their places.
+
+  Let a second module have 1 cell and $y=x$.
+  Then $\linkq(X=Y)$ has a case, so this module does not satisfy the assumption.
+
+  In Rocq, the term $e;\mathtt{open}\:x$ has 8 cases.
+  Its result is $\mathtt{opened}$ under $\{X=Y,\;{*X}=\mathtt{init}\}$ or $\{X\neq Y,\;{*Y}=\mathtt{init}\}$.
+  Under the assumption $X\neq Y$ it has 4 cases.
+\end{example}
+
+\subsection{Interference between Threads}\label{sec:interfere}
+
+This part derives a thread-modular analysis.
+It uses the idea of Miné (2014), who derives such an analysis from a rely-guarantee semantics.
+An analysis of 1 thread uses a set of the writes of the other threads.
+This set is the \emph{interference}.
+
+\paragraph{The programs.}
+Let $e_0$ be a module that allocates 1 cell for each name of a finite set $G$, and let these cells hold type-states.
+The program is $e_0\synlink(\synfork{\lambda\_.e_1};\cdots;\synfork{\lambda\_.e_j})$.
+The free variables of each $e_i$ are in $G$, and its summary has no unknown call and no $\top$.
+So the only unknown computations of $e_i$ are $\InitE$ and $\OthersE(m)$.
+
+\paragraph{The summary of a thread.}
+A thread can stop at a yield and never continue.
+Then it has no leaf, but its writes are in the store.
+So the summary of a thread needs more than the cases of Section~\ref{sec:cases}.
+It has a pair $(K,m)$ for the state $m$ of each leaf, and for each guard of $\OthersE(m)$ on a path.
+Here $K$ has the conditions of the path up to this leaf or guard.
+By Theorem~\ref{thm:outcome}, a thread that stops at $\mu'$ has a path to such a guard, and $m$ stands for $\mu'$.
+
+\begin{defini}[Interference]\label{def:interfere}
+  Let $T$ be the set of type-states.
+  An \emph{interference} $I$ gives a set $I_i(x)\subseteq T$ to each thread $i$ and each name $x$ of $G$.
+  Let $I_{\neq i}(x)$ be the union of $I_l(x)$ for each $l\neq i$.
+  Let $s_0(x)$ be the type-state of the cell $x$ after $e_0$.
+  The set $\mathit{ts}(v)$ is $\{C\}$ for a type-state $C$, and it is $T$ for a shadow.
+
+  The possible type-states of the cell $x$ in a history of the thread $i$ are:
+  \begin{alignat*}{2}
+    \possf(\selmem[.]{\InitE},x)          & \triangleq\{s_0(x)\}\cup I_{\neq i}(x)      & \qquad & \\
+    \possf(\selmem[.]{\OthersE(m)},x)     & \triangleq\possf(m,x)\cup I_{\neq i}(x)     &        & \\
+    \possf(\memput{m}{X}{v},x)            & \triangleq\mathit{ts}(v)                    &        & \\
+    \possf(\memput{m}{Y}{v},x)            & \triangleq\possf(m,x)                       &        & \text{when }y\neq x
+  \end{alignat*}
+  For each other operation, the set is the set of the state below.
+
+  A set $K$ of conditions is \emph{possible} when it obeys these rules:
+  \begin{itemize}
+    \item If $\DerefSE(m,X)=C$ is in $K$, then $C\in\possf(m,x)$.
+    \item $K$ has no condition $X=Y$ for 2 different names.
+  \end{itemize}
+  Take each pair $(K,m)$ of the summary of $e_i$ with a possible $K$, and each write $\memput{m'}{X}{v}$ in $m$.
+  The set $F_i(I)(x)$ is the union of the sets $\mathit{ts}(v)$ of these writes.
+  The writes in the state of a computation $\OthersE(m'')$ are also writes in $m$.
+\end{defini}
+
+The function $F$ is monotone, because a larger interference makes more conditions possible.
+The sets $T$ and $G$ are finite, so an iteration from the empty interference gives the least $I$ with $F(I)\subseteq I$.
+
+\begin{thm}[Interference]\label{thm:interfere}
+  Let $F_i(I)(x)\subseteq I_i(x)$ for each thread $i$ and each name $x$.
+  Then these statements hold for each finite schedule for which the program has a final state.
+  \begin{enumerate}
+    \item After each turn of a thread $e_i$, the type-state of the cell $x$ is $s_0(x)$, or it is in $I_l(x)$ for some thread $l$.
+    \item If the thread $i$ is done, then a pair of its summary with a possible $K$ has the leaf of the thread.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{i1}{\pflet{$R_A$, for a set $A$ of threads, relate $\mu$ to $\mu'$ under this condition.
+      Let $x$ be a name of $G$.
+      The cell $x$ has the same type-state in $\mu$ and $\mu'$, or its type-state in $\mu'$ is in $I_l(x)$ for some $l\in A$.}}
+  \step{i2}{$R_A$ is reflexive and transitive, and $R_A\subseteq R_B$ when $A\subseteq B$.}
+  \begin{proof}
+    \pf\ For the transitive case, use the last step that changes the type-state of $x$.
+  \end{proof}
+  \step{i3}{\assume{%
+      \begin{enumerate}
+        \item The type-state of each $x$ at the start of the first turn of the thread $i$ is in $\{s_0(x)\}\cup I_{\neq i}(x)$.
+        \item For each earlier yield of the thread $i$, $R_{\{l\mid l\neq i\}}$ relates the state at the stop to the state at the next turn.
+        \item A turn of the thread $i$ starts at $\mu$ and ends at $\mu'$.
+      \end{enumerate}}
+    \prove{$R_{\{i\}}$ relates $\mu$ to $\mu'$, and statement 2 holds when this turn is the last turn.}}
+  \begin{proof}
+    \step{i31}{There is a world $W$ with these answers.
+      $\InitE$ gives the state at the start, and each $\OthersE(m)$ on the path gives the state at the next turn.}
+    \begin{proof}
+      \pf\ A turn runs $e_i$ from its start in the state $\scriptf(s,\mu)$, where $s$ has the states of the earlier turns.
+      The world has the environment of $e_0$ and this state.
+    \end{proof}
+    \step{i32}{Some pair $(K,m)$ of the summary of $e_i$ has conditions that are true in $W$, and $m$ stands for $\mu'$.
+      If the thread is done, then this pair is the pair of its leaf.}
+    \begin{proof}
+      \pf\ By \stepref{i31} and Theorem~\ref{thm:outcome}, the path of the thread in $W$ ends in a leaf or in a guard.
+      The state $m$ at this end stands for $\mu'$.
+      The conditions of the path are true in $W$, and the summary has a pair for this path.
+      The summary has no $\top$, so its states are the states of the trace.
+    \end{proof}
+    \step{i33}{If a part $m'$ of $m$ or of $K$ stands for $\mu''$ in $W$, then the type-state of $x$ in $\mu''$ is in $\possf(m',x)$.}
+    \begin{proof}
+      \pf\ By induction on $m'$.
+      \step{i331}{\case{$m'=\selmem[.]{\InitE}$.}}
+      \begin{proof}
+        \pf\ By assumption 1 of \stepref{i3}.
+      \end{proof}
+      \step{i332}{\case{$m'=\selmem[.]{\OthersE(m'')}$.}}
+      \begin{proof}
+        \pf\ The state $m''$ stands for the state at a stop of the thread.
+        Use the induction hypothesis and assumption 2 of \stepref{i3}.
+      \end{proof}
+      \step{i333}{\case{$m'$ is a write.}}
+      \begin{proof}
+        \pf\ A write to $X$ changes the cell $x$ only, because different names have different cells.
+      \end{proof}
+      \qedstep
+      \begin{proof}
+        \pf\ The other operations change no cell of $G$.
+      \end{proof}
+    \end{proof}
+    \step{i34}{$K$ is possible.}
+    \begin{proof}
+      \pf\ By \stepref{i32} and \stepref{i33}.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ The writes of this turn are the writes of $m$ that come after its last computation $\OthersE$.
+      By \stepref{i34} their type-states are in $F_i(I)(x)$, and this set is in $I_i(x)$.
+      So \stepref{i32} gives the 2 statements.
+    \end{proof}
+  \end{proof}
+  \step{i4}{The assumptions of \stepref{i3} hold at each turn of each thread.}
+  \begin{proof}
+    \pf\ By induction on the schedule.
+    Between 2 turns of the thread $i$, only the other threads have turns.
+    By \stepref{i3} for these turns and \stepref{i2}, $R_{\{l\mid l\neq i\}}$ relates the 2 states.
+    The same argument from the state after $e_0$ gives assumption 1.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{i3} and \stepref{i4}.
+    Statement 1 uses \stepref{i2} for all turns after $e_0$.
+  \end{proof}
+\end{proof}
+
+By Corollary~\ref{cor:chain}, statement 1 also holds for each prefix of an infinite schedule.
+
+\begin{example}[ (2 threads)]\label{ex:interfere}
+  Let $x$ and $y$ be 2 objects in the type-state $\mathtt{init}$.
+  Let $e_1$ be $\mathtt{open}\:x;\synyield;\mathtt{close}\:x$, and let $c=\OthersE(\memput{\selmem[.]{\InitE}}{X}{\mathtt{opened}})$.
+  The cases of $e_1$ that start with ${*X}=\mathtt{init}$ have a condition on the state after the yield.
+  The result is $\mathtt{closed}$ when $\DerefSE(\selmem[.]{c},X)=\mathtt{opened}$, and it is $\mathtt{error}$ for each other type-state.
+  \begin{itemize}
+    \item Let $e_2$ be $\mathtt{open}\:y;\synyield;\mathtt{close}\:y$.
+          Then $I_2(x)=\varnothing$, so $\possf(\selmem[.]{c},x)=\{\mathtt{opened}\}$.
+          The analysis gives $I_1(x)=\{\mathtt{opened},\mathtt{closed}\}$, and no thread has an error.
+    \item Let $e_2$ be $\mathtt{open}\:x$.
+          Then $I_1(x)=\{\mathtt{opened},\mathtt{closed},\mathtt{error}\}$ and $I_2(x)=\{\mathtt{opened},\mathtt{error}\}$.
+          The error is real, because the schedule with $e_1$, $e_2$ and $e_1$ gives it.
+  \end{itemize}
+\end{example}
+
+\paragraph{A comparison with the analysis of Miné.}
+The 2 analyses have the same form.
+The sets $\possf(m,x)$ are the rely part, and $F_i(I)$ is the guarantee part.
+A fixed point connects them.
+There are 2 differences.
+\begin{itemize}
+  \item The analysis of Miné analyzes a thread again for each candidate $I$ of the iteration.
+        Here the analysis of a thread occurs 1 time.
+        For each candidate, the iteration only decides the conditions of the summary.
+        This is possible because the shadow $\OthersE(m)$ keeps the unknown interference as data.
+  \item The analysis of Miné has loops, with 1 invariant for each program point.
+        Here a summary is a finite set of paths.
+\end{itemize}
+The interference $I$ forgets the order of the writes and the control points of the other threads.
+Miné shows that such an abstraction is not complete.
+The summaries themselves lose nothing here, because each pair keeps the full history of its own thread.
+
+\subsection{Differences from the Sketches and Limits}
+
+\begin{itemize}
+  \item \textbf{Reads in the type-state sketch.}
+        When the address $[x]$ of the read is different from the address $[y]$ of a write, the sketch continues the read with $[y]$.
+        The correct address is $[x]$, as in the definition of $\askf$.
+  \item \textbf{Addresses of the term in the type-state sketch.}
+        The sketch says that an unknown address is never the address of an allocation of the term.
+        This needs the condition that each address of the inputs has a cell.
+        The interpreter also runs a term when an address of the inputs has no cell.
+        The next allocation can then give this address, so the analysis keeps this case.
+        An assumption of Definition~\ref{def:assume} removes it.
+  \item \textbf{Loops.}
+        The sketch has an iteration of commands and no abstraction for it.
+        A function that calls itself uses the fuel here.
+        When the fuel is 0, the result is $\top$, so the analysis tells little about a loop.
+        A loop needs a fixed point on lists of cases, with an abstraction of the histories.
+  \item \textbf{Bodies of functions.}
+        The value of a closure holds a trace and not a list of cases, because the domain has no place for cases in a value.
+        A call splits this trace into cases.
+  \item \textbf{Number of cases.}
+        The number of cases can be exponential in the number of the reads.
+        The analysis finds a contradiction only between 2 conditions with the same syntax.
+  \item \textbf{Threads.}
+        The instance in Rocq has no pairs for the guards.
+        So Theorem~\ref{thm:cases} says nothing about a thread that stops, and Theorem~\ref{thm:interfere} has no proof in Rocq.
+\end{itemize}

@@ -39,6 +39,9 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Top.v` | the top value, the rank of a shadow, and the abstract linking on the domain of `state/` |
 | `Bound.v` | the analysis with a bound on the rank of shadows, as an instance |
 | `BoundExamples.v` | programs with separate parts, for the bounds 0 to 3 |
+| `Valuation.v` | answers to the questions about shadows, before and after linking |
+| `Cases.v` | the analysis with cases, as an instance, and assumptions about aliases |
+| `TypeState.v` | the type-state analysis: summaries, linking, a swap and a yield |
 
 [glossary.md](glossary.md) gives the terms.
 
@@ -160,6 +163,30 @@ These are the main theorems:
 
 In `tag_ok`, the bound 1 gives 1 value and the bound 0 gives 2 values. The programs of `call_ok` and
 `swap_ok` need the bound 2, and the program of `writer_ok` needs the bound 3.
+
+## Cases and type-states
+
+The analysis `cases k N` splits a result into cases. A case has conditions on the unknown values and
+1 leaf. A condition says that 2 addresses are equal or different, or that a shadow has a
+constructor. When the constructors are type-states, this is a bottom-up type-state analysis. Section
+8 of [main.pdf](../doc/main.pdf) has the proof.
+
+- **The operations.** A branch on an unknown cell adds the type-state of the cell to the case. A
+  read after a write to an unknown address gives 1 case for each alias.
+- **The abstract linking** gives values to the conditions. It removes each case with a false
+  condition, and it keeps a condition that the inputs do not decide.
+- **The relation** uses valuations. A valuation answers the questions about the shadows. It also
+  speaks about a shadow that stands for no value.
+
+These are the main theorems:
+
+- `link_c_ok`, `cases_ops`: the 2 conditions of the framework, for each bound and each fuel.
+- `cases_result`: for each run, some case has true conditions and tells the result.
+- `under_ok`: a summary can assume that 2 addresses are not aliases. Linking checks the assumption.
+- `open_close_ok`: a precondition for `open x; close y`, with a proof from the summary only.
+
+In `open_close_linked`, a module decides the alias and the type-states, so 1 case stays. In
+`swap_checked`, a module with 2 cells satisfies the assumption, and a module with 1 cell does not.
 
 ## The closure analysis
 
@@ -310,6 +337,10 @@ of `slink_solved`.
 - **The bound on the rank.** There is no theorem that a larger bound is at least as precise. The
   analysis loses the address of an allocation after an unknown call with a rank above the bound. The
   trace of a function that calls itself can grow exponentially with the fuel.
+- **Cases.** The analysis has no fixed point for a loop, so a function that calls itself uses the
+  fuel. The number of cases can grow exponentially. The cases have no guards, so they say nothing
+  about a thread that stops at a yield. The analysis of threads in section 8.4 of the document has
+  no proof in Rocq.
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
 - **Liveness.** A table says what a run can reach and what its cells can hold. It does not say what
