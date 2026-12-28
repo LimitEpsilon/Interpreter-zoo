@@ -17,18 +17,20 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Framework.v` | the conditions of a sound analysis, and the theorems |
 | `Leaves.v` | a property of all leaves of a trace |
 | `Worst.v` | the worst-case analysis, as an instance |
-| `Label.v` | the terms with a label at each program point |
+| `Label.v` | the terms with a label at each subterm, and the changes of the labels |
 | `Table.v` | the closure analysis: the tables, the rules, and the theorem about precision |
 | `Closure.v` | the soundness of the closure analysis for the result of a term |
 | `Shift.v` | a change of the labels in a table |
 | `Rename.v` | a change of the labels keeps the runs of the interpreter |
 | `Points.v` | the soundness for each subterm that a run enters |
-| `Program.v` | the functions of a program with distinct labels |
+| `Program.v` | the functions of a program with distinct numbers |
 | `Import.v` | the theorems about modules with a separate analysis |
 | `Number.v` | the labels keep the meaning of a source program |
 | `Threads.v` | the soundness for each thread and each schedule, and the theorems about source programs |
 | `Solve.v` | a solver for the closure analysis |
 | `Summary.v` | function summaries: a call links its inputs into the summary of the body |
+| `Calls.v` | call strings, and the linking that uses a stored summary for each call |
+| `CallExamples.v` | a solver for this linking, and examples with call strings |
 | `Examples.v` | examples for the closure analysis |
 
 [glossary.md](glossary.md) gives the terms.
@@ -67,8 +69,8 @@ the body. A call links the argument and the environment of the function into the
   summary describes the outcome of the call.
 
 1 summary is sufficient for all calls, and each call has its own result. In `add_calls`, 2 calls of
-1 function keep their arguments separate. The closure analysis of the whole term mixes them
-(`add_mixed`).
+1 function keep their arguments separate. The closure analysis of the whole term with the depth 0
+mixes them (`add_mixed`). The section "Call strings" has the 2 results in 1 table.
 
 ## An analysis as an instance
 
@@ -97,12 +99,20 @@ shadow in the table, for example "the result of a call of a function at the plac
 - **The abstract linking** gives a value to each abstract shadow. It applies the rules only to the
   bodies that a resolved call enters. So it does not analyze the open term again.
 
-**Labels.** Each subterm has a number, its label. A place of the table has a label. A closure of
-`state/` holds the denotation of its body, and 2 different terms can have the same denotation
-(`same_trace`). So a closure does not hold the label of its function. For this reason the function
-with the label `ℓ` has the parameter name `par ℓ`. A closure then shows its label, and `state/`
-needs no change. The function `num` gives the labels and these parameter names to a term. The
-theorem `number_runs` says that this change keeps the runs of a source program.
+**Labels.** Each subterm has a label. A label has a number (`pt`) and a call string (`cs`). The
+number is the program point, and the call string is the context. A program has the empty call string
+at each label. A place of the table has a label.
+
+A closure of `state/` holds the denotation of its body, and 2 different terms can have the same
+denotation (`same_trace`). So a closure does not hold the label of its function. For this reason
+the function with the number `n` has the parameter name `par n`. A closure then shows its number,
+and `state/` needs no change. The function `num` gives the labels and these parameter names to a
+term. The theorem `number_runs` says that this change keeps the runs of a source program.
+
+**Depth.** The analysis has a parameter `dep`, the largest length of a call string. A call enters
+the body of a function in a context (`inn γ b`). The context is the call string `call ℓ` for the
+label `ℓ` of the call. With the depth 0, each body has 1 context. The theorems about `cfa_link` hold
+for each depth.
 
 **Hidden names.** A parameter hides an unknown variable with the same name. So an abstract shadow in
 an environment also has the names that the bindings above it hide. The open term `(λx. x) C1` then
@@ -121,19 +131,21 @@ These are the main theorems about the result of a term:
   sound, and it is at least as precise as the table of the link.
 - `gain`: a term for which the linked table is more precise. The term calls the identity with `C1`,
   and the module that it links with calls the identity with `C2`. The linked table gives only `C1`
-  to the first call. The analysis of the whole term gives `C1` and `C2`, because the 2 calls share
-  the places of the body.
+  to the first call. The analysis of the whole term gives `C1` and `C2`. The depth is 0, so the 2
+  calls share the places of the body.
 
 ### The import of a stored result
 
 2 modules with a separate analysis can have the same labels. The analyst adds a fixed amount to the
-labels of 1 stored table, and then links the 2 tables.
+numbers of 1 stored table, and then links the 2 tables. The numbers in the call strings also get
+this amount.
 
 - `den_relabel`: the table with changed labels is the table of the module with changed labels. So
-  the import needs no second analysis. The change of the labels must be injective.
+  the import needs no second analysis. The change of the labels must be injective, and it must
+  commute with the call strings (`proper`).
 - `ev_relabel`: the module with changed labels has the same runs, with different parameter names.
 - `import_ok`: the linking with the changed table is sound.
-- `shift_distinct`: a sufficient shift makes the labels of the 2 modules distinct.
+- `shift_distinct`: a sufficient shift makes the numbers of the 2 modules distinct.
 
 `linked_ok` and `mixed_ok` in `Examples.v` show the effect. Without the shift, the linked table is
 sound, but it mixes the values of the 2 modules.
@@ -141,8 +153,8 @@ sound, but it mixes the values of the 2 modules.
 ### The subterms that a run enters
 
 `reach` is the relation between a term and the subterms that its run enters. A call enters the body
-of the function. The run can fail after this point, or it can have no end. These theorems need
-distinct labels for the functions of the program.
+of the function in the context of the call. The run can fail after this point, or it can have no
+end. These theorems need distinct numbers for the functions of the program.
 
 - `cfa_points`: the linked table covers the environment and the result of each of these subterms.
 - `cfa_calls`: the linked table has the function of each call.
@@ -171,7 +183,7 @@ again from its start at each turn.
 
 ### Source programs
 
-A source program has no labels. Its variables and its bindings do not have the form of `par ℓ`,
+A source program has no labels. Its variables and its bindings do not have the form of `par n`,
 which is the character `_` with a number of ticks (`src`). `cfa_modules e1 e2` is the table of 2
 source modules. It uses only the 2 stored tables with a shift of their labels.
 
@@ -181,14 +193,45 @@ source modules. It uses only the 2 stored tables with a shift of their labels.
   each schedule.
 - `modules_no_loss`: this table is at least as precise as the table of the linked program.
 
+### Call strings
+
+A larger depth keeps the calls of a function separate. The change `trunc k` keeps the last `k` calls
+of each call string. With this change, each fact of a table with a larger depth is a fact of the
+table with the depth `k`:
+
+- `deeper_den`, `deeper_link`: this is true for the abstract denotation and for the abstract
+  linking.
+- `deeper_prog`: this is true for a source program with threads.
+
+The linking `cfa_link` applies the rules to the body of a function again for each context. The
+linking `sum_link` does not enter a body. It uses the stored summary of the body (`cfa_sum`):
+
+1. The analyst computes 1 summary for each body, in the unknown environment and with the empty call
+   string.
+2. A call in the context `γ` makes a copy of the summary. The copy has `γ` after each call string.
+3. The table resolves this copy with the environment and the argument of the call.
+
+The copy is a change of the labels, as the shift for an import. It changes only the call strings, so
+it describes the same closures. These are the theorems:
+
+- `sum_link_ok`, `sum_result`: the linking with summaries is sound.
+- `sum_no_loss`: it is at least as precise as `cfa_link`. The depth must not be 0.
+- `summed_ok`: each sound summary is sufficient, and not only the smallest table.
+
+In `add_split`, 1 table with the depth 1 keeps the 2 arguments of `add` separate. In `sums_split`,
+the 2 calls use 1 stored summary.
+
 ### The solver
 
 The test `solved` is sufficient for a sound table. A list of facts that passes the test is also the
 smallest table (`den_run_least`, `link_run_least`, `eval_run_least`, `prog_solved`, `link2_solved`).
-So an example without an atom is a fact about the analysis.
+So an example without an atom is a fact about the analysis. The linking with summaries has the test
+of `slink_solved`.
 
 ## Limits
 
+- **Summaries.** The theorems about `sum_link` are about the result of a term. The theorems about
+  subterms and threads need a table that enters the bodies.
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
 - **Liveness.** A table says what a run can reach and what its cells can hold. It does not say what

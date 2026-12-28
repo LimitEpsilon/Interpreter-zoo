@@ -186,7 +186,7 @@ Lemma er_rl s : (∀ e, er (rl s e) = rn_tm (rv s) (er e)) ∧
     (∀ bs, erb (rlb s bs) = rn_brs (rv s) (erb bs)).
 Proof. apply ltm_mutind; simpl; intros; f_equal; auto. symmetry. apply rv_par. Qed.
 (** A change of the labels does not change a run. *)
-Theorem ev_relabel s (Inj : ∀ i j, s i = s j → i = j) k e ρ μ :
+Theorem ev_relabel s (Inj : injp s) k e ρ μ :
   ev k (er (rl s e)) (rn_env (rv s) ρ) (rn_st (rv s) μ) =
     option_map (rn_out (rv s) (rn_vl (rv s))) (ev k (er e) ρ μ).
 Proof. rewrite (proj1 (er_rl s)). apply ev_rename. intros x y. apply rv_inj, Inj. Qed.

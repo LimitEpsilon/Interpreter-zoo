@@ -27,15 +27,28 @@ state into an abstract trace.
 **abstract evaluation**: the function of an analysis that runs a term in an abstract environment and
 an abstract state.
 
-**label**: the number of a subterm (`lab`). It is the name of a program point.
+**label**: a number and a call string for a subterm (`lbl`, `lab`).
+
+**number**: the first part of a label (`pt`). It is the name of a program point.
+
+**call string**: the second part of a label (`cs`). It is a list of the numbers of calls, with the
+last call first.
+
+**context**: the call string that all labels of a term have. A call enters a body in a context
+(`inn`).
+
+**depth**: the largest length of a call string (`dep`). It is a parameter of the analysis.
 
 **labelled term**: a term with a label at each subterm (`ltm`). The function `er` removes the
 labels.
 
-**parameter name of a label**: the name `par ℓ` for the parameter of the function with the label
-`ℓ`.
+**parameter name of a number**: the name `par n` for the parameter of the function with the number
+`n`.
 
-**shift**: a change of the labels that adds a fixed amount to each label.
+**change of the labels**: a function on the numbers and a function on the call strings (`change`).
+
+**shift**: a change of the labels that adds a fixed amount to each number (`shift`). It also changes
+the numbers in the call strings.
 
 **place**: a part of a program that can have values. Examples are the values of a term and the
 environments of a term. A place has the label of the term.
@@ -63,14 +76,14 @@ second table.
 constructor or the kind of this value.
 
 **source program**: a term without labels. Its variables and its bindings do not have the parameter
-name of a label (`src`).
+name of a number (`src`).
 
 **function of thread 0**: the function that the interpreter starts first. Its body is the program,
-and it has the label 0.
+and it has the number 0.
 
-**stored table**: the table of a module with labels from 1 (`stored`).
+**stored table**: the table of a module with numbers from 1 (`stored`).
 
-**program**: a partial function from labels to the bodies of functions (`code`).
+**program**: a partial function from numbers to the bodies of functions (`code`).
 
 **reach**: a run reaches a subterm when it enters the subterm after a number of steps.
 
@@ -79,3 +92,8 @@ outcome (`shows`).
 
 **summary**: the abstract denotation of the body of a function (`summary`). Its parameter is a free
 variable.
+
+**stored summary**: the summary of a body with the empty call string (`cfa_sum`).
+
+**copy of a summary**: the stored summary after a change of its call strings to the context of a
+call (`copied`).

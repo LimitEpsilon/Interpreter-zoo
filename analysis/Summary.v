@@ -24,7 +24,8 @@
     - The analysis of the body does not know a call. So 1 summary is sufficient for all
       calls, also for the calls of a different module.
     - The linking of a summary has its own result for each call. So the analysis has a
-      context for each call, without a change of the summary. *)
+      context for each call, without a change of the summary. [Calls.v] has the 2 results
+      in 1 table. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
   StandsFor Ops Unique Observer Forward Backward Adequacy.
@@ -94,6 +95,9 @@ Section summary.
 End summary.
 
 (** ** An example with 2 calls *)
+
+(** The example uses the depth 0, so each call string is empty. *)
+Local Instance depth0 : depth := 0.
 
 (** The body of [λx. S x]. The function has the label 1. *)
 Definition add_body : ltm := LCstr 2 "S" (lcons (LVar 3 (par 1)) lnil).

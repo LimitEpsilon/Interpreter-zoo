@@ -36,7 +36,7 @@
       the subterms that a run enters.
     - A closure of the domain holds the denotation of its body, and not the term. So
       [covers] gives a label and a term with the same denotation. The parameter name
-      gives the label. *)
+      gives the number of the label. It does not give the call string. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
   StandsFor Ops Unique Observer Forward Backward Adequacy.
@@ -44,8 +44,8 @@ From Analysis Require Import Signature Framework Leaves Label Table.
 Import ListNotations.
 Local Open Scope string_scope.
 
-(** The function of thread 0. It has the label 0 and the empty environment. The program
-    has no other function with this label. *)
+(** The function of thread 0. It has the number 0 and the empty environment. The program
+    has no other function with this number. *)
 Definition main_fn (v : vl) : Prop :=
   match v with vl_clos x _ nv_mt => x = par 0 | _ => False end.
 (** The 7 relations. The table [t] describes an object of the domain. The values, the
@@ -55,7 +55,7 @@ Section describes.
   Fixpoint mc (Δ : list place) (c : comp) (a : acomp) {struct c} : Prop :=
     match c, a with
     | Init, c_init => True
-    | Call s v m, c_call p q => ds Δ s (at_ t p) ∧ dv Δ v (at_ t q) ∧ dm Δ m
+    | Call s v m, c_call _ p q => ds Δ s (at_ t p) ∧ dv Δ v (at_ t q) ∧ dm Δ m
     | Others m, c_others => dm Δ m
     | _, _ => False
     end
@@ -81,7 +81,7 @@ Section describes.
   with dv (Δ : list place) (v : vl) (S : atom → Prop) {struct v} : Prop :=
     match v with
     | vl_exp σ => de Δ σ S | vl_sh s => ds Δ s S
-    | vl_clos x b σ => ∃ ℓ e, (x = par ℓ ∧ b = den (er e)) ∧ S (a_clos ℓ e) ∧
+    | vl_clos x b σ => ∃ ℓ e, (x = par (pt ℓ) ∧ b = den (er e)) ∧ S (a_clos ℓ e) ∧
         de Δ σ (at_ t (p_env ℓ))
     | vl_cstr c vs => ∃ ps, S (a_con c ps) ∧ dl Δ vs ps
     | vl_ad _ => S a_ad
@@ -482,16 +482,16 @@ Section link.
     (∀ a, S a → resolve u r0 a S') → leaves (fun v => dv u Φ [] v S') (lk σ m v)).
 
   (** The rule for the application of a function. *)
-  Lemma d_ap Φ f a m p q r : enters u p q → dv u Φ [] f (at_ u p) →
+  Lemma d_ap Φ f a m γ p q r : enters u γ p q → dv u Φ [] f (at_ u p) →
     dv u Φ [] a (at_ u q) → dm u Φ [] m →
     leaves (fun x => dm u Φ [] (snd x) ∧
-      dv u Φ [] (fst x) (vals u r (s_ans (c_call p q)))) (Semantics.ap en f a m).
+      dv u Φ [] (fst x) (vals u r (s_ans (c_call γ p q)))) (Semantics.ap en f a m).
   Proof.
     intros [E1 E2] Hf Ha Hm. destruct f as [σ|s|x b σ|c vs|k]; simpl; auto.
     - pose proof (ds_unk _ _ _ _ _ Hf) as K. split;
-        exists (c_call p q); simpl; auto 10.
+        exists (c_call γ p q); simpl; auto 10.
     - destruct Hf as (ℓ & e & [-> ->] & A & Hs). destruct (E1 _ _ A) as (G & S & B).
-      eapply leaves_imp; [|apply Hen; [exact G| |exact Hm]].
+      rewrite <- (er_inn γ e). eapply leaves_imp; [|apply Hen; [exact G| |exact Hm]].
       + intros y [Hy1 Hy2]. split; auto. eapply dv_sub; [|exact Hy1].
         intros b K. left. eauto.
       + simpl. split; [eauto|]. eapply de_sub; [|exact Hs]. exact S.
@@ -530,11 +530,11 @@ Section link.
   Proof.
     destruct L as (La & Lb & Lp). apply dom_mutind; simpl.
     - intros [| |] H B; tauto.
-    - intros s IHs v IHv m IHm [|p q|] H B; try tauto. destruct H as (H1 & H2 & H3).
+    - intros s IHs v IHv m IHm [|γ p q|] H B; try tauto. destruct H as (H1 & H2 & H3).
       eapply leaves_bind; [apply (IHs _ _ H1 (into_at p))|]. intros f Hf.
       eapply leaves_bind; [apply (IHv _ _ H2 (into_at q))|]. intros a Ha.
       eapply leaves_bind; [apply (IHm H3)|]. intros m' Hm'.
-      apply (d_ap Φ f a m' p q r0); auto. exact (Lb _ B).
+      apply (d_ap Φ f a m' γ p q r0); auto. exact (Lb _ B).
     - intros m IHm [| |] H B; try tauto. eapply leaves_bind; [apply (IHm H)|].
       intros m' Hm'. simpl. split.
       + apply (d_resume_st u Φ m' Hm' (Lb _ B)).
@@ -660,10 +660,15 @@ Qed.
 
 (** No name has a place. *)
 Definition no (ℓ : nat) (p : place) : Prop := False.
-(** The statement for the linking into a denotation, at the fuel [n]. *)
-Definition run_ok (n : nat) : Prop := ∀ u, steps u → ∀ Φ σ m e, go u e →
+(** The linking into the denotation of each term of the table [u], at the fuel [n]. *)
+Definition runs_at (n : nat) (u : tab) : Prop := ∀ Φ σ m e, go u e →
   de u Φ [] σ (at_ u (p_env (lab e))) → dm u Φ [] m →
     leaves (good u Φ (at_ u (p_out (lab e)))) (linkb n σ m (den (er e))).
+
+Section rules.
+Context `{dp : depth}.
+(** The statement for each table that obeys the rules. *)
+Definition run_ok (n : nat) : Prop := ∀ u, steps u → runs_at n u.
 
 (** A list of places has the length of the list of values. *)
 Lemma dl_len t Φ vs : ∀ ps, dl t Φ [] vs ps → List.length ps = vlen vs.
@@ -863,11 +868,11 @@ End denote.
 (** ** The 2 conditions *)
 
 (** The statement for the linking into a value. *)
-Lemma lk_ok n t u r0 : resolves t u r0 → steps u → (∀ k, k < n → run_ok k) →
+Lemma lk_ok n t u r0 : resolves t u r0 → (∀ k, k < n → runs_at k u) →
   ∀ Φ σ m v S S', de u Φ [] σ (at_ u r0) → dm u Φ [] m → dv t Φ [] v S →
     (∀ a, S a → resolve u r0 a S') → leaves (fun v => dv u Φ [] v S') (linkv n σ m v).
 Proof.
-  intros L C. induction n as [|n IH]; intros R Φ σ m v S S' Hσ Hm Hv HS.
+  intros L. induction n as [|n IH]; intros R Φ σ m v S S' Hσ Hm Hv HS.
   - rewrite linkv_0. exact I.
   - rewrite linkv_S.
     refine (proj1
@@ -886,7 +891,7 @@ Proof.
       auto.
     + apply resolves_largest.
     + intros Ψ σ1 m1 e1. apply (IH n); auto.
-    + apply lk_ok; auto using resolves_largest.
+    + apply lk_ok; [apply resolves_largest|]. intros k Hk. apply IH; auto.
     + assert (starts (largest u (p_env (lab e))) e) as St.
       { split; [exact G|]. intros a K. apply under_nil, K. }
       eapply leaves_imp; [|exact (proj1 (d_denote n (IH n (Nat.lt_succ_diag_r n))
@@ -924,7 +929,7 @@ Proof.
   destruct (least_link σ' m' (fst t')) as (I1 & I2 & L & C).
   apply (d_link_tr (linkb n) (linkv n) (fst t') _ (snd σ') L); auto.
   - intros Φ σ1 m1 e. apply run_ok_all, C.
-  - apply lk_ok; auto using run_ok_all. apply C.
+  - apply lk_ok; auto. intros k _. apply run_ok_all, C.
   - eapply de_mono; [exact I1| | | |exact Hσ]; auto with dd. intros a. apply I1.
   - eapply dm_mono; [exact I2| | |exact Hm]; auto with dd.
 Qed.
@@ -978,7 +983,8 @@ Qed.
 Definition covers (t : tab) (p : place) (r : rvl) : Prop :=
   match r with
   | r_exp rnil => at_ t p a_mt | r_exp (rcons x _ _) => ∃ q, at_ t p (a_bd x q)
-  | r_clos x e _ => ∃ ℓ e', (x = par ℓ ∧ den e = den (er e')) ∧ at_ t p (a_clos ℓ e')
+  | r_clos x e _ => ∃ ℓ e', (x = par (pt ℓ) ∧ den e = den (er e')) ∧
+      at_ t p (a_clos ℓ e')
   | r_cstr c _ => ∃ ps, at_ t p (a_con c ps) | r_ad _ => at_ t p a_ad
   end.
 (** A described value gives the kind of the value that it stands for, or the place is
@@ -1021,3 +1027,4 @@ Proof.
       [|exact K|congruence].
     exists T. split; [|exact F]. apply (leaves_good _ _ _ _ I), G.
 Qed.
+End rules.

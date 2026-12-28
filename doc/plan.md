@@ -7,8 +7,8 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 references are at the end.
 
 Steps 1, 2, 4 and 6 are done. The author decided to skip step 3, because it adds nothing
-fundamental to the semantics. Step 7 has its first analysis, the closure analysis. The next work is
-the second analysis of step 7.
+fundamental to the semantics. Step 7 has 2 analyses, the closure analysis and the function
+summaries with call strings. The next work is the other methods of step 7.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -499,10 +499,10 @@ results:
 - The abstract linking is sound, and it applies the rules only to the bodies that it enters. In the
   first paper, a resolved call analyzes the whole table again.
 - The linking of separate results is at least as precise as the analysis of the whole program.
-- Each subterm has a number as its label. To import a stored table, the analyst adds a fixed amount
-  to its labels. This needs no second analysis (`den_relabel`).
-- With distinct labels for the functions, the linked table covers each subterm that a run enters
-  (`cfa_points`, `import_points`). The parameter name of a function gives its label, so the
+- Each subterm has a label with a number and a call string. To import a stored table, the analyst
+  adds a fixed amount to its numbers. This needs no second analysis (`den_relabel`).
+- With distinct numbers for the functions, the linked table covers each subterm that a run enters
+  (`cfa_points`, `import_points`). The parameter name of a function gives its number, so the
   semantics needs no change.
 - The labels keep the runs of a source program (`number_runs`).
 - The table covers each subterm that a thread enters, for each finite schedule (`thread_points`). It
@@ -512,7 +512,7 @@ results:
 - A solver computes the tables. A test proves that a table is sound and that it is the smallest
   table.
 
-#### Function summaries (started)
+#### Function summaries
 
 The first paper gives the idea. The body of a function is an open term, and its parameter is a free
 variable. A call is the linking of the argument and the environment into the summary of the body.
@@ -534,18 +534,21 @@ variable. A call is the linking of the argument and the environment into the sum
   body. The call string is then `q·p`. So the call site must go after each call string of the
   summary. The example of the sketch has only empty call strings, so it does not show this.
 
-The next part is an analysis with 1 table for a whole program and with call strings. This is the
-proposed form, and it has no proof:
+`Calls.v` has an analysis with 1 table for a whole program and with call strings:
 
-- A label becomes a number with a call string of at most `k` numbers. With `k = 0` the analysis is
-  the closure analysis.
-- The rule for a call makes a copy of the summary for its call string. The copy is a change of the
-  labels, as for the import of a module. Then the table must resolve this copy. So the rule does
-  not enter the body again.
-- The parameter name of a function depends only on the number. So a copy describes the same
-  closures, and the semantics needs no change.
-- The theorems to prove are the soundness for each call string, and that a larger `k` never loses
-  precision.
+- A label is a number with a call string of at most `k` numbers. With `k = 0` the analysis has 1
+  context for each body. All theorems of the closure analysis hold for each `k`.
+- The parameter name of a function depends only on the number. So a copy of a summary describes the
+  same closures, and the semantics needs no change.
+- A larger `k` never loses precision (`deeper_den`, `deeper_link`, `deeper_prog`).
+- The linking with summaries does not enter a body. For each call it resolves a copy of the stored
+  summary. The copy is a change of the labels, as for the import of a module.
+- This linking is sound (`sum_link_ok`). It is at least as precise as the linking that enters the
+  bodies, when `k` is not 0 (`sum_no_loss`).
+
+This analysis has the form of the function summaries of the first paper. The theorems are an
+addition. 1 point is open here. The theorems about subterms and threads have no proof for the
+linking with summaries.
 
 1 point is open for the closure analysis. The rule for a `case` enters each branch, because the
 proof about the largest table needs this.

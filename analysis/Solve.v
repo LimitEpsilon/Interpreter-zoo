@@ -34,18 +34,24 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 
 (** Equality is decidable. *)
+Lemma lbl_dec (a b : lbl) : {a = b} + {a ≠ b}.
+Proof. decide equality; [apply (list_eq_dec Nat.eq_dec)|apply Nat.eq_dec]. Defined.
 Lemma ltm_dec : ∀ a b : ltm, {a = b} + {a ≠ b}
 with ltms_dec : ∀ a b : ltms, {a = b} + {a ≠ b}
 with lbrs_dec : ∀ a b : lbrs, {a = b} + {a ≠ b}.
 Proof.
-  - decide equality; try apply string_dec; apply Nat.eq_dec.
+  - decide equality; try apply string_dec; apply lbl_dec.
   - decide equality.
   - decide equality; [apply (list_eq_dec string_dec)|apply string_dec].
 Defined.
 Lemma place_dec (a b : place) : {a = b} + {a ≠ b}.
-Proof. decide equality; try apply string_dec; apply Nat.eq_dec. Defined.
+Proof.
+  decide equality; try apply string_dec; try apply lbl_dec; apply Nat.eq_dec.
+Defined.
 Lemma acomp_dec (a b : acomp) : {a = b} + {a ≠ b}.
-Proof. decide equality; apply place_dec. Defined.
+Proof.
+  decide equality; try apply place_dec; apply (list_eq_dec Nat.eq_dec).
+Defined.
 Lemma ashd_dec (a b : ashd) : {a = b} + {a ≠ b}.
 Proof.
   decide equality; try apply place_dec; try apply string_dec; try apply acomp_dec;
@@ -54,7 +60,7 @@ Defined.
 Lemma atom_dec (a b : atom) : {a = b} + {a ≠ b}.
 Proof.
   decide equality; try apply string_dec; try apply ltm_dec; try apply place_dec;
-    try apply ashd_dec; try apply Nat.eq_dec;
+    try apply ashd_dec; try apply lbl_dec;
     first [apply (list_eq_dec place_dec)|apply (list_eq_dec string_dec)].
 Defined.
 
@@ -99,16 +105,18 @@ Section need.
   Definition n_moves (X : list var) (p q : place) : list fact :=
     flat_map (n_under X q) (atoms p).
   Definition n_flows (p q : place) : list fact := map (f_at q) (atoms p).
-  Definition n_enters (p q : place) : list fact := flat_map (fun a => match a with
-    | a_clos ℓ e => f_go e :: f_at (p_env (lab e)) (a_bd (par ℓ) q) ::
-      n_moves [par ℓ] (p_env ℓ) (p_env (lab e))
-    | a_sh _ _ => [f_base (c_call p q)] | _ => [] end) (atoms p).
+  Definition n_enters (γ : list nat) (p q : place) : list fact :=
+    flat_map (fun a => match a with
+    | a_clos ℓ b => let e := inn γ b in
+      f_go e :: f_at (p_env (lab e)) (a_bd (par (pt ℓ)) q) ::
+      n_moves [par (pt ℓ)] (p_env ℓ) (p_env (lab e))
+    | a_sh _ _ => [f_base (c_call γ p q)] | _ => [] end) (atoms p).
   (** The atoms of a shadow. *)
   Definition n_vals (r0 : place) (s : ashd) : list atom :=
     match s with
     | s_ans c_init => atoms r0
-    | s_ans (c_call p q) => flat_map (fun a => match a with
-        | a_clos _ e => atoms (p_out (lab e)) | _ => [] end) (atoms p) ++
+    | s_ans (c_call γ p q) => flat_map (fun a => match a with
+        | a_clos _ b => atoms (p_out (lab (inn γ b))) | _ => [] end) (atoms p) ++
         when (isunk p) (a_sh s [])
     | s_ans c_others => [a_con "unit" []; a_sh s []]
     | s_read p x => flat_map (fun a => match a with
@@ -132,14 +140,14 @@ Section need.
         n_gets (s_fld (p_out (lab e)) c i) (p_fld (lab e) c i) ++ n_xs e e' c (S i) xs
     end.
   (** The facts that the rule for a term needs. *)
-  Definition n_step (E : ltm) : list fact :=
+  Definition n_step `{dp : depth} (E : ltm) : list fact :=
     let out := p_out (lab E) in
     match E with
     | LVar ℓ x => n_gets (s_read (p_env ℓ) x) out
     | LFn ℓ e => [f_at (p_out ℓ) (a_clos ℓ e)]
     | LApp _ e1 e2 => n_here [] E e1 ++ n_here [] E e2 ++
-        n_enters (p_out (lab e1)) (p_out (lab e2)) ++
-        n_gets (s_ans (c_call (p_out (lab e1)) (p_out (lab e2)))) out
+        n_enters (call (lab E)) (p_out (lab e1)) (p_out (lab e2)) ++
+        n_gets (s_ans (c_call (call (lab E)) (p_out (lab e1)) (p_out (lab e2)))) out
     | LLink _ e1 e2 => n_here [] E e1 ++ f_go e2 ::
         n_flows (p_out (lab e1)) (p_env (lab e2)) ++ n_flows (p_out (lab e2)) out
     | LMt _ => [f_at out a_mt]
@@ -160,12 +168,12 @@ Section need.
         [f_at out (a_con "unit" [])]
     | LYield _ => f_base c_others :: n_gets (s_ans c_others) out
     end.
-  Definition n_obeys : list fact := f_at p_unit (a_con "unit" []) ::
-    n_enters p_thr p_unit ++
+  Definition n_obeys `{dp : depth} : list fact := f_at p_unit (a_con "unit" []) ::
+    n_enters [] p_thr p_unit ++
     flat_map (fun f => match f with f_go E => n_step E | _ => [] end) l.
   Definition n_runs_c (c : acomp) : list fact :=
     match c with
-    | c_init => [] | c_call p q => n_enters p q | c_others => [f_base c_others]
+    | c_init => [] | c_call γ p q => n_enters γ p q | c_others => [f_base c_others]
     end.
   Definition n_resolve (r0 : place) (a : atom) (r : place) : list fact :=
     match a with a_sh s X => flat_map (n_under X r) (n_vals r0 s) | _ => [f_at r a] end.
@@ -237,7 +245,7 @@ Section holds.
   Proof.
     pose proof opn_ok as O. pose proof unk_ok as U. pose proof unkv_ok as V.
     assert (∀ p b, at_ T p b → In b (atoms l p)) as A by (intros; apply in_atoms; auto).
-    destruct s as [[|p q|]|p x|p c i| | |]; cbn [vals n_vals]; intros H;
+    destruct s as [[|γ p q|]|p x|p c i| | |]; cbn [vals n_vals]; intros H;
       repeat match goal with H : _ ∨ _ |- _ => destruct H | H : _ ∧ _ |- _ => destruct H
         | H : ∃ _, _ |- _ => destruct H end; subst; simpl; auto;
       try (apply in_or_app; left; auto; fail);
@@ -249,7 +257,7 @@ Section holds.
   Qed.
   Lemma gets_ok s r : n_gets l s r ⊑ l → gets T s r.
   Proof. intros H a K. apply H, in_map, vals_ok, K. Qed.
-  Lemma enters_ok p q : n_enters l p q ⊑ l → enters T p q.
+  Lemma enters_ok γ p q : n_enters l γ p q ⊑ l → enters T γ p q.
   Proof.
     intros H. pose proof (flat_l _ _ _ H) as K. split.
     - intros x e A. specialize (K _ (proj2 (in_atoms _ _ _) A)). simpl in K.
@@ -273,7 +281,7 @@ Section holds.
     | H : _ ++ _ ⊑ _ |- _ => apply app_l in H as [? ?]
     | H : _ :: _ ⊑ _ |- _ => apply cons_l in H as [? ?]
     end.
-  Lemma step_ok E : n_step l E ⊑ l → step T E.
+  Lemma step_ok `{dp : depth} E : n_step l E ⊑ l → step T E.
   Proof.
     destruct E; cbn [n_step step lab]; intros H; cut_l;
       repeat match goal with |- _ ∧ _ => split end;
@@ -284,7 +292,7 @@ Section holds.
       split; [apply here_ok; auto|split; [apply flows_ok; auto|]].
       intros i x N. apply (xs_ok _ _ _ _ 0 H3 i x N).
   Qed.
-  Lemma obeys_ok : n_obeys l ⊑ l → obeys T.
+  Lemma obeys_ok `{dp : depth} : n_obeys l ⊑ l → obeys T.
   Proof.
     intros H. apply cons_l in H as [H1 H]. apply app_l in H as [H2 H3].
     split; [|split; [exact H1|apply enters_ok, H2]]. intros E G. apply step_ok.
@@ -299,8 +307,8 @@ Section holds.
   Proof.
     intros H. pose proof (flat_l _ _ _ H) as K. split; [|split].
     - intros p a A. apply resolve_ok, (K (f_at p a)), A.
-    - intros [|p q|] A; simpl; auto.
-      + apply enters_ok, (K (f_base (c_call p q))), A.
+    - intros [|γ p q|] A; simpl; auto.
+      + apply enters_ok, (K (f_base (c_call γ p q))), A.
       + apply (K _ A). left. auto.
     - intros p A. apply (K _ A). left. auto.
   Qed.
@@ -393,7 +401,7 @@ Section least.
   Lemma all_vals r0 s a : In a (n_vals l r0 s) → vals u r0 s a.
   Proof.
     pose proof has_unk. pose proof has_unkv. pose proof has_opn.
-    destruct s as [[|p q|]|p x|p c i| | |]; cbn [vals n_vals]; intros K;
+    destruct s as [[|γ p q|]|p x|p c i| | |]; cbn [vals n_vals]; intros K;
       try (apply in_app_or in K as [K|K]);
       try (apply in_flat_map in K as (b & K1 & K2); apply all_atoms in K1);
       try (apply in_when in K as [K ->]; auto; fail).
@@ -415,7 +423,7 @@ Section least.
   Proof.
     intros H f K. apply in_map_iff in K as (a & <- & K). apply H, all_vals, K.
   Qed.
-  Lemma all_enters p q : enters u p q → all u (n_enters l p q).
+  Lemma all_enters γ p q : enters u γ p q → all u (n_enters l γ p q).
   Proof.
     intros [H1 H2]. apply all_flat. intros a K. apply all_atoms in K.
     destruct a; try apply all_nil.
@@ -435,7 +443,7 @@ Section least.
     apply all_cons; [exact H1|apply all_app; [apply all_gets, H2|apply IH]].
     intros i y N. specialize (H (S i) y N). rewrite Nat.add_succ_r in H. exact H.
   Qed.
-  Lemma all_step E : step u E → all u (n_step l E).
+  Lemma all_step `{dp : depth} E : step u E → all u (n_step l E).
   Proof.
     destruct E; cbn [n_step step lab]; intros H;
       repeat match goal with H : _ ∧ _ |- _ => destruct H end;
@@ -448,7 +456,7 @@ Section least.
       apply all_app; [apply all_here, K1|apply all_app; [apply all_flows, K2|]].
       apply all_xs. exact K3.
   Qed.
-  Lemma all_obeys : obeys u → all u (n_obeys l).
+  Lemma all_obeys `{dp : depth} : obeys u → all u (n_obeys l).
   Proof.
     intros (H1 & H2 & H3). apply all_cons; [exact H2|].
     apply all_app; [apply all_enters, H3|]. apply all_flat. intros f K.
@@ -482,6 +490,23 @@ Proof.
     apply all_app; auto. apply all_cons; [apply F; left; auto|apply all_nil]. }
   destruct (Nat.eqb _ _); auto.
 Qed.
+
+(** The relabelled facts of a list. They are the facts of the relabelled table. *)
+Definition rf (s : change) (f : fact) : fact :=
+  match f with
+  | f_at p a => f_at (rp s p) (ra s a) | f_base c => f_base (rc s c)
+  | f_go e => f_go (rl s e) | f_pad p => f_pad (rp s p)
+  end.
+Lemma rf_ok s l : incl (rt s (tab_of l)) (tab_of (map (rf s) l)).
+Proof.
+  split; [|split].
+  - intros p a (p0 & a0 & [-> ->] & H). exact (in_map (rf s) _ _ H).
+  - intros c (c0 & -> & H). exact (in_map (rf s) _ _ H).
+  - intros p (p0 & -> & H). exact (in_map (rf s) _ _ H).
+Qed.
+
+Section runs.
+Context `{dp : depth}.
 
 (** The facts that the 3 functions need. *)
 Definition n_den (e : ltm) (l : list fact) : list fact :=
@@ -568,13 +593,15 @@ Qed.
 (** The functions of a list of facts are functions of the program. *)
 Definition owned (code : nat → option ltm) (l : list fact) : bool :=
   forallb (fun f => match f with
-    | f_at _ (a_clos i b) =>
-      match code i with Some c => if ltm_dec c b then true else false | None => false end
+    | f_at _ (a_clos ℓ b) =>
+      match code (pt ℓ) with
+      | Some c => if ltm_dec c (inn [] b) then true else false | None => false end
     | _ => true end) l.
 Lemma owned_ok code l : owned code l = true → owns code (tab_of l).
 Proof.
   unfold owned. rewrite forallb_forall. intros H p i b K. specialize (H _ K). simpl in H.
-  destruct (code i) as [c|]; [|discriminate]. destruct (ltm_dec c b) as [->|]; auto.
+  destruct (code (pt i)) as [c|]; [|discriminate].
+  destruct (ltm_dec c (inn [] b)) as [->|]; auto.
   discriminate.
 Qed.
 (** The 2 tables of a separate analysis cover each subterm that a run enters. *)
@@ -628,3 +655,4 @@ Proof.
     do 2 (apply all_cons; [assumption|]).
     repeat apply all_app; auto using all_resolves, all_flows, all_obeys.
 Qed.
+End runs.

@@ -1,13 +1,15 @@
 (** * The import of a separate analysis
 
     This file has the theorems about modules with a separate analysis. An analyst gets
-    the stored table of a module, adds a fixed amount to its labels, and links the table.
+    the stored table of a module, adds a fixed amount to its numbers, and links the table.
     The result covers each subterm of the 2 modules that a run enters.
 
     ** Main definitions
 
     - [relabel s t]: the stored result [t] with changed labels.
-    - [shift k]: add [k] to a label.
+    - [proper s]: the change [s] is possible for an import.
+    - [shift k]: add [k] to each number of a label.
+    - [shift_proper]: the shift is possible for an import.
     - [covers_at u e ρ μ]: the table [u] covers the environment [ρ] and the result of the
       subterm [e].
 
@@ -19,12 +21,12 @@
     - [cfa_calls]: the abstract linking has the function of each call in a run.
     - [import_points]: the theorem for the subterms of 2 modules. The table of the second
       module is a stored table with changed labels.
-    - [shift_distinct]: a sufficient shift makes the labels of 2 modules distinct.
+    - [shift_distinct]: a sufficient shift makes the numbers of 2 modules distinct.
 
     ** Notes
 
     - [import_ok] holds also when the 2 modules share labels. Then the table is sound,
-      but it can be less precise. The theorems about subterms need distinct labels for
+      but it can be less precise. The theorems about subterms need distinct numbers for
       the functions. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List FinFun.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
@@ -32,6 +34,9 @@ From State Require Import Syntax Domain Semantics Reference Names Interp Wf Orde
 From Analysis Require Import Signature Framework Leaves Label Table Closure Shift Rename
   Points Program.
 Import ListNotations.
+
+Section import.
+Context `{dp : depth}.
 
 (** ** A larger table for the term keeps the linking sound *)
 (** A larger table of the term gives a larger linked table. *)
@@ -44,13 +49,17 @@ Qed.
 (** A larger table is also sound. *)
 Lemma cgt_incl T t u p : incl t u → cgt T (t, p) → cgt T (u, p).
 Proof. intros I. apply leaves_good, I. Qed.
+(** A change of the labels that the import of a module can use. It keeps different labels
+    different, and it commutes with the call strings. *)
+Definition proper (s : change) : Prop := (injp s ∧ injs s) ∧ fits s ∧ keeps s.
 (** The stored result for a module, with changed labels. *)
-Definition relabel (s : nat → nat) (t : ares) : ares := (rt s (fst t), rp s (snd t)).
+Definition relabel (s : change) (t : ares) : ares := (rt s (fst t), rp s (snd t)).
 (** The linking with a stored result is sound. *)
-Theorem import_ok s (Inj : ∀ i j, s i = s j → i = j) ℓ e1 e2 n :
+Theorem import_ok s (P : proper s) ℓ e1 e2 n :
   cgt (denote n (er (LLink ℓ e1 (rl s e2)))) (join (cfa_den e1) (relabel s (cfa_den e2))).
 Proof.
-  destruct (den_relabel s Inj e2) as [I E].
+  destruct P as ([Inj Injs] & Fit & Nil).
+  destruct (den_relabel s Inj Fit Nil Injs e2) as [I E].
   pose proof (join_ok ℓ e1 (rl s e2) n) as H. unfold join, relabel. rewrite <- E.
   eapply cgt_incl; [|exact H]. apply link_incl, I.
 Qed.
@@ -59,11 +68,11 @@ Section run.
   Context (code : nat → option ltm).
   Notation owns := (owns code).
   (** A relabelled table has the properties of a table of the relabelled term. *)
-  Lemma is_den_relabel s (Inj : ∀ i j, s i = s j → i = j) e t : is_den e t →
+  Lemma is_den_relabel s (P : proper s) e t : is_den e t →
     is_den (rl s e) (rt s t).
   Proof.
-    intros (H1 & H2 & H3 & H4).
-    split; [|split; [|split; [|apply (t_obeys s Inj), H4]]].
+    destruct P as ([Inj Injs] & Fit & Nil). intros (H1 & H2 & H3 & H4).
+    split; [|split; [|split; [|apply (t_obeys s Inj Fit Nil Injs), H4]]].
     - exists e. auto.
     - rewrite lab_rl. exact (t_in s t _ _ H2).
     - exists c_init. auto.
@@ -131,22 +140,22 @@ Section run.
     owns (fst σ') → owns m' → means None σ m ρ μ → cge σ σ' → cgm m m' →
     ce code ρ → cm code μ → reach code e ρ μ (LApp ℓ e1 e2) ρ0 μ0 →
     ev k (er e1) ρ0 μ0 = Some (Done (r_clos x b ρ1) μ1) →
-    ∃ i b', (x = par i ∧ b = er b') ∧ code i = Some b' ∧
-      at_ (fst (cfa_link σ' m' (cfa_den e))) (p_out (lab e1)) (a_clos i b').
+    ∃ ℓ' b', (x = par (pt ℓ') ∧ b = er b') ∧ code (pt ℓ') = Some (inn [] b') ∧
+      at_ (fst (cfa_link σ' m' (cfa_den e))) (p_out (lab e1)) (a_clos ℓ' b').
   Proof.
     intros U O1 O2 M G1 G2 Hρ Hm R E.
     destruct (reach_ours code Cl e ρ μ _ _ _ (conj U (conj Hρ Hm)) R) as (U' & Hρ' & Hm').
     cbn [fns] in U'. apply uses_app in U' as [U' _].
     destruct (ev_code code Cl k e1 ρ0 μ0 _ U' Hρ' Hm' E)
       as [[(i & b' & [-> ->] & X) _] _].
-    exists i, b'. split; [auto|split; [auto|]].
     assert (reach code e ρ μ e1 ρ0 μ0) as R' by (eapply r_step; [exact R|constructor]).
     destruct (proj2 (cfa_points e σ' m' σ m ρ μ e1 ρ0 μ0 U O1 O2 M G1 G2 R') _ _ _ E)
       as (j & c & [E1 _] & A).
-    apply par_inj in E1 as <-.
+    apply par_inj in E1 as ->.
     pose proof (owns_link code Cl σ' m' (cfa_den e) O1 O2 (owns_den code Cl e U) _ _ _ A)
       as Y.
-    rewrite X in Y. injection Y as <-. exact A.
+    rewrite X in Y. injection Y as ->. exists j, c.
+    split; [split; [reflexivity|apply er_inn]|split; [exact X|exact A]].
   Qed.
 
   (** ** 2 separate modules *)
@@ -163,7 +172,7 @@ Section run.
     - right. right. exists k, ρ1, μ1. split; auto. econstructor; eauto.
   Qed.
   (** The table of [e2] is a stored table with changed labels. *)
-  Theorem import_points s (Inj : ∀ i j, s i = s j → i = j) ℓ e1 e2 σ' m' σ m ρ μ e' ρ' μ'
+  Theorem import_points s (P : proper s) ℓ e1 e2 σ' m' σ m ρ μ e' ρ' μ'
       (u1 := cfa_link σ' m' (cfa_den e1))
       (u2 := cfa_link u1 (fst u1) (relabel s (cfa_den e2))) :
     uses code (fns e1) → uses code (fns (rl s e2)) → owns (fst σ') → owns m' →
@@ -181,34 +190,45 @@ Section run.
       inversion R1 as [σ1 ? Rσ|s0 ? Rs| | |]; subst;
         [|destruct (proj1 (proj2 (R_empty J)) _ _ Rs)].
       assert (owns (rt s (fst (cfa_den e2)))) as O4.
-      { apply owns_incl. eapply incl_trans; [apply (den_relabel_in s Inj e2)|].
+      { apply owns_incl. destruct P as ([Inj _] & Fit & Nil).
+        eapply incl_trans; [apply (den_relabel_in s Inj Fit Nil e2)|].
         apply full_incl, owns_den; auto. }
       exact (points code _ _ u1 (fst u1) σ1 m1 ρ1 μ1 (rl s e2) e' ρ' μ'
-        (is_den_relabel s Inj e2 _ (least_den e2)) (least_link u1 (fst u1) _) O4
+        (is_den_relabel s P e2 _ (least_den e2)) (least_link u1 (fst u1) _) O4
         (owns_link code Cl u1 (fst u1) (relabel s (cfa_den e2)) O3 O3 O4)
         (ex_intro _ J (conj Rσ R2)) D1 D2 R).
   Qed.
 End run.
 
 (** ** The shift by a fixed amount *)
-Definition shift (k ℓ : nat) : nat := k + ℓ.
-(** The shift is injective. *)
-Lemma shift_inj k i j : shift k i = shift k j → i = j. Proof. unfold shift. lia. Qed.
-(** The labels of the functions after the change. *)
-Lemma fns_rl s : (∀ e, map fst (fns (rl s e)) = map s (map fst (fns e))) ∧
-  (∀ es, map fst (fnss (rls s es)) = map s (map fst (fnss es))) ∧
-  (∀ bs, map fst (fnsb (rlb s bs)) = map s (map fst (fnsb bs))).
+(** Add [k] to the number of each label, and to the numbers of its call string. *)
+Definition shift (k : nat) : change := {| onp := Nat.add k; ons := map (Nat.add k) |}.
+(** The shift is injective, and it fits each depth. *)
+Lemma shift_inj k : injp (shift k). Proof. intros i j. simpl. lia. Qed.
+Lemma shift_injs k : injs (shift k).
 Proof.
-  apply ltm_mutind; simpl; intros; auto; rewrite ?map_app; f_equal; auto.
+  intros γ. induction γ as [|i γ IH]; intros [|j δ]; simpl; try discriminate; auto.
+  intros H. injection H as H1 H2. f_equal; [lia|apply IH, H2].
 Qed.
-(** 2 modules with distinct labels have distinct labels together after the shift. *)
+Lemma shift_fits k : fits (shift k).
+Proof. intros ℓ. apply (firstn_map (Nat.add k) dep (pt ℓ :: cs ℓ)). Qed.
+Lemma shift_keeps k : keeps (shift k). Proof. reflexivity. Qed.
+Lemma shift_proper k : proper (shift k).
+Proof.
+  split; [split|split]; [apply shift_inj|apply shift_injs|apply shift_fits|reflexivity].
+Qed.
+End import.
+(** The numbers of the functions after the change. *)
+Lemma fst_fns_rl s e : map fst (fns (rl s e)) = map (onp s) (map fst (fns e)).
+Proof. rewrite (proj1 (fns_rl s)), !map_map. reflexivity. Qed.
+(** 2 modules with distinct numbers have distinct numbers together after the shift. *)
 Lemma shift_distinct k e1 e2 : (∀ i, In i (map fst (fns e1)) → i < k) →
   NoDup (map fst (fns e1)) → NoDup (map fst (fns e2)) →
   NoDup (map fst (flat_map fns [e1; rl (shift k) e2])).
 Proof.
-  intros B N1 N2. simpl. rewrite app_nil_r, map_app, (proj1 (fns_rl _)).
+  intros B N1 N2. simpl. rewrite app_nil_r, map_app, fst_fns_rl.
   apply NoDup_app; auto.
-  - apply Injective_map_NoDup; auto. intros i j. apply shift_inj.
+  - apply Injective_map_NoDup; auto. apply shift_inj.
   - intros i H1 H2. apply in_map_iff in H2 as (j & <- & _). apply B in H1.
-    unfold shift in H1. lia.
+    simpl in H1. lia.
 Qed.

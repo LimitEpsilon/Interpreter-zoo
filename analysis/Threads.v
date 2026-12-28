@@ -37,7 +37,7 @@
     - An infinite schedule has a chain, as [Chain.v] defines it. A subterm or a cell value
       of the run is in 1 turn of the chain. So the chain is sufficient for these theorems.
       They say what a run can reach, and not what it must reach.
-    - The function of thread 0 has the label 0. Its description needs no atom at [p_thr].
+    - The function of thread 0 has the number 0. Its description needs no atom at [p_thr].
       So the linking does not enter the program again. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
@@ -46,6 +46,9 @@ From State Require Import Syntax Domain Semantics Reference Names Interp Wf Orde
 From Analysis Require Import Signature Framework Leaves Label Table Closure Shift Points
   Program Import Number.
 Import ListNotations.
+
+Section threads.
+Context `{dp : depth}.
 
 (** ** A run that stops *)
 
@@ -98,7 +101,7 @@ Section stop.
     - first_part E e1 ρ μ K. first_part E e2 ρ μ0 K. destruct a; try discriminate.
       destruct O as (U & Hρ & Hm). cbn [fns] in U. apply uses_app in U as [U1 U2].
       destruct (ev_code code Cl k e1 ρ μ _ U1 Hρ Hm E1) as [[(i & b & [-> ->] & X) _] _].
-      eapply K; [|exact E]. eapply s_call; eauto.
+      rewrite <- (er_inn (call ℓ) b) in E. eapply K; [|exact E]. eapply s_call; eauto.
     - first_part E e1 ρ μ K. destruct a; try discriminate.
       eapply K; [|exact E]. econstructor; eauto.
     - discriminate.
@@ -480,7 +483,7 @@ Section program.
   (** The table describes each turn. *)
   Theorem turn_safe μ p i x a ρ s : ok_st μ → Forall ok_th p →
     turn (μ, p) i = Some (r_clos x a ρ, s) →
-    ∃ ℓ b, (x = par ℓ ∧ a = er b) ∧ code ℓ = Some b ∧
+    ∃ i b, (x = par i ∧ a = er b) ∧ code i = Some b ∧
       safe u b (rcons x (rw_v runit) ρ) (rscript s μ).
   Proof.
     intros Hμ Hp T. destruct (turn_ok _ _ _ _ _ Hμ Hp T) as [[F V] Hs].
@@ -496,10 +499,10 @@ Section program.
     destruct F as [(J & v & R & D)|(e & E)].
     - inversion R as [|? ? Rs|? ? σ ? Rσ| |]; subst;
         [destruct (proj1 (proj2 (R_empty J)) _ _ Rs)|].
-      destruct D as (j & b' & [X1 X2] & A & D). apply par_inj in X1 as <-.
-      pose proof (O _ _ _ A) as X3. rewrite X in X3. injection X3 as <-.
+      destruct D as (j & b' & [X1 X2] & A & D). apply par_inj in X1 as ->.
+      pose proof (O _ _ _ A) as X3. rewrite X in X3. injection X3 as ->.
       destruct (proj1 U2 _ _ A) as (G & M & B). apply safe_go; auto.
-      exists J, (nv_bd (par i0) (wvl_v vunit) σ).
+      exists J, (nv_bd (par (pt j)) (wvl_v vunit) σ).
       split; [constructor; [constructor; apply Un|exact Rσ]|].
       split; [exists p_unit; split; [exists []; simpl; auto|exact B]|].
       eapply de_sub; [exact M|exact D].
@@ -691,6 +694,8 @@ Proof.
   rewrite app_nil_r in H1, H2. split; [exact H1|].
   specialize (H2 _ (or_introl eq_refl)). apply uses_cons in H2. apply H2.
 Qed.
+Lemma code_of_0 e : code_of (number e) 0 = Some (number e).
+Proof. unfold code_of. simpl. f_equal. apply num_clean. Qed.
 (** A table of a labelled program is also a table of the source program. It has the
     constructor of each cell after a schedule. *)
 Lemma source_table e r0 u : src e → is_prog (code_of (number e)) (number e) r0 u →
@@ -705,8 +710,8 @@ Proof.
   pose proof (F2_err _ _ _ Y k) as Z. rewrite Hk in Z.
   destruct (nth_error (cells μ') k) as [v'|] eqn:Hk'; [|destruct Z].
   destruct v' as [|? ? ?|c' vs'|]; try destruct Z. subst c'.
-  exact (thread_cells (code_of (number e)) (proj1 (code_of_ok e)) (number e) eq_refl _ _
-    Hu O N π ω μ' p' _ E' (nth_error_In _ _ Hk')).
+  exact (thread_cells (code_of (number e)) (proj1 (code_of_ok e)) (number e)
+    (code_of_0 e) _ _ Hu O N π ω μ' p' _ E' (nth_error_In _ _ Hk')).
 Qed.
 (** The analysis of a source program is sound for its cells after each schedule. *)
 Theorem source_cells e N π ω μ p c vs : src e → rexec N π (rinit e ω) = Some (μ, p) →
@@ -751,7 +756,7 @@ Proof.
   pose proof (proj1 (num_shift (next e1)) e2 [] 1 H2) as Y.
   change (num [] 2 e1 = (rl (shift 1) (fst (num [] 1 e1)), S (next e1))) in X.
   change (num [] (next e1 + 1) e2 = (rl (shift (next e1)) (fst (num [] 1 e2)),
-    shift (next e1) (snd (num [] 1 e2)))) in Y.
+    next e1 + snd (num [] 1 e2))) in Y.
   rewrite Nat.add_1_r in Y. rewrite X, Y. reflexivity.
 Qed.
 (** The stored table of a module. The labels of the module start at 1. *)
@@ -767,7 +772,8 @@ Lemma owns_stored code (Cl : closed code) k e : uses code
   owns code (rt (shift k) (stored e)).
 Proof.
   intros U. apply owns_incl.
-  eapply incl_trans; [apply (den_relabel_in (shift k) (shift_inj k) (number e))|].
+  eapply incl_trans; [apply (den_relabel_in (shift k) (shift_inj k)
+    (shift_fits k) (shift_keeps k) (number e))|].
   apply (full_incl code), owns_den; auto.
 Qed.
 (** The separate analysis of 2 source modules is sound for the linked program, for each
@@ -782,8 +788,8 @@ Proof.
   pose proof (owns_stored _ Cl _ _ U1) as O1. pose proof (owns_stored _ Cl _ _ U2) as O2.
   apply (source_table (Link e1 e2) (p_env 1)); [split; auto| |apply owns_link2; auto].
   rewrite E at 2. eapply linked_prog; [| |exact O1|exact O2|apply least_link2].
-  - apply is_den_relabel, least_den. apply shift_inj.
-  - apply is_den_relabel, least_den. apply shift_inj.
+  - apply is_den_relabel; auto using shift_proper, least_den.
+  - apply is_den_relabel; auto using shift_proper, least_den.
 Qed.
 (** It is at least as precise as the analysis of the linked program. *)
 Theorem modules_no_loss e1 e2 : src e1 → src e2 →
@@ -792,5 +798,7 @@ Proof.
   intros H1 H2. rewrite (number_link e1 e2 H1 H2).
   eapply incl_trans; [|apply link2_no_loss]. apply h_incl. intros w (T & L1 & L2 & F & C).
   apply lfp_incl. split; [exact T|split; [|split; [|split; [exact F|exact C]]]];
-    (eapply resolves_incl; [apply den_relabel_in, shift_inj|assumption]).
+    (eapply resolves_incl; [|eassumption]); apply den_relabel_in;
+    auto using shift_inj, shift_fits, shift_keeps.
 Qed.
+End threads.

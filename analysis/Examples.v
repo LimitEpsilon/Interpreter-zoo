@@ -25,12 +25,10 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 
-(** The relabelled facts of a list. *)
-Definition rf (s : nat → nat) (f : fact) : fact :=
-  match f with
-  | f_at p a => f_at (rp s p) (ra s a) | f_base c => f_base (rc s c)
-  | f_go e => f_go (rl s e) | f_pad p => f_pad (rp s p)
-  end.
+(** The examples use the depth 0, so each call string is empty. [Calls.v] has examples
+    with call strings. *)
+Local Instance depth0 : depth := 0.
+
 (** A constructor without fields. *)
 Definition con0 (c : cstr) : tm := Cstr c tnil.
 
@@ -56,7 +54,7 @@ Proof. reflexivity. Qed.
 Definition client_tab : list fact := Eval vm_compute in den_run client.
 Example client_ok : solved (n_den client) client_tab = true ∧
   atoms client_tab (p_out 2) = [a_con "C1" []] ∧
-  atoms client_tab (p_out 7) = [a_sh (s_ans (c_call (p_out 8) (p_out 9))) []].
+  atoms client_tab (p_out 7) = [a_sh (s_ans (c_call [] (p_out 8) (p_out 9))) []].
 Proof. vm_compute. auto. Qed.
 (** The table of the library does not use the client. The library starts in the empty
     environment. *)

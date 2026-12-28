@@ -5,7 +5,7 @@
 
     ** Main definitions
 
-    - [rt s t]: the table [t] with the function [s] applied to each label.
+    - [rt s t]: the table [t] with the change [s] applied to each label.
     - [ur s u]: the largest table whose relabelled facts are in [u].
 
     ** Main results
@@ -26,15 +26,16 @@ From Analysis Require Import Label Table.
 Import ListNotations.
 
 Section relabel.
-  Context (s : nat → nat).
+  Context (s : change).
   (** Change the labels of a place, of a computation, of a shadow and of an atom. *)
   Definition rp (p : place) : place :=
     match p with
-    | p_out ℓ => p_out (s ℓ) | p_env ℓ => p_env (s ℓ) | p_fld ℓ c i => p_fld (s ℓ) c i
+    | p_out ℓ => p_out (rb s ℓ) | p_env ℓ => p_env (rb s ℓ)
+    | p_fld ℓ c i => p_fld (rb s ℓ) c i
     | p_cell => p_cell | p_thr => p_thr | p_unit => p_unit
     end.
   Definition rc (c : acomp) : acomp :=
-    match c with c_call p q => c_call (rp p) (rp q) | _ => c end.
+    match c with c_call γ p q => c_call (ons s γ) (rp p) (rp q) | _ => c end.
   Definition rs (a : ashd) : ashd :=
     match a with
     | s_ans c => s_ans (rc c) | s_read p x => s_read (rp p) (rv s x)
@@ -42,7 +43,7 @@ Section relabel.
     end.
   Definition ra (a : atom) : atom :=
     match a with
-    | a_clos ℓ e => a_clos (s ℓ) (rl s e) | a_con c ps => a_con c (map rp ps)
+    | a_clos ℓ e => a_clos (rb s ℓ) (rl s e) | a_con c ps => a_con c (map rp ps)
     | a_bd x p => a_bd (rv s x) (rp p) | a_sh a X => a_sh (rs a) (map (rv s) X) | _ => a
     end.
   (** The relabelled table. *)
@@ -64,13 +65,8 @@ Section relabel.
     map rp (map (fun e => p_out (lab e)) es).
   Proof. rewrite !map_map. apply map_ext. intros e. rewrite lab_rl. reflexivity. Qed.
 
-  Context (Inj : ∀ i j, s i = s j → i = j).
-  (** 2 different places and 2 different names stay different. *)
-  Lemma rp_inj p q : rp p = rp q → p = q.
-  Proof.
-    destruct p, q; simpl; intros H; try discriminate; auto; injection H; intros;
-      f_equal; auto.
-  Qed.
+  Context (Inj : injp s).
+  (** 2 different names stay different. *)
   Lemma rv_in x X : In (rv s x) (map (rv s) X) ↔ In x X.
   Proof.
     split; [|apply in_map]. intros H. apply in_map_iff in H as (y & E & H).
@@ -91,6 +87,16 @@ Section relabel.
   (** The change of the labels commutes with bindings above a set of atoms. *)
   Lemma ra_under X S a : under (map (rv s) X) S (ra a) ↔ under X (fun a => S (ra a)) a.
   Proof. destruct a; simpl; try tauto; [rewrite rv_in; tauto|rewrite rv_add; tauto]. Qed.
+
+  (** The change fits the depths. It commutes with the call string of each call. *)
+  Context {d1 d2 : depth}.
+  Definition fits : Prop :=
+    ∀ ℓ, call (dp := d2) (rb s ℓ) = ons s (call (dp := d1) ℓ).
+  Context (Fit : fits).
+
+  (** The change keeps the empty call string. The rule of the threads needs this
+      property. *)
+  Definition keeps : Prop := ons s [] = [].
 
   (** ** The table before the change obeys the rules *)
   Section before.
@@ -115,7 +121,7 @@ Section relabel.
       destruct c as [[]| | | | |]; simpl; intros K; [exact K|..];
         repeat match goal with H : _ ∨ _ |- _ => destruct H | H : _ ∧ _ |- _ => destruct H
           | H : ∃ _, _ |- _ => destruct H end; subst; simpl; auto 6.
-      - left. eexists _, _. split; [eassumption|]. rewrite lab_rl. assumption.
+      - left. eexists _, _. split; [eassumption|]. rewrite <- rl_inn, lab_rl. assumption.
       - left. eauto.
       - left. eexists _, _. split; [eassumption|split; [|eassumption]].
         rewrite nth_error_map, H3. reflexivity.
@@ -126,12 +132,12 @@ Section relabel.
     Proof. intros H a. apply H. Qed.
     Lemma u_moves X p q : moves u (map (rv s) X) (rp p) (rp q) → moves T X p q.
     Proof. intros H a K. apply ra_under, (H _ K). Qed.
-    Lemma u_enters p q : enters u (rp p) (rp q) → enters T p q.
+    Lemma u_enters γ p q : enters u (ons s γ) (rp p) (rp q) → enters T γ p q.
     Proof.
-      intros [H1 H2]. split; [|intros H; apply H2, u_unk, H]. intros ℓ e H.
-      destruct (H1 _ _ H) as (K1 & K2 & K3). rewrite lab_rl in K2, K3.
-      split; [exact K1|split]; simpl.
-      - apply (u_moves [par ℓ]). simpl. rewrite rv_par. exact K2.
+      intros [H1 H2]. split; [|intros H; apply H2, u_unk, H]. intros ℓ b H e.
+      destruct (H1 _ _ H) as (K1 & K2 & K3). rewrite <- rl_inn in K1, K2, K3.
+      rewrite lab_rl in K2, K3. split; [exact K1|split]; simpl.
+      - apply (u_moves [par (pt ℓ)]). simpl. rewrite rv_par. exact K2.
       - rewrite rv_par. exact K3.
     Qed.
     Lemma u_here X E e : here u (map (rv s) X) (rl s E) (rl s e) → here T X E e.
@@ -139,14 +145,14 @@ Section relabel.
       intros [H1 H2]. rewrite !lab_rl in H2. split; [exact H1|apply u_moves, H2].
     Qed.
     (** The rules for the largest table before the change. *)
-    Lemma u_step E : step u (rl s E) → step T E.
+    Lemma u_step E : step (dp := d2) u (rl s E) → step (dp := d1) T E.
     Proof.
-      destruct E; cbn [rl step lab]; rewrite ?lab_rl;
+      destruct E; cbn [rl step lab]; rewrite ?lab_rl, ?Fit;
         intros H; repeat match goal with H : _ ∧ _ |- _ => destruct H end;
         repeat match goal with |- _ ∧ _ => split end;
         try assumption; try match goal with
           | |- here _ _ _ _ => apply u_here; assumption
-          | |- enters _ _ _ => apply u_enters; assumption
+          | |- enters _ _ _ _ => apply u_enters; assumption
           | |- gets _ _ _ => apply u_gets; assumption
           | |- flows _ _ _ => apply u_flows; assumption
           | |- moves _ _ _ _ => apply u_moves; assumption
@@ -161,10 +167,12 @@ Section relabel.
         destruct (K3 i (rv s x)) as [K4 K5]; [rewrite nth_error_map, N; auto|].
         split; [exact K4|apply u_gets, K5].
     Qed.
-    Lemma u_obeys : obeys u → obeys T.
+    Lemma u_steps : steps (dp := d2) u → steps (dp := d1) T.
+    Proof. intros H E G. apply u_step, H, G. Qed.
+    Lemma u_obeys (Nil : keeps) : obeys (dp := d2) u → obeys (dp := d1) T.
     Proof.
-      intros (H1 & H2 & H3). split; [|split; [exact H2|apply u_enters, H3]].
-      intros E G. apply u_step, H1, G.
+      intros (H1 & H2 & H3). split; [apply u_steps, H1|split; [exact H2|]].
+      apply u_enters. rewrite Nil. exact H3.
     Qed.
     Lemma u_resolves t r0 : resolves (rt t) u (rp r0) → resolves t T r0.
     Proof.
@@ -184,25 +192,39 @@ Section relabel.
       - intros p (p0 & -> & A). auto.
     Qed.
   End before.
+  Context (Nil : keeps).
 
   (** The relabelled table is in the table of the relabelled term. *)
-  Theorem den_relabel_in e : incl (rt (fst (cfa_den e))) (fst (cfa_den (rl s e))).
+  Theorem den_relabel_in e :
+    incl (rt (fst (cfa_den (dp := d1) e))) (fst (cfa_den (dp := d2) (rl s e))).
   Proof.
     apply u_incl, lfp_incl. destruct (least_den (rl s e)) as (H1 & H2 & H3 & H4).
     rewrite lab_rl in H2.
-    split; [exact H1|split; [exact H2|split; [exact H3|apply u_obeys, H4]]].
+    split; [exact H1|split; [exact H2|split; [exact H3|exact (u_obeys _ Nil H4)]]].
   Qed.
   (** The same fact for the abstract linking. *)
-  Theorem link_relabel_in σ m t p : incl (rt (fst (cfa_link σ m (t, p))))
-    (fst (cfa_link (rt (fst σ), rp (snd σ)) (rt m) (rt t, rp p))).
+  Theorem link_relabel_in σ m t p : incl (rt (fst (cfa_link (dp := d1) σ m (t, p))))
+    (fst (cfa_link (dp := d2) (rt (fst σ), rp (snd σ)) (rt m) (rt t, rp p))).
   Proof.
     apply u_incl, lfp_incl.
     destruct (least_link (rt (fst σ), rp (snd σ)) (rt m) (rt t)) as (H1 & H2 & H3 & H4).
     split; [apply u_incl, H1|split; [apply u_incl, H2|]].
-    split; [apply u_resolves, H3|apply u_obeys, H4].
+    split; [apply u_resolves, H3|exact (u_obeys _ Nil H4)].
   Qed.
 
   (** ** The relabelled table obeys the rules *)
+  Context (Injs : injs s).
+  (** 2 different places stay different. *)
+  Lemma rb_inj ℓ ℓ' : rb s ℓ = rb s ℓ' → ℓ = ℓ'.
+  Proof.
+    destruct ℓ, ℓ'. unfold rb. simpl. intros H. injection H as H1 H2.
+    f_equal; [apply Inj, H1|apply Injs, H2].
+  Qed.
+  Lemma rp_inj p q : rp p = rp q → p = q.
+  Proof.
+    destruct p, q; cbn [rp]; intros H; try discriminate; auto; injection H; intros;
+      f_equal; auto; apply rb_inj; unfold rb; f_equal; auto.
+  Qed.
   Section after.
     Context (t : tab).
     Local Notation T := (rt t).
@@ -232,14 +254,14 @@ Section relabel.
     Proof.
       pose proof t_opn as O. pose proof t_unk as U. pose proof t_unkv as V.
       assert (∀ c, a_sh (rs c) [] = ra (a_sh c [])) as Es by reflexivity.
-      destruct c as [[|p q|]|p x|p c i| | |]; cbn [rs rc vals].
+      destruct c as [[|γ p q|]|p x|p c i| | |]; cbn [rs rc vals].
       - apply t_at.
       - intros [(ℓ & e & K & A)|[K ->] ];
-          [|eexists; split; [apply (Es (s_ans (c_call p q)))|];
+          [|eexists; split; [apply (Es (s_ans (c_call γ p q)))|];
           simpl; auto].
         apply t_at in K as ([ℓ0 e0| | | | |] & E & K); try discriminate.
-        injection E as -> ->. rewrite lab_rl in A.
-        apply (t_at (p_out (lab e0))) in A as (a & -> & A).
+        injection E as -> ->. rewrite <- rl_inn, lab_rl in A.
+        apply (t_at (p_out (lab (inn γ e0)))) in A as (a & -> & A).
         exists a. split; auto. left. eauto.
       - intros [-> | ->];
           [exists (a_con "unit"%string [])|exists (a_sh (s_ans c_others) [])];
@@ -272,28 +294,29 @@ Section relabel.
       intros H a A. apply t_at in A as (a0 & -> & A). apply ra_under.
       eapply under_mono; [|exact (H _ A)]. intros b. apply t_in.
     Qed.
-    Lemma t_enters p q : enters t p q → enters T (rp p) (rp q).
+    Lemma t_enters γ p q : enters t γ p q → enters T (ons s γ) (rp p) (rp q).
     Proof.
       intros [H1 H2]. split.
       - intros x e A. apply t_at in A as ([y b| | | | |] & E & A); try discriminate.
-        injection E as -> ->. destruct (H1 _ _ A) as (K1 & K2 & K3). rewrite lab_rl.
-        split; [simpl; eauto|]. rewrite <- rv_par.
+        injection E as -> ->. destruct (H1 _ _ A) as (K1 & K2 & K3).
+        cbv zeta. rewrite <- rl_inn, lab_rl.
+        split; [simpl; eauto|]. cbn [rb pt]. rewrite <- rv_par.
         split; [apply (t_moves _ _ _ K2)|apply (t_in _ _ K3)].
-      - intros A. exists (c_call p q). split; auto. apply H2, t_unk, A.
+      - intros A. exists (c_call γ p q). split; auto. apply H2, t_unk, A.
     Qed.
     Lemma t_here X E e : here t X E e → here T (map (rv s) X) (rl s E) (rl s e).
     Proof.
       intros [H1 H2]. split; [simpl; eauto|]. rewrite !lab_rl. apply (t_moves _ _ _ H2).
     Qed.
     (** The rules for the relabelled table. *)
-    Lemma t_step E : step t E → step T (rl s E).
+    Lemma t_step E : step (dp := d1) t E → step (dp := d2) T (rl s E).
     Proof.
-      destruct E; cbn [rl step lab]; rewrite ?lab_rl;
+      destruct E; cbn [rl step lab]; rewrite ?lab_rl, ?Fit;
         intros H; repeat match goal with H : _ ∧ _ |- _ => destruct H end;
         repeat match goal with |- _ ∧ _ => split end;
         try match goal with
           | A : here t _ _ _ |- _ => exact (t_here _ _ _ A)
-          | A : enters t _ _ |- _ => exact (t_enters _ _ A)
+          | A : enters t _ _ _ |- _ => exact (t_enters _ _ _ A)
           | A : gets t _ _ |- _ => exact (t_gets _ _ A)
           | A : flows t _ _ |- _ => exact (t_flows _ _ A)
           | A : moves t _ _ _ |- _ => exact (t_moves _ _ _ A)
@@ -313,10 +336,10 @@ Section relabel.
         destruct (K3 i x0 N0) as [K4 K5].
         split; [exact (t_in _ _ K4)|exact (t_gets _ _ K5)].
     Qed.
-    Lemma t_obeys : obeys t → obeys T.
+    Lemma t_obeys : obeys (dp := d1) t → obeys (dp := d2) T.
     Proof.
-      intros (H1 & H2 & H3).
-      split; [|split; [exact (t_in _ _ H2)|exact (t_enters _ _ H3)]].
+      intros (H1 & H2 & H3). pose proof (t_enters _ _ _ H3) as H4.
+      rewrite Nil in H4. split; [|split; [exact (t_in _ _ H2)|exact H4]].
       intros E (E0 & -> & G). apply t_step, H1, G.
     Qed.
     Lemma t_runs c : runs_c t c → runs_c T (rc c).
@@ -345,11 +368,12 @@ Section relabel.
 
   (** The table of the relabelled term is in the relabelled table. So a stored result
       needs no second analysis. *)
-  Theorem den_relabel e : incl (fst (cfa_den (rl s e))) (rt (fst (cfa_den e))) ∧
-    snd (cfa_den (rl s e)) = rp (snd (cfa_den e)).
+  Theorem den_relabel e :
+    incl (fst (cfa_den (dp := d2) (rl s e))) (rt (fst (cfa_den (dp := d1) e))) ∧
+    snd (cfa_den (dp := d2) (rl s e)) = rp (snd (cfa_den (dp := d1) e)).
   Proof.
     split; [|simpl; rewrite lab_rl; reflexivity]. apply lfp_incl.
-    destruct (least_den e) as (H1 & H2 & H3 & H4).
+    destruct (least_den (dp := d1) e) as (H1 & H2 & H3 & H4).
     split; [|split; [|split; [|apply t_obeys, H4]]].
     - exists e. auto.
     - rewrite lab_rl. exact (t_in _ _ _ H2).
@@ -357,10 +381,10 @@ Section relabel.
   Qed.
   (** The same fact for the abstract linking. *)
   Theorem link_relabel σ m t p :
-    incl (fst (cfa_link (rt (fst σ), rp (snd σ)) (rt m) (rt t, rp p)))
-      (rt (fst (cfa_link σ m (t, p)))).
+    incl (fst (cfa_link (dp := d2) (rt (fst σ), rp (snd σ)) (rt m) (rt t, rp p)))
+      (rt (fst (cfa_link (dp := d1) σ m (t, p)))).
   Proof.
-    apply lfp_incl. destruct (least_link σ m t) as (H1 & H2 & H3 & H4).
+    apply lfp_incl. destruct (least_link (dp := d1) σ m t) as (H1 & H2 & H3 & H4).
     split; [apply t_incl, H1|split; [apply t_incl, H2|]].
     split; [apply t_resolves, H3|apply t_obeys, H4].
   Qed.

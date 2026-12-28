@@ -26,10 +26,13 @@
 
     ** Notes
 
-    - A program point is a label. The rules permit 2 subterms with the same label. Then
-      these subterms share their places. The table is sound, but it is less precise.
+    - A label is a program point in a context. The rules permit 2 subterms with the same
+      label. Then these subterms share their places. The table is sound, but it is less
+      precise.
     - [a_clos ℓ e] has the body [e] of the function with the label [ℓ]. The parameter
-      of this function is [par ℓ].
+      of this function is [par (pt ℓ)].
+    - A call enters the body in the context of the call. The context is the call string
+      [call ℓ] for the label [ℓ] of the call. With the depth 0, each body has 1 context.
     - A rule has no condition about the constructor of a scrutinee. It enters
       each branch. The theorem about the largest table needs this property.
     - A shadow in an environment has the names that the bindings above it hide. A read of
@@ -75,11 +78,11 @@ Qed.
     [c] of the scrutinee with the label [ℓ]. [p_cell] has the values of all cells.
     [p_thr] has the functions of all threads, and [p_unit] has their argument. *)
 Inductive place :=
-  | p_out (ℓ : nat) | p_env (ℓ : nat) | p_fld (ℓ : nat) (c : cstr) (i : nat)
+  | p_out (ℓ : lbl) | p_env (ℓ : lbl) | p_fld (ℓ : lbl) (c : cstr) (i : nat)
   | p_cell | p_thr | p_unit.
-(** The abstract computations. [c_call p q] is a call of a function at [p] with an
-    argument at [q]. *)
-Inductive acomp := c_init | c_call (p q : place) | c_others.
+(** The abstract computations. [c_call γ p q] is a call of a function at [p] with an
+    argument at [q]. It enters the body in the context [γ]. *)
+Inductive acomp := c_init | c_call (γ : list nat) (p q : place) | c_others.
 (** The abstract shadows. Each shadow has the places of its parts. *)
 Inductive ashd :=
   | s_ans (c : acomp) | s_read (p : place) (x : var)
@@ -88,7 +91,7 @@ Inductive ashd :=
     an address and a shadow. The atom [a_sh s X] is a shadow below bindings of the names
     [X]. These bindings hide the names [X] of the shadow. *)
 Inductive atom :=
-  | a_clos (ℓ : nat) (e : ltm) | a_con (c : cstr) (ps : list place)
+  | a_clos (ℓ : lbl) (e : ltm) | a_con (c : cstr) (ps : list place)
   | a_bd (x : var) (p : place) | a_mt | a_ad | a_sh (s : ashd) (X : list var).
 (** The atoms that are in the set [S] when they are below bindings of the names [X]. A
     hidden binding needs no atom in [S]. *)
@@ -127,18 +130,21 @@ Section rules.
   Definition unk (p : place) : Prop := ∃ s X, at_ t p (a_sh s X).
   (** The place [p] has a shadow that does not hide the name [x]. *)
   Definition unkv (p : place) (x : var) : Prop := ∃ s X, at_ t p (a_sh s X) ∧ ¬ In x X.
-  (** The table has the calls of the functions at [p] with the argument at [q]. *)
-  Definition enters (p q : place) : Prop :=
-    (∀ ℓ e, at_ t p (a_clos ℓ e) → go t e ∧ moves [par ℓ] (p_env ℓ) (p_env (lab e)) ∧
-      at_ t (p_env (lab e)) (a_bd (par ℓ) q)) ∧
-    (unk p → base t (c_call p q)).
+  (** The table has the calls of the functions at [p] with the argument at [q]. The
+      calls enter the bodies in the context [γ]. *)
+  Definition enters (γ : list nat) (p q : place) : Prop :=
+    (∀ ℓ b, at_ t p (a_clos ℓ b) → let e := inn γ b in
+      go t e ∧ moves [par (pt ℓ)] (p_env ℓ) (p_env (lab e)) ∧
+      at_ t (p_env (lab e)) (a_bd (par (pt ℓ)) q)) ∧
+    (unk p → base t (c_call γ p q)).
   (** The atoms of the values that a shadow stands for. The unknown environment is at
       [r0]. A shadow with an unknown part also stands for itself. *)
   Definition vals (r0 : place) (s : ashd) (a : atom) : Prop :=
     match s with
     | s_ans c_init => at_ t r0 a
-    | s_ans (c_call p q) =>
-      (∃ ℓ e, at_ t p (a_clos ℓ e) ∧ at_ t (p_out (lab e)) a) ∨ (unk p ∧ a = a_sh s [])
+    | s_ans (c_call γ p q) =>
+      (∃ ℓ b, at_ t p (a_clos ℓ b) ∧ at_ t (p_out (lab (inn γ b))) a) ∨
+      (unk p ∧ a = a_sh s [])
     | s_ans c_others => a = a_con "unit" [] ∨ a = a_sh s []
     | s_read p x => (∃ q, at_ t p (a_bd x q) ∧ at_ t q a) ∨ (unkv p x ∧ a = a_sh s [])
     | s_fld p c i =>
@@ -156,14 +162,14 @@ Section rules.
     go t e ∧ moves X (p_env (lab E)) (p_env (lab e)).
 
   (** The rule for each term. The value of a variable, a call, a choice or an operation
-      on the state is the value of a shadow. *)
-  Definition step (E : ltm) : Prop :=
+      on the state is the value of a shadow. Only the rule of a call uses the depth. *)
+  Definition step `{dp : depth} (E : ltm) : Prop :=
     match E with
     | LVar ℓ x => gets (s_read (p_env ℓ) x) (p_out ℓ)
     | LFn ℓ e => at_ t (p_out ℓ) (a_clos ℓ e)
     | LApp ℓ e1 e2 => here [] E e1 ∧ here [] E e2 ∧
-        enters (p_out (lab e1)) (p_out (lab e2)) ∧
-        gets (s_ans (c_call (p_out (lab e1)) (p_out (lab e2)))) (p_out ℓ)
+        enters (call ℓ) (p_out (lab e1)) (p_out (lab e2)) ∧
+        gets (s_ans (c_call (call ℓ) (p_out (lab e1)) (p_out (lab e2)))) (p_out ℓ)
     | LLink ℓ e1 e2 => here [] E e1 ∧ go t e2 ∧ flows (p_out (lab e1)) (p_env (lab e2)) ∧
         flows (p_out (lab e2)) (p_out ℓ)
     | LMt ℓ => at_ t (p_out ℓ) a_mt
@@ -188,16 +194,17 @@ Section rules.
     | LYield ℓ => base t c_others ∧ gets (s_ans c_others) (p_out ℓ)
     end.
   (** The table obeys the rule of each term that it enters. *)
-  Definition steps : Prop := ∀ E, go t E → step E.
-  (** The table has the call of each thread function with the unit value. *)
-  Definition spawns : Prop := at_ t p_unit (a_con "unit" []) ∧ enters p_thr p_unit.
+  Definition steps `{dp : depth} : Prop := ∀ E, go t E → step E.
+  (** The table has the call of each thread function with the unit value. A thread starts
+      in the empty context. *)
+  Definition spawns : Prop := at_ t p_unit (a_con "unit" []) ∧ enters [] p_thr p_unit.
   (** The table obeys the rules. *)
-  Definition obeys : Prop := steps ∧ spawns.
+  Definition obeys `{dp : depth} : Prop := steps ∧ spawns.
 
   (** The table has the runs that the computation [c] needs. *)
   Definition runs_c (c : acomp) : Prop :=
     match c with
-    | c_init => True | c_call p q => enters p q | c_others => base t c_others
+    | c_init => True | c_call γ p q => enters γ p q | c_others => base t c_others
     end.
   (** The values that the atom [a] stands for are in the set [S]. An atom that is not a
       shadow stands for itself. *)
@@ -262,7 +269,7 @@ Section horn.
   Proof.
     intros H a K u Hu. apply (H u Hu). eapply vals_incl; [apply lfp_incl, Hu|exact K].
   Qed.
-  Lemma h_enters p q : (∀ u, P u → enters u p q) → enters L p q.
+  Lemma h_enters γ p q : (∀ u, P u → enters u γ p q) → enters L γ p q.
   Proof.
     intros H. split.
     - intros ℓ e K. split; [|split; [apply h_moves|]]; intros u Hu;
@@ -271,7 +278,7 @@ Section horn.
   Qed.
   Lemma h_here X E e : (∀ u, P u → here u X E e) → here L X E e.
   Proof. intros H. split; [|apply h_moves]; intros u Hu; apply (H u Hu). Qed.
-  Lemma h_step E : (∀ u, P u → step u E) → step L E.
+  Lemma h_step `{dp : depth} E : (∀ u, P u → step u E) → step L E.
   Proof.
     destruct E; cbn [step]; intros H;
       repeat match goal with |- _ ∧ _ => split end;
@@ -279,7 +286,7 @@ Section horn.
       | |- here _ _ _ _ => apply h_here; intros u Hu; apply (H u Hu)
       | |- flows _ _ _ => apply h_flows; intros u Hu; apply (H u Hu)
       | |- moves _ _ _ _ => apply h_moves; intros u Hu; apply (H u Hu)
-      | |- enters _ _ _ => apply h_enters; intros u Hu; apply (H u Hu)
+      | |- enters _ _ _ _ => apply h_enters; intros u Hu; apply (H u Hu)
       | |- gets _ _ _ => apply h_gets; intros u Hu; apply (H u Hu)
       | |- at_ _ _ _ => intros u Hu; apply (H u Hu)
       | |- go _ _ => intros u Hu; apply (H u Hu)
@@ -292,7 +299,7 @@ Section horn.
       + intros i x N. split; [intros u Hu|apply h_gets; intros u Hu];
           destruct (proj2 (H u Hu) c xs e' Hi) as (_ & _ & K); apply (K i x N).
   Qed.
-  Lemma h_obeys : (∀ u, P u → obeys u) → obeys L.
+  Lemma h_obeys `{dp : depth} : (∀ u, P u → obeys u) → obeys L.
   Proof.
     intros H. split; [|split].
     - intros E G. apply h_step. intros u Hu. apply (H u Hu), (G u Hu).
@@ -308,7 +315,7 @@ Section horn.
       { intros u Hu. apply (H u Hu), K. }
       destruct a; try exact R. intros b V. apply h_under. intros u Hu.
       apply (R u Hu). eapply vals_incl; [apply lfp_incl, Hu|exact V].
-    - intros [|p q|] K; simpl; auto.
+    - intros [|γ p q|] K; simpl; auto.
       + apply h_enters. intros u Hu. apply (proj1 (proj2 (H u Hu)) _ K).
       + intros u Hu. apply (proj1 (proj2 (H u Hu)) _ K).
     - intros p K u Hu. apply (H u Hu), K.
@@ -343,7 +350,7 @@ Lemma flows_largest u r0 p q : flows u p q → flows (largest u r0) p q.
 Proof. intros H a. apply resolve_up, H. Qed.
 Lemma moves_largest u r0 X p q : moves u X p q → moves (largest u r0) X p q.
 Proof. intros H a K. apply resolve_under. eapply resolve_up; [exact H|exact K]. Qed.
-Lemma enters_largest u r0 p q : enters u p q → enters (largest u r0) p q.
+Lemma enters_largest u r0 γ p q : enters u γ p q → enters (largest u r0) γ p q.
 Proof.
   intros [H1 H2]. split; [|intros _; split; auto]. intros ℓ e K.
   destruct (H1 ℓ e K) as (?&?&?). split; [auto|split; [apply moves_largest; auto|auto]].
@@ -365,7 +372,7 @@ Lemma here_largest u r0 X E e : here u X E e → here (largest u r0) X E e.
 Proof. intros [G S]. split; [auto|apply moves_largest, S]. Qed.
 Local Hint Resolve flows_largest moves_largest enters_largest gets_largest here_largest :
   core.
-Lemma step_largest u r0 E : step u E → step (largest u r0) E.
+Lemma step_largest `{dp : depth} u r0 E : step u E → step (largest u r0) E.
 Proof.
   destruct E; cbn [step]; intros H;
     repeat match goal with H : _ ∧ _ |- _ => destruct H end;
@@ -374,9 +381,9 @@ Proof.
   split; [|split]; auto. intros i x N. destruct (K3 i x N). auto.
 Qed.
 (** The largest table obeys the rules when [u] obeys them. *)
-Lemma steps_largest u r0 : steps u → steps (largest u r0).
+Lemma steps_largest `{dp : depth} u r0 : steps u → steps (largest u r0).
 Proof. intros H E G. apply step_largest, H, G. Qed.
-Lemma obeys_largest u r0 : obeys u → obeys (largest u r0).
+Lemma obeys_largest `{dp : depth} u r0 : obeys u → obeys (largest u r0).
 Proof. intros (H1 & H2 & H3). split; [apply steps_largest, H1|split; auto]. Qed.
 (** The unknown environment can be at a smaller place, and the table can have fewer
     facts. *)
@@ -396,37 +403,37 @@ Proof. intros (?&?&?) (?&?&?). repeat split; auto. Qed.
 Definition aenv : Type := tab * place.
 Definition ares : Type := tab * place.
 (** The tables for an open term. They start with the unknown environment. *)
-Definition is_den (e : ltm) (u : tab) : Prop :=
+Definition is_den `{dp : depth} (e : ltm) (u : tab) : Prop :=
   go u e ∧ at_ u (p_env (lab e)) (a_sh (s_ans c_init) []) ∧ base u c_init ∧ obeys u.
 (** The abstract denotation. *)
-Definition cfa_den (e : ltm) : ares := (lfp (is_den e), p_out (lab e)).
+Definition cfa_den `{dp : depth} (e : ltm) : ares := (lfp (is_den e), p_out (lab e)).
 (** The tables for a linking. They have the facts of the environment and of the state,
     and they resolve the table [t]. They also obey the rules for each function that a
     resolved call enters. *)
-Definition is_link (σ : aenv) (m : tab) (t : tab) (u : tab) : Prop :=
+Definition is_link `{dp : depth} (σ : aenv) (m : tab) (t : tab) (u : tab) : Prop :=
   incl (fst σ) u ∧ incl m u ∧ resolves t u (snd σ) ∧ obeys u.
 (** The abstract linking. *)
-Definition cfa_link (σ : aenv) (m : tab) (t : ares) : ares :=
+Definition cfa_link `{dp : depth} (σ : aenv) (m : tab) (t : ares) : ares :=
   (lfp (is_link σ m (fst t)), snd t).
 (** The tables for a term in a known environment and in a known state. *)
-Definition is_eval (e : ltm) (σ : aenv) (m : tab) (u : tab) : Prop :=
+Definition is_eval `{dp : depth} (e : ltm) (σ : aenv) (m : tab) (u : tab) : Prop :=
   incl (fst σ) u ∧ incl m u ∧ go u e ∧ flows u (snd σ) (p_env (lab e)) ∧ obeys u.
 (** The abstract evaluation. *)
-Definition cfa_eval (e : ltm) (σ : aenv) (m : tab) : ares :=
+Definition cfa_eval `{dp : depth} (e : ltm) (σ : aenv) (m : tab) : ares :=
   (lfp (is_eval e σ m), p_out (lab e)).
 
 (** The 3 smallest tables have the 3 properties. *)
-Lemma least_den e : is_den e (lfp (is_den e)).
+Lemma least_den `{dp : depth} e : is_den e (lfp (is_den e)).
 Proof.
   split; [|split; [|split]]; [intros u Hu; apply Hu..|]. apply h_obeys. intros u Hu.
   apply Hu.
 Qed.
-Lemma least_link σ m t : is_link σ m t (lfp (is_link σ m t)).
+Lemma least_link `{dp : depth} σ m t : is_link σ m t (lfp (is_link σ m t)).
 Proof.
   split; [|split; [|split]]; [apply h_incl|apply h_incl|apply h_resolves|apply h_obeys];
     intros u Hu; apply Hu.
 Qed.
-Lemma least_eval e σ m : is_eval e σ m (lfp (is_eval e σ m)).
+Lemma least_eval `{dp : depth} e σ m : is_eval e σ m (lfp (is_eval e σ m)).
 Proof.
   split; [|split; [|split; [|split]]];
     [apply h_incl|apply h_incl|intros u Hu|apply h_flows|apply h_obeys];
@@ -435,7 +442,8 @@ Qed.
 
 (** The linking of a separate result is at least as precise as the analysis of the
     term in the known environment. *)
-Theorem cfa_no_loss e σ m : snd (cfa_link σ m (cfa_den e)) = snd (cfa_eval e σ m) ∧
+Theorem cfa_no_loss `{dp : depth} e σ m :
+  snd (cfa_link σ m (cfa_den e)) = snd (cfa_eval e σ m) ∧
   incl (fst (cfa_link σ m (cfa_den e))) (fst (cfa_eval e σ m)).
 Proof.
   split; [reflexivity|]. simpl. apply h_incl. intros w (I1 & I2 & G & S & C).

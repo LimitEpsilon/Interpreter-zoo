@@ -6,7 +6,7 @@
 
     ** Main definitions
 
-    - [code]: a program. It gives the body of the function with a given label.
+    - [code]: a program. It gives the body of the function with a given number.
     - [sees], [reach]: 1 step, and a number of steps, from a term into a subterm that
       its run enters. A call is a step into the body of the function.
     - [owns t]: the functions of the table [t] are functions of the program.
@@ -44,7 +44,7 @@ Fixpoint lsel (c : cstr) (n : nat) (bs : lbrs) : option (list var * ltm) :=
   end.
 
 Section run.
-  Context (code : nat → option ltm).
+  Context `{dp : depth} (code : nat → option ltm).
   (** The evaluation of the list of terms gets to a term in a state. *)
   Inductive elem (ρ : renv) : ltms → rst → ltm → rst → Prop :=
     | el_here e es μ : elem ρ (lcons e es) μ e μ
@@ -59,7 +59,7 @@ Section run.
     | s_call k ℓ e1 e2 ρ μ i b ρ1 μ1 a μ2 :
         ev k (er e1) ρ μ = Some (Done (r_clos (par i) (er b) ρ1) μ1) →
         ev k (er e2) ρ μ1 = Some (Done a μ2) → code i = Some b →
-        sees (LApp ℓ e1 e2) ρ μ b (rcons (par i) (rw_v a) ρ1) μ2
+        sees (LApp ℓ e1 e2) ρ μ (inn (call ℓ) b) (rcons (par i) (rw_v a) ρ1) μ2
     | s_link1 ℓ e1 e2 ρ μ : sees (LLink ℓ e1 e2) ρ μ e1 ρ μ
     | s_link2 k ℓ e1 e2 ρ μ ρ1 μ1 : ev k (er e1) ρ μ = Some (Done (r_exp ρ1) μ1) →
         sees (LLink ℓ e1 e2) ρ μ e2 ρ1 μ1
@@ -99,18 +99,20 @@ Proof.
 Qed.
 
 Section step.
-  Context (code : nat → option ltm).
-  (** The functions of the table are functions of the program. *)
-  Definition owns (t : tab) : Prop := ∀ p ℓ b, at_ t p (a_clos ℓ b) → code ℓ = Some b.
+  Context `{dp : depth} (code : nat → option ltm).
+  (** The functions of the table are functions of the program. The program has each body
+      in the empty context. *)
+  Definition owns (t : tab) : Prop := ∀ p ℓ b, at_ t p (a_clos ℓ b) →
+    code (pt ℓ) = Some (inn [] b).
   (** The table describes the environment and the state of the term. *)
   Definition known (t : tab) W (e : ltm) (ρ : renv) (μ : rst) : Prop :=
     ∃ J Φ σ m, Re J W σ ρ ∧ Rm J W m μ ∧
       de t Φ [] σ (at_ t (p_env (lab e))) ∧ dm t Φ [] m.
   (** The term is the body of a function that an unknown call reaches. *)
-  Definition late (t : tab) W (b : ltm) (ρ : renv) (μ : rst) : Prop :=
-    ∃ J Φ s v m p q i ρ1 a, (base t (c_call p q) ∧ code i = Some b ∧
-      ρ = rcons (par i) (rw_v a) ρ1) ∧ (ds t Φ [] s (at_ t p) ∧ dv t Φ [] v (at_ t q) ∧
-        dm t Φ [] m) ∧
+  Definition late (t : tab) W (e : ltm) (ρ : renv) (μ : rst) : Prop :=
+    ∃ J Φ s v m γ p q i b ρ1 a, (base t (c_call γ p q) ∧ code i = Some b ∧
+      e = inn γ b ∧ ρ = rcons (par i) (rw_v a) ρ1) ∧
+      (ds t Φ [] s (at_ t p) ∧ dv t Φ [] v (at_ t q) ∧ dm t Φ [] m) ∧
       Rs J W s (r_clos (par i) (er b) ρ1) ∧ Rv J W v a ∧ Rm J W m μ.
 
   Section inner.
@@ -235,12 +237,12 @@ Section step.
         destruct (leaf_run k no E0 m1 ρ μ1 e2 a μ2) as (v & m2 & [H6 H7] & H8 & H9);
           auto; [apply S2|apply RE|apply d_nil, (here_starts _ _ _ St S2)|].
         inversion H2 as [|s ? Hs|x ? σ ? Hσ| |]; subst.
-        + right. exists k, no, s, v, m2, (p_out (lab e1)), (p_out (lab e2)), i, ρ1, a.
-          split; [split; [|auto]|auto]. apply S3'. eapply ds_unk, H4.
-        + destruct H4 as (j & b' & [X1 X2] & A & D). apply par_inj in X1 as <-.
-          pose proof (O _ _ _ A) as X3. rewrite H1 in X3. injection X3 as <-.
-          destruct (S3 _ _ A) as (G & FL & BD).
-          left. split; [exact G|]. exists k, no, (nv_bd (par i) (wvl_v v) σ), m2.
+        + right. exists k, no, s, v, m2, (call ℓ), (p_out (lab e1)), (p_out (lab e2)).
+          exists i, b, ρ1, a. split; [split; [|auto]|auto]. apply S3'. eapply ds_unk, H4.
+        + destruct H4 as (j & b' & [X1 X2] & A & D). apply par_inj in X1 as ->.
+          pose proof (O _ _ _ A) as X3. rewrite H1 in X3. injection X3 as ->.
+          destruct (S3 _ _ A) as (G & FL & BD). rewrite inn_inn.
+          left. split; [exact G|]. exists k, no, (nv_bd (par (pt j)) (wvl_v v) σ), m2.
           split; [constructor; [constructor|]; auto|split; [auto|split; [|auto]]].
           split; [eauto|]. eapply de_sub; [exact FL|exact D].
       - destruct S as (S1 & S2 & S3 & _).
@@ -324,7 +326,7 @@ Section step.
         [unfold Ψ; auto|apply dle_refl]. }
       assert (∀ n, _) as D by (intros n; exact (d_link (linkb n) (linkv n) t u r0 L
         (fun Φ σ m e G => run_ok_all n u C Φ σ m e G)
-        (lk_ok n t u r0 L C (fun k _ => run_ok_all k)) Ψ σ0 m0 D1 D2)).
+        (lk_ok n t u r0 L (fun k _ => run_ok_all k u C)) Ψ σ0 m0 D1 D2)).
       destruct (d_mono t t Φ Ψ (incl_refl t)) as (_ & Ms & Me & _ & Mv & _ & Mm).
       split; [|split; [|split]].
       - intros s r p R X. apply (pick J W _ _ _ (Ts s r R)). intros n.
@@ -349,22 +351,22 @@ Section step.
       eexists _, _, σ', m'. eauto.
     Qed.
     (** Linking resolves the call, or the call stays unknown. *)
-    Lemma late_link b ρ μ : late t Wi b ρ μ → (go u b ∧ known u W b ρ μ) ∨ late u W b ρ μ.
+    Lemma late_link e ρ μ : late t Wi e ρ μ → (go u e ∧ known u W e ρ μ) ∨ late u W e ρ μ.
     Proof.
-      intros (K & Φ & s & v & m & p & q & i & ρ1 & a & (B & Ci & ->) & (D1 & D2 & D3) &
-        R1 & R2 & R3).
+      intros (K & Φ & s & v & m & γ & p & q & i & b & ρ1 & a & (B & Ci & -> & ->) &
+        (D1 & D2 & D3) & R1 & R2 & R3).
       destruct (link_keeps K Φ) as (Ts & _ & Tv & Tm).
       destruct (Ts _ _ _ R1 D1) as (f & R1' & D1').
       destruct (Tv _ _ _ R2 D2) as (v' & R2' & D2').
       destruct (Tm _ _ R3 D3) as (m' & R3' & D3').
       destruct (proj1 (proj2 L) _ B) as [E1 E2].
       inversion R1' as [|s' ? Hs|x ? σ ? Hσ| |]; subst.
-      - right. eexists _, _, s', v', m', p, q, i, ρ1, a.
+      - right. eexists _, _, s', v', m', γ, p, q, i, b, ρ1, a.
         split; [split; [|auto]|split; [eauto|eauto]]. apply E2. eapply ds_unk, D1'.
-      - left. destruct D1' as (j & b' & [X1 X2] & A & D). apply par_inj in X1 as <-.
-        pose proof (O _ _ _ A) as X3. rewrite Ci in X3. injection X3 as <-.
-        destruct (E1 _ _ A) as (G & FL & BD). split; [exact G|].
-        eexists _, _, (nv_bd (par i) (wvl_v v') σ), m'.
+      - left. destruct D1' as (j & b' & [X1 X2] & A & D). apply par_inj in X1 as ->.
+        pose proof (O _ _ _ A) as X3. rewrite Ci in X3. injection X3 as ->.
+        destruct (E1 _ _ A) as (G & FL & BD). rewrite inn_inn. split; [exact G|].
+        eexists _, _, (nv_bd (par (pt j)) (wvl_v v') σ), m'.
         split; [constructor; [constructor|]; eauto|split; [eauto|split; [|eauto]]].
         split; [eauto|]. eapply de_sub; [exact FL|exact D].
     Qed.
@@ -386,9 +388,9 @@ Section step.
   Qed.
 
   (** No unknown call stays in the closed world. *)
-  Lemma late_empty t b ρ μ : late t None b ρ μ → False.
+  Lemma late_empty t e ρ μ : late t None e ρ μ → False.
   Proof.
-    intros (J & Φ & s & v & m & p & q & i & ρ1 & a & _ & _ & R & _).
+    intros (J & Φ & s & v & m & γ & p & q & i & b & ρ1 & a & _ & _ & R & _).
     exact (proj1 (proj2 (R_empty J)) _ _ R).
   Qed.
 

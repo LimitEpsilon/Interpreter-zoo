@@ -7,7 +7,7 @@
 
     ** Main definitions
 
-    - [plain x]: the name [x] is not the parameter name of a label.
+    - [plain x]: the name [x] is not the parameter name of a number.
     - [src e]: each variable and each binding of [e] has a plain name.
     - [number e]: the labelled program. Its labels start at 1.
     - [sv], [se], [sm]: the relation between the values, the environments and the states
@@ -19,15 +19,16 @@
     - [number_runs]: a program and the labelled program have related final states, for
       each schedule.
     - [number_data]: they have the same result when the result has only constructors.
-    - [num_labels]: the labels of the functions are distinct.
+    - [num_labels]: the numbers of the functions are distinct.
+    - [num_clean]: the labels of a labelled program have the empty call string.
     - [num_shift]: larger labels are a shift of the labels.
 
     ** Notes
 
-    - The parameter name of a label is the character "_" with a number of ticks. The
+    - The parameter name of a number is the character "_" with a number of ticks. The
       source program has no variable with such a name. But a function of the source
       program can have such a parameter, because [num] changes the parameter.
-    - The label 0 is the label of the function of thread 0. *)
+    - The number 0 is the number of the function of thread 0. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Reference Interp Resume Schedule.
 From Analysis Require Import Label Program Import.
@@ -35,7 +36,7 @@ Import ListNotations.
 
 (** ** The names of a source program *)
 
-(** The name [x] is not the parameter name of a label. *)
+(** The name [x] is not the parameter name of a number. *)
 Definition plain (x : var) : Prop := unpar x = None.
 (** The variables and the bindings of a source program have plain names. *)
 Fixpoint src (e : tm) : Prop :=
@@ -53,7 +54,7 @@ with srcb (bs : branches) :=
 (** The name of a variable in a scope. *)
 Definition ren (sc : list (var * nat)) (x : var) : var :=
   match find x sc with Some i => par i | None => x end.
-(** The labels of a scope are smaller than [k]. *)
+(** The numbers of a scope are smaller than [k]. *)
 Definition scope (sc : list (var * nat)) (k : nat) : Prop :=
   ∀ x i, find x sc = Some i → i < k.
 
@@ -78,7 +79,7 @@ Proof.
   - intros [= <-]. auto.
   - intros E. specialize (H y i E). lia.
 Qed.
-(** A plain name is not the parameter name of a label. *)
+(** A plain name is not the parameter name of a number. *)
 Lemma par_plain i x : plain x → par i ≠ x.
 Proof. intros H <-. unfold plain in H. rewrite unpar_par in H. discriminate. Qed.
 
@@ -623,9 +624,9 @@ Proof.
   destruct X as [X _]. apply data_eq in X; auto. subst. eauto.
 Qed.
 
-(** ** The labels are distinct *)
+(** ** The numbers are distinct *)
 
-(** The functions have distinct labels, from [k] to the next label. *)
+(** The functions have distinct numbers, from [k] to the next number. *)
 Theorem num_labels : (∀ e sc k (r := num sc k e), NoDup (map fst (fns (fst r))) ∧
     ∀ i, In i (map fst (fns (fst r))) → k <= i < snd r) ∧
   (∀ es sc k (r := nums sc k es), NoDup (map fst (fnss (fst r))) ∧
@@ -659,7 +660,7 @@ Proof.
       match type of H with context [numb _ _ e] => pose proof (H sc k);
         pose proof (proj2 (proj2 num_le) e sc k); destruct (numb sc k e) end end.
   apply tm_mutind; cbv zeta; cbn [num nums numb]; intros; lb;
-    cbn [fst snd fns fnss fnsb map] in *; rewrite ?map_app; auto;
+    cbn [fst snd fns fnss fnsb map pt lb0] in *; rewrite ?map_app; auto;
     try (eapply K1; [eassumption|lia]);
       try (eapply K; [eapply K1; [eassumption|lia]|eassumption|lia..]).
   (** The case of a function. *)
@@ -672,9 +673,9 @@ Qed.
 
 (** The scope [sc] after a shift of its labels. *)
 Definition up (d : nat) : list (var * nat) → list (var * nat) :=
-  map (fun p => (fst p, shift d (snd p))).
+  map (fun p => (fst p, d + snd p)).
 (** The rules for [up]. *)
-Lemma find_up d x sc : find x (up d sc) = option_map (shift d) (find x sc).
+Lemma find_up d x sc : find x (up d sc) = option_map (Nat.add d) (find x sc).
 Proof. induction sc as [|[y i] sc IH]; simpl; auto. destruct (String.eqb x y); auto. Qed.
 Lemma hide_up d xs sc : hide xs (up d sc) = up d (hide xs sc).
 Proof.
@@ -688,27 +689,44 @@ Lemma rv_plains s xs : Forall plain xs → map (rv s) xs = xs.
 Proof. induction 1; simpl; f_equal; auto using rv_plain. Qed.
 (** The labels from [k + d] are the labels from [k] after a shift by [d]. So the stored
     table of a module is also a table for the module in a larger program. *)
-Theorem num_shift d : (∀ e sc k, src e → num (up d sc) (shift d k) e =
-    (rl (shift d) (fst (num sc k e)), shift d (snd (num sc k e)))) ∧
-  (∀ es sc k, srcs es → nums (up d sc) (shift d k) es =
-    (rls (shift d) (fst (nums sc k es)), shift d (snd (nums sc k es)))) ∧
-  (∀ bs sc k, srcb bs → numb (up d sc) (shift d k) bs =
-    (rlb (shift d) (fst (numb sc k bs)), shift d (snd (numb sc k bs)))).
+Theorem num_shift d : (∀ e sc k, src e → num (up d sc) (d + k) e =
+    (rl (shift d) (fst (num sc k e)), d + snd (num sc k e))) ∧
+  (∀ es sc k, srcs es → nums (up d sc) (d + k) es =
+    (rls (shift d) (fst (nums sc k es)), d + snd (nums sc k es))) ∧
+  (∀ bs sc k, srcb bs → numb (up d sc) (d + k) bs =
+    (rlb (shift d) (fst (numb sc k bs)), d + snd (numb sc k bs))).
 Proof.
-  assert (∀ k, S (shift d k) = shift d (S k)) as Sh by (unfold shift; intros; lia).
-  assert (∀ x k sc, (x, shift d k) :: up d sc = up d ((x, k) :: sc)) as Sc by reflexivity.
-  assert (∀ k e, num [] (shift d k) e = num (up d []) (shift d k) e) as Sn by reflexivity.
+  assert (∀ k, S (d + k) = d + S k) as Sh by (intros; lia).
+  assert (∀ x k sc, (x, d + k) :: up d sc = up d ((x, k) :: sc)) as Sc by reflexivity.
+  assert (∀ k e, num [] (d + k) e = num (up d []) (d + k) e) as Sn by reflexivity.
   apply tm_mutind; intros; cbn [num nums numb src srcs srcb] in *;
     repeat match goal with H : _ ∧ _ |- _ => destruct H end;
     rewrite ?hide_up, ?Sh, ?Sc;
     repeat match goal with
-    | |- context [num [] (shift d _) _] => rewrite Sn
-    | IH : ∀ sc k, src ?e → _ |- context [num (up d ?s) (shift d ?k) ?e] =>
+    | |- context [num [] (d + _) _] => rewrite Sn
+    | IH : ∀ sc k, src ?e → _ |- context [num (up d ?s) (d + ?k) ?e] =>
       rewrite (IH s k) by auto; destruct (num s k e); cbn [fst snd]
-    | IH : ∀ sc k, srcs ?e → _ |- context [nums (up d ?s) (shift d ?k) ?e] =>
+    | IH : ∀ sc k, srcs ?e → _ |- context [nums (up d ?s) (d + ?k) ?e] =>
       rewrite (IH s k) by auto; destruct (nums s k e); cbn [fst snd]
-    | IH : ∀ sc k, srcb ?e → _ |- context [numb (up d ?s) (shift d ?k) ?e] =>
+    | IH : ∀ sc k, srcb ?e → _ |- context [numb (up d ?s) (d + ?k) ?e] =>
       rewrite (IH s k) by auto; destruct (numb s k e); cbn [fst snd]
     end; simpl; rewrite ?rv_plain, ?rv_plains by auto; auto.
   rewrite find_up. destruct (find x sc); simpl; rewrite ?rv_par, ?rv_plain; auto.
+Qed.
+(** The labels of a labelled program have the empty call string. *)
+Lemma num_clean : (∀ e sc k, inn [] (fst (num sc k e)) = fst (num sc k e)) ∧
+  (∀ es sc k, rls (strings (fun _ => [])) (fst (nums sc k es)) = fst (nums sc k es)) ∧
+  (∀ bs sc k, rlb (strings (fun _ => [])) (fst (numb sc k bs)) = fst (numb sc k bs)).
+Proof.
+  assert (∀ k, rb (strings (fun _ => [])) (lb0 k) = lb0 k) as B by reflexivity.
+  unfold inn. apply tm_mutind; intros; cbn [num nums numb];
+    repeat match goal with
+    | IH : ∀ sc k, _ = fst (num sc k ?e) |- context [num ?s ?k ?e] =>
+      specialize (IH s k); destruct (num s k e); cbn [fst] in *
+    | IH : ∀ sc k, _ = fst (nums sc k ?e) |- context [nums ?s ?k ?e] =>
+      specialize (IH s k); destruct (nums s k e); cbn [fst] in *
+    | IH : ∀ sc k, _ = fst (numb sc k ?e) |- context [numb ?s ?k ?e] =>
+      specialize (IH s k); destruct (numb s k e); cbn [fst] in *
+    end; cbn [fst rl rls rlb]; rewrite ?B, ?rv_strings; f_equal; auto.
+  rewrite <- map_id. apply map_ext, rv_strings.
 Qed.

@@ -1,12 +1,13 @@
 (** * The functions of a program
 
-    This file is about the functions of a program with distinct labels. The tables of
+    This file is about the functions of a program with distinct numbers. The tables of
     the analysis have only these functions, and the interpreter calls only these
     functions.
 
     ** Main definitions
 
-    - [fns e]: the labels and the bodies of the functions of [e].
+    - [fns e]: the numbers and the bodies of the functions of [e]. The bodies are in the
+      empty context.
     - [uses code l]: the program [code] has the functions of the list [l].
     - [closed code]: the program has each function in the body of a function.
     - [cv code v], [ce code ρ], [cm code μ]: the closures of a value, an environment and
@@ -14,7 +15,7 @@
 
     ** Main results
 
-    - [closed_assoc]: modules with distinct labels give a closed program.
+    - [closed_assoc]: modules with distinct numbers give a closed program.
     - [owns_den], [owns_link]: the smallest tables have only functions of the program.
     - [ev_code]: the interpreter keeps the closures in the program.
     - [call_reach]: each call of the interpreter is a step of [reach]. So the theorem
@@ -26,11 +27,12 @@ Import ListNotations.
 
 (** ** The functions of a term *)
 
-(** The functions of a term, of a list of terms and of a list of branches. *)
+(** The functions of a term, of a list of terms and of a list of branches. A function has
+    a number, and its body is in the empty context. *)
 Fixpoint fns (e : ltm) : list (nat * ltm) :=
   match e with
   | LVar _ _ | LMt _ | LFlip _ | LYield _ => []
-  | LFn ℓ e => (ℓ, e) :: fns e
+  | LFn ℓ e => (pt ℓ, inn [] e) :: fns e
   | LApp _ e1 e2 | LLink _ e1 e2 | LBind _ _ e1 e2 | LPut _ e1 e2 => fns e1 ++ fns e2
   | LCstr _ _ es => fnss es | LCase _ e bs => fns e ++ fnsb bs
   | LRef _ e | LGet _ e | LFork _ e => fns e
@@ -39,12 +41,38 @@ with fnss (es : ltms) := match es with lnil => [] | lcons e es => fns e ++ fnss 
 with fnsb (bs : lbrs) := match bs with lbnil => [] | lbcons _ _ e bs =>
   fns e ++ fnsb bs end.
 
-(** The first function with the label [i]. *)
+(** A change of the labels changes the functions. A context has no effect on them. *)
+Definition fl (s : change) (p : nat * ltm) : nat * ltm :=
+  (onp s (fst p), inn [] (rl s (snd p))).
+Lemma fns_rl s : (∀ e, fns (rl s e) = map (fl s) (fns e)) ∧
+  (∀ es, fnss (rls s es) = map (fl s) (fnss es)) ∧
+  (∀ bs, fnsb (rlb s bs) = map (fl s) (fnsb bs)).
+Proof.
+  apply ltm_mutind; simpl; intros; rewrite ?map_app; f_equal; auto. unfold fl. simpl.
+  rewrite rl_inn, inn_inn. reflexivity.
+Qed.
+Lemma fns_clean : (∀ e i b, In (i, b) (fns e) → inn [] b = b) ∧
+  (∀ es i b, In (i, b) (fnss es) → inn [] b = b) ∧
+  (∀ bs i b, In (i, b) (fnsb bs) → inn [] b = b).
+Proof.
+  apply ltm_mutind; simpl; try tauto; intros;
+    repeat match goal with H : _ ∨ _ |- _ => destruct H as [H|H]
+      | H : In _ (_ ++ _) |- _ => apply in_app_or in H as [H|H] end; eauto.
+  injection H0 as <- <-. apply inn_inn.
+Qed.
+Lemma fns_inn γ e : fns (inn γ e) = fns e.
+Proof.
+  unfold inn. rewrite (proj1 (fns_rl _)). rewrite <- map_id. apply map_ext_in.
+  intros [i b] H. unfold fl. simpl. f_equal. apply fns_clean in H.
+  change (inn [] (inn γ b) = b). rewrite inn_inn. exact H.
+Qed.
+
+(** The first function with the number [i]. *)
 Fixpoint assoc (l : list (nat * ltm)) (i : nat) : option ltm :=
   match l with [] => None | (j, b) :: l => if Nat.eqb i j then Some b else assoc l i end.
 
 Section code.
-  Context (code : nat → option ltm).
+  Context `{dp : depth} (code : nat → option ltm).
   (** The program has the functions of a list. *)
   Definition uses (l : list (nat * ltm)) : Prop := ∀ i b, In (i, b) l → code i = Some b.
   (** The program has the functions of each body. *)
@@ -72,7 +100,8 @@ Section code.
 
   (** The table with all facts, but only with the functions of the program. *)
   Definition full : tab :=
-    {| at_ _ a := match a with a_clos i b => code i = Some b | _ => True end;
+    {| at_ _ a := match a with
+         | a_clos ℓ b => code (pt ℓ) = Some (inn [] b) | _ => True end;
        base _ := True; go e := uses (fns e); pad _ := True |}.
   Context (Cl : closed).
   (** This table obeys the rules, and it resolves each table of the program. *)
@@ -85,10 +114,10 @@ Section code.
       repeat match goal with H : _ ∨ _ |- _ => destruct H | H : _ ∧ _ |- _ => destruct H
         | H : ∃ _, _ |- _ => destruct H end; subst; simpl; auto.
   Qed.
-  Lemma full_enters p q : enters full p q.
+  Lemma full_enters γ p q : enters full γ p q.
   Proof.
-    split; simpl; auto. intros ℓ e H. split; [exact (Cl _ _ H)|]. split; auto.
-    apply full_moves.
+    split; simpl; auto. intros ℓ b H. rewrite fns_inn.
+    split; [rewrite <- (fns_inn []); exact (Cl _ _ H)|]. split; auto. apply full_moves.
   Qed.
   Lemma full_here X E e : uses (fns e) → here full X E e.
   Proof. intros H. split; [exact H|apply full_moves]. Qed.
@@ -100,7 +129,7 @@ Section code.
       try rewrite uses_cons in G; cbn [step];
       repeat match goal with |- _ ∧ _ => split | |- here _ _ _ _ => apply full_here
         | |- gets _ _ _ => apply full_gets | |- flows _ _ _ => apply full_flows
-        | |- moves _ _ _ _ => apply full_moves | |- enters _ _ _ => apply full_enters
+        | |- moves _ _ _ _ => apply full_moves | |- enters _ _ _ _ => apply full_enters
         | |- ∀ _, _ => intro end; simpl; auto; try exact I; try tauto; try apply G;
       try (eapply uses_es; eassumption).
     all: destruct G as [_ G]; eapply uses_bs; eassumption.
@@ -113,14 +142,14 @@ Section code.
       { destruct c as [[]| | | | |]; [exact V|..]; match goal with
           V : vals _ _ ?c _ |- _ => exact (full_gets c p b V) end. }
       destruct b; simpl; auto.
-    - intros [|p q|] _; simpl; auto.
+    - intros [|γ p q|] _; simpl; auto.
   Qed.
   Lemma full_incl t : owns code t → incl t full.
   Proof.
     intros O. repeat split; simpl; auto. intros p [] H; simpl; auto. eapply O, H.
   Qed.
   Lemma owns_incl t : incl t full → owns code t.
-  Proof. intros (H & _) p i b K. exact (H _ _ K). Qed.
+  Proof. intros (H & _) p ℓ b K. exact (H _ _ K). Qed.
   (** The abstract denotation has only functions of the program. *)
   Theorem owns_den e : uses (fns e) → owns code (fst (cfa_den e)).
   Proof.
@@ -238,7 +267,8 @@ Section code.
       try rewrite uses_cons in U; try destruct U as [U1 U2].
     - destruct (rread x ρ) as [v|] eqn:E; [|discriminate]. intros [= <-].
       split; auto. eapply c_read; eauto.
-    - intros [= <-]. simpl. eauto 8.
+    - intros [= <-]. split; [split; [|exact Hρ]|exact Hm].
+      exists (pt ℓ), (inn [] e). rewrite er_inn. auto.
     - sb IH e1 ρ μ. sb IH e2 ρ μ0. destruct a as [|x b ρ'| |]; try discriminate.
       simpl in H. destruct H as [(i & b' & [-> ->] & X) Y]. intros E.
       eapply IH; [| | |exact E]; simpl; auto. apply (Cl _ _ X).
@@ -276,8 +306,8 @@ Section code.
   Qed.
 End code.
 
-(** ** Distinct labels *)
-(** Distinct labels give the function for each label. *)
+(** ** Distinct numbers *)
+(** Distinct numbers give the function for each number. *)
 Lemma assoc_in l i b : NoDup (map fst l) → In (i, b) l → assoc l i = Some b.
 Proof.
   induction l as [|[j c] l IH]; simpl; [tauto|]. intros N [E|H].
@@ -297,12 +327,12 @@ Lemma fns_in : (∀ e i b, In (i, b) (fns e) → List.incl (fns b) (fns e)) ∧
 Proof.
   apply ltm_mutind; simpl; try tauto; intros;
     try match goal with H : _ ∨ _ |- _ => destruct H as [H|H];
-      [injection H as <- <-; apply List.incl_tl, List.incl_refl|apply List.incl_tl; eauto]
-        end;
+      [injection H as <- <-; rewrite fns_inn; apply List.incl_tl, List.incl_refl|
+       apply List.incl_tl; eauto] end;
     match goal with H : In _ (_ ++ _) |- _ => apply in_app_or in H as [H|H];
       [apply List.incl_appl|apply List.incl_appr]; eauto end.
 Qed.
-(** Terms with distinct labels give a program. *)
+(** Terms with distinct numbers give a program. *)
 Lemma closed_assoc es (l := flat_map fns es) : NoDup (map fst l) → closed (assoc l) ∧
   ∀ e, In e es → uses (assoc l) (fns e).
 Proof.
@@ -315,7 +345,7 @@ Qed.
 
 (** ** Each call of the interpreter is a step into a subterm *)
 Section calls.
-  Context (code : nat → option ltm) (Cl : closed code).
+  Context `{dp : depth} (code : nat → option ltm) (Cl : closed code).
   (** The term, its environment and its state are parts of the program. *)
   Definition ours (e : ltm) (ρ : renv) (μ : rst) : Prop :=
     uses code (fns e) ∧ ce code ρ ∧ cm code μ.
@@ -331,7 +361,7 @@ Section calls.
     - apply K in H as [_ ?]; auto. split; auto.
     - apply K in H as [[_ H3] H4]; auto.
       destruct (ev_code code Cl k e2 ρ μ1 _ U2 Hρ H4 H0) as [H5 H6].
-      split; [exact (Cl _ _ H1)|split; simpl; auto].
+      split; [rewrite fns_inn; exact (Cl _ _ H1)|split; simpl; auto].
     - apply K in H as [? ?]; auto. split; auto.
     - destruct (ev_code code Cl k e1 _ μ _ U1
         (conj I Hρ : ce code (rcons x (rw_an (F i)) ρ))
@@ -358,7 +388,7 @@ Section calls.
     ev k (er e1) ρ0 μ0 = Some (Done (r_clos x b ρ1) μ1) →
     ev k (er e2) ρ0 μ1 = Some (Done a μ2) →
     ∃ i b', (x = par i ∧ b = er b') ∧ code i = Some b' ∧
-      reach code e ρ μ b' (rcons x (rw_v a) ρ1) μ2.
+      reach code e ρ μ (inn (call ℓ) b') (rcons x (rw_v a) ρ1) μ2.
   Proof.
     intros H R E1 E2. pose proof (reach_ours _ _ _ _ _ _ H R) as (U & Hρ & Hm).
     cbn [fns] in U. apply uses_app in U as [U _].
