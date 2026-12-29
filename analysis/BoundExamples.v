@@ -7,12 +7,15 @@
 
     - [vals k e1 e2]: the values of the program [Link e1 e2] in the analysis with the
       bound [k].
+    - [cell_of k e]: the first cell after the program [Link Cell e] in this analysis.
 
     ** Main results
 
     - [tag_ok]: the bound 1 gives a smaller result than the bound 0.
     - [own_ok]: a cell and a variable of the term with the bound 0.
     - [call_ok], [swap_ok], [writer_ok]: programs that need the bound 2 or the bound 3.
+    - [same_result], [rank_only]: 2 terms have the same outcomes, but the bound 1 gives
+      different abstract states for them.
     - [exact_call], [exact_swap]: without a bound, the abstract denotation of these 2
       terms is the denotation.
     - [size_ok], [size_open], [loop_ok]: functions that call themselves. *)
@@ -85,6 +88,38 @@ Proof. vm_compute. auto. Qed.
 (** A read of a cell after an unknown call has the rank 3. *)
 Example writer_ok : vals (Some 2) Writer unknown_call = [Top] ∧
   vals (Some 3) Writer unknown_call = [Val "2"].
+Proof. vm_compute. auto. Qed.
+
+(** ** 2 terms with the same outcomes *)
+
+(** The read of a cell, and a write of the value that the cell has. *)
+Definition read_x : tm := Get (Var "x").
+Definition write_back : tm := Put (Var "x") (Get (Var "x")).
+(** The interpreter gives the same outcomes for the 2 terms, in each environment and in
+    each state. *)
+Lemma same_result ρ μ o :
+  (∃ k, ev k read_x ρ μ = Some o) ↔ (∃ k, ev k write_back ρ μ = Some o).
+Proof.
+  split; intros (k & E).
+  - exists (S k). destruct k as [|[|k]]; try discriminate. simpl in *.
+    destruct (rread "x" ρ) as [[]|]; try discriminate; simpl in *.
+    destruct (nth_error (cells μ) _) eqn:C; try discriminate. simpl in *.
+    rewrite C. simpl. now rewrite rupd_same.
+  - exists k. destruct k as [|[|[|k]]]; try discriminate; simpl in *;
+      destruct (rread "x" ρ) as [[]|]; try discriminate; simpl in *;
+      destruct (nth_error (cells μ) _) eqn:C; try discriminate; simpl in *;
+      rewrite C in E; simpl in E; now rewrite rupd_same in E.
+Qed.
+(** The state of the second term has a write of an unknown cell value, and this value has
+    the rank 2. So the bound 1 loses the content of the cell only for the second term. The
+    analysis is not a function of the outcomes of the interpreter. *)
+Definition Cell : tm := Bind "x" (Ref (C0 "1")) Mt.
+Definition cell_of (k : option nat) (e : tm) : list (option ans) :=
+  map (option_map (fun p => look (snd p) (vl_ad 0)))
+    (leaves_of (apart k 8 (oracle []) Cell e)).
+Example rank_only : cell_of (Some 1) read_x = [Some (Known (V0 "1"))] ∧
+  cell_of (Some 1) write_back = [Some (Known (vl_sh top))] ∧
+  cell_of (Some 2) write_back = [Some (Known (V0 "1"))].
 Proof. vm_compute. auto. Qed.
 
 (** ** The abstract denotation of an open term *)

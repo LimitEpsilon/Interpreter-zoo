@@ -11,6 +11,7 @@ The usual meaning of an open term is a function on closed environments.
 But a function is not data, so an analysis must first select a representation of it.
 A shadow is this representation, because it holds an unknown part as data.
 So linking is a computation on an open environment, an open state and an open trace, and its result can be open.
+Section~\ref{sec:resultfun} gives this argument in detail.
 
 The directory \rocq{analysis/} holds the definitions and the proofs.
 Table~\ref{tab:rocq-framework} gives the Rocq names.
@@ -33,6 +34,111 @@ Table~\ref{tab:rocq-framework} gives the Rocq names.
   \caption{The statements about modular analyses and their Rocq names.}
   \label{tab:rocq-framework}
 \end{table}
+
+\subsection{The Result Function}\label{sec:resultfun}
+
+A reader can ask why the function on closed inputs is not sufficient as the semantics of an open term.
+This section gives the relation between this function, the denotation and linking.
+
+\begin{defini}[Result function]\label{def:resultfun}
+  The \emph{result function} $\resf{e}$ of a term $e$ is a partial function from an environment and a state to an outcome of the interpreter.
+  It has $\resf{e}(\rho,\mu)=o$ when $\evalf{N}(e,\rho,\mu)=o$ for some $N$.
+\end{defini}
+
+More fuel keeps an outcome, so $\resf{e}(\rho,\mu)$ is at most 1 outcome.
+The state $\mu$ can hold the answers of the yields.
+So by Lemma~\ref{lem:feed}, the result function of a thread also gives its run in a schedule.
+
+The first paper says that a shadow semantics is a function in the form of data.
+Definition~\ref{def:standsfor} gives this function.
+A world $W=(\rho,\mu)$ is an environment and a state, and a shadow stands for at most 1 value in $W$, up to the lift.
+
+\begin{defini}[Function of an open object]\label{def:openfun}
+  Let $X$ be a computation, a shadow, a value, an environment or a state.
+  The \emph{function} of $X$ is the partial function with $\funf{X}(W)=Y$ when $X\stands{W}Y$.
+  Let $t$ be a chain of traces with 1 trace $t_n$ for each fuel $n$.
+  Its function has $\funf{t}(W)=o$ in 2 cases:
+  \begin{itemize}
+    \item $o=\doneo{u,\mu'}$, and from some fuel $t_n$ has a result in $W$ that stands for $(u,\mu')$.
+    \item $o=\stopo{\mu'}$, and from some fuel $t_n$ stops at $\mu'$ in $W$.
+  \end{itemize}
+\end{defini}
+
+The rules of Definition~\ref{def:standsfor} are then equations:
+\begin{alignat*}{2}
+  \funf{\InitE}(W)            & =W          & \qquad & \\
+  \funf{\ReadE(S,x)}(W)       & =\rho(x)    & \qquad & \text{where }\funf{S}(W)=\rho \\
+  \funf{\CallE(S,v\,|\,m)}(W) & =(u',\mu')  & \qquad & \text{where }\funf{S}(W)=\langle\lambda x.e,\rho\rangle\text{, }\funf{v}(W)=u\text{, }\funf{m}(W)=\mu \\
+                             &             & \qquad & \text{and }\resf{e}((x,u)\cons\rho,\mu)=\doneo{u',\mu'}
+\end{alignat*}
+So $\InitE$ is the identity function, and each other shadow is a composition.
+
+\begin{cor}[Linking and composition]\label{cor:compose}
+  Let $W$, $\rho$ and $\mu$ be locally closed.
+  \begin{enumerate}
+    \item $\funf{\sembracket{e}}(\rho,\mu)=\resf{e}(\rho,\mu)$.
+    \item Let $\funf{\sigma}(W)=\rho$ and $\funf{m}(W)=\mu$, and let $t_n=\runb{n}(\sigma,m,\sembracket{e})$.
+          Then $\funf{t}(W)=\resf{e}(\rho,\mu)$.
+    \item Let $\sigma=\lift{\rho}$ and $m=\lift{\mu}$.
+          Then the outcome of $t$ without unknowns is $\resf{e}(\rho,\mu)$.
+  \end{enumerate}
+  In each statement, the 2 sides are defined for the same inputs.
+\end{cor}
+\begin{proof}
+  \step{r1}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ By step $\langle1\rangle3$ of the proof of Theorem~\ref{thm:fwd-state}, and by Corollary~\ref{cor:den-state}.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{r1}, Theorem~\ref{thm:outcome} for statement 2, and Corollary~\ref{cor:outcome} for statement 3.
+  \end{proof}
+\end{proof}
+
+In Rocq, the statements are \rocq{forward}, \rocq{denote\_adequate}, \rocq{adequacy\_fwd}, \rocq{adequacy\_bwd} and \rocq{adequacy} of \rocq{state/}.
+
+Let $F(W)=(\funf{\sigma}(W),\funf{m}(W))$.
+By statement 2, the function of the linked trace is the composition $\resf{e}\circ F$, for each $W$ that $F$ accepts.
+By statement 3, linking is the application of $\resf{e}$ when there is no unknown.
+2 linkings agree with 1 linking, as a composition is associative.
+
+$F$ does not accept $W$ when a part of $\sigma$ or $m$ stands for no value in $W$.
+Linking can have a result there, when $e$ does not use this part.
+For example, $\sigma$ can bind $y$ to the shadow of a variable that $W$ does not have.
+
+\paragraph{Analyses of the result function.}
+By statement 1, the denotation gives the result function.
+So each abstraction of the result function is also an abstraction of the shadow semantics.
+These are examples:
+\begin{itemize}
+  \item an interface and a type of the result (Section~\ref{sec:methods}),
+  \item a relation between the inputs and the result \citep{Montagu20},
+  \item the function on abstract facts that summarizes a procedure \citep{SharirPnueli81}.
+\end{itemize}
+The proof for such an analysis can use only the interpreter.
+Then its linking is an abstraction of the composition, and it needs no shadow.
+
+\paragraph{The use of the data.}
+The composition $\resf{e}\circ F$ is a definition and not a computation, because $\resf{e}$ is a function on an infinite set.
+So an analysis needs a representation of result functions, and a composition for this representation.
+The call of an unknown function is the difficult case.
+The result of $f\:x$ is the result of the function $\rho(f)$ at the value $\rho(x)$ in the state $\mu$.
+A representation loses this result when it cannot name the 3 parts.
+The shadow $\CallE(S,v\,|\,m)$ is a name for them.
+
+The shadow semantics thus gives a representation that loses nothing, and a linking that computes on it.
+The linking has 1 equation for each form of a shadow.
+An analysis can change the domain and keep the form of these equations.
+
+\paragraph{Analyses of the data.}
+2 terms with the same result function can have different denotations, and an analysis can use the difference.
+The bound of Section~\ref{sec:bound} is an example, because the rank is a property of a shadow and not of its function.
+Example~\ref{ex:samefun} gives 2 terms that have the same result function and different abstract results.
+So this analysis is an abstraction of the shadow semantics, but it is not an abstraction of the result function.
+
+This fact is also a cost.
+The analysis can lose more for 1 of 2 terms with the same result function.
+An analysis with program points has the same property.
 
 \subsection{A Sound Analysis}
 

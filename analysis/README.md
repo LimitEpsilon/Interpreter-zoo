@@ -38,7 +38,7 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `SimplifyExamples.v` | a library with a local call, before and after the simplification |
 | `Top.v` | the top value, the rank of a shadow, and the abstract linking on the domain of `state/` |
 | `Bound.v` | the analysis with a bound on the rank of shadows, as an instance |
-| `BoundExamples.v` | programs with separate parts, for the bounds 0 to 3 |
+| `BoundExamples.v` | programs with separate parts, for the bounds 0 to 3, and 2 terms with the same outcomes |
 | `Valuation.v` | answers to the questions about shadows, before and after linking |
 | `Cases.v` | the analysis with cases, as an instance, and assumptions about aliases |
 | `TypeState.v` | the type-state analysis: summaries, linking, a swap and a yield |

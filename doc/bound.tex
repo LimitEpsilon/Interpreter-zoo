@@ -24,6 +24,7 @@ Table~\ref{tab:rocq-bound} gives the Rocq names.
     Lemma~\ref{lem:topread} (reads of cells)           & \rocq{acmp\_co}, \rocq{look\_co}                              \\
     Lemma~\ref{lem:abovelink} (linking)                & \rocq{link\_all}, \rocq{link\_tr\_co}, \rocq{linkb\_t\_co}    \\
     Theorem~\ref{thm:bound} (soundness)                & \rocq{link\_k\_ok}, \rocq{bounded\_ok}, \rocq{bounded\_result} \\
+    Example~\ref{ex:samefun} (1 result function)       & \rocq{same\_result}, \rocq{rank\_only}                       \\
     Table~\ref{tab:bound} (examples)                   & \rocq{tag\_ok}, \rocq{call\_ok}, \rocq{swap\_ok}, \rocq{writer\_ok}, \rocq{size\_ok}
   \end{tabular}
   \caption{The statements about the bound and their Rocq names.}
@@ -211,6 +212,22 @@ The last client is a function that calls itself.
 In its body, the call for the rest of the list has the rank 3.
 With the bound 2, this call is $\top$ in the denotation of the body, so the linking finds only the first constructor.
 With the bound 3, the linking finds each constructor.
+
+\begin{example}[ (2 terms with 1 result function)]\label{ex:samefun}
+  Let $e$ be the term $\synget{x}$, and let $e'$ be the term $\synput{x}{\synget{x}}$.
+  The write of $e'$ gives the cell the value that it has.
+  So $\resf{e}=\resf{e'}$ (Definition~\ref{def:resultfun}).
+
+  Let $X=\ReadE(\selval[.]{\InitE},x)$.
+  The state of the leaf of $\den{e}{n}$ is $m_\ast$, and the state of the leaf of $\den{e'}{n}$ is $\memput{m_\ast}{X}{\DerefSE(m_\ast,X)}$.
+  The rank of $\DerefSE(m_\ast,X)$ is 2.
+  With the bound 1, the second state becomes $\memput{m_\ast}{X}{\top}$.
+
+  Link the 2 terms with a module that binds $x$ to a cell with the value 1.
+  With the bound 1, the cell then has the value 1 for $e$ and $\top$ for $e'$.
+  With the bound 2, it also has the value 1 for $e'$.
+  So the analysis with the bound 1 is not a function of the result function.
+\end{example}
 
 \subsection{The 2 Ends and the Limits}
 

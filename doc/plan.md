@@ -6,9 +6,9 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 [../state/glossary.md](../state/glossary.md). The section "Terms of the plan" adds some. The
 references are at the end.
 
-Steps 1, 2, 4, and 6 to 11 are done. The author decided to skip step 3, because it adds
+Steps 1, 2 and 4 to 11 are done. The author decided to skip step 3, because it adds
 nothing fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each
-method has an instance in Rocq. The next work is step 5, that is document work.
+method has an instance in Rocq. The section "Decisions for the author" has the open questions.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -347,40 +347,33 @@ interpreter of `Resume.v` always agreed.
 
 # Part B. The analyses
 
-## Step 5. The shadow semantics and the result function
+## Step 5. The shadow semantics and the result function (done)
 
 The ordinary denotational semantics gives an open term its result function. A reader will ask
-why the result function is not the standard semantics. The answer is linking, and it has 3 parts:
+why the result function is not the standard semantics. Section 4.1 of the document has the answer:
 
-- The key definition of a modular analysis is a sound abstraction of linking. The parts of a
-  program are open, so linking must apply to open terms.
-- 2 result functions combine by composition, also for open terms. The relations of [MJ20] do this,
-  and they are the start of a modular analysis. But a function is not data, so an analysis must
-  first select a representation. A shadow is a representation that holds an unknown part as data.
-  So linking is a computation, with open inputs and an open result.
-- An analysis abstracts data. So the abstract linking is a function on abstract shadows, and an
-  analysis derives it from the exact linking.
+- **Linking computes a composition.** A shadow is a function in the form of data, as in the first
+  paper. The denotation of a term has the result function as its function. The function of a linked
+  trace is the composition of the 2 functions. These facts are adequacy with other words.
+- **Each abstraction of the result function is an abstraction of the shadow semantics.** Examples
+  are types, the relations of [MJ20] and the summaries of [SP81]. Such an analysis can use only the
+  interpreter in its proof, and its linking abstracts the composition.
+- **The data has a use.** A composition of functions is not a computation, so an analysis needs a
+  representation. The call of an unknown function needs a name for the function, the argument and
+  the state. A call shadow is this name.
+- **The converse is false.** The bound of step 8 is an abstraction of the shadow semantics. But it
+  is not a function of the result function. The terms `!x` and `x := !x` have the same result
+  function. With the bound 1, the content of the cell stays only for the first term.
 
-The first paper already reads a shadow as a function, see step 1. Step 6 gives the same answer in
-the form of an algebra. The shadow semantics is the free instance of the semantic operations.
+2 statements need care:
 
-A function summary [SP81] is an abstraction of the result function. Thus it is also an
-abstraction of the shadow semantics.
+- "Linking applies to open terms" is not alone the reason for shadows. The composition of result
+  functions also applies to open terms.
+- An analysis that uses only the interpreter can have a definition of `link♯`. It is an abstraction
+  of the composition.
 
-Work (document only):
-
-- State the result function with the interpreter.
-- State adequacy as an application. That is, linking applies the denotation to an environment and
-  a state.
-- Give 1 abstraction that is simple on traces and has no direct definition on the result
-  function. The analysis of step 8 is a candidate.
-
-An analysis can relate its abstract values directly to the values of the interpreter in each
-environment and state. Then the proof of `eval♯` does not use shadows. This is not an objection to
-the claim. Such an analysis has no definition of `link♯`, so it cannot link 2 abstract results.
-
-Done when: the document has the statement and the argument. No Rocq work is necessary, because
-adequacy holds for each closed environment and each state.
+The example of the bound is in Rocq (`same_result` and `rank_only` in `BoundExamples.v`). The other
+facts need no proof, because adequacy holds for each closed environment and each state.
 
 ## Step 6. The framework (done)
 
@@ -800,10 +793,8 @@ no domain for numbers, and there is no experiment with real programs.
 
 ## Order of the work
 
-The steps are in the order of the work, with these exceptions:
-
-- Step 5 is document work. It can start at any time.
-- Step 7 needs step 3 only for the analyses of control flow.
+The steps are in the order of the work, with 1 exception. Step 7 needs step 3 only for the
+analyses of control flow.
 
 ## Decisions for the author
 

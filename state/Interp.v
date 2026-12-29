@@ -449,6 +449,13 @@ Proof. revert i. induction l; intros [|i]; simpl; auto. f_equal; auto. Qed.
 (** A write after a replacement. *)
 Lemma rsu_upd g μ k v : rsu_st g (rupd μ k v) = rupd (rsu_st g μ) k (rsu g 0 v).
 Proof. destruct μ. unfold rupd. simpl. rewrite upd_map. reflexivity. Qed.
+(** A write of the value that the cell already has does not change the state. *)
+Lemma rupd_same μ k v : nth_error (cells μ) k = Some v → rupd μ k v = μ.
+Proof.
+  destruct μ as [vs n ω fs m]. unfold rupd. simpl. intros E. f_equal. revert k E.
+  induction vs as [|w vs IH]; intros [|k] E; simpl in *; try discriminate; [congruence|].
+  now rewrite IH.
+Qed.
 
 (** The outcome [o'] of a run after the replacement [h] of names. A renaming
     keeps a run without a result. The state of a stopped thread can have the

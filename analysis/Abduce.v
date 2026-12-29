@@ -713,14 +713,6 @@ Section world.
         + cbn beta. intros ρ0 [A1 A2] [B1 B2]. split; constructor; auto.
     Qed.
 
-    (** A write of the value that the cell already has does not change the state. *)
-    Lemma rupd_same i r : nth_error (cells μ) i = Some r → rupd μ i r = μ.
-    Proof.
-      intros N. destruct μ as [cs n ω fs m1]. unfold rupd.
-      cbn [cells cnt orc forks nx] in *.
-      f_equal. revert i N. induction cs as [|a cs IH]; intros [|i] N; simpl in *;
-        try discriminate; [congruence|]. now rewrite IH.
-    Qed.
     (** Each write of the start state [m] is true in the state [m1]. *)
     Lemma mt_st_ok m1 : sm m1 μ → ∀ m σ ρ, sn σ ρ → solves (mt_st add m m1 σ) ρ
       (fun ρ0 => Rm J (In0 ρ0) m μ ∧ co_st is_top eq m m).
@@ -766,7 +758,7 @@ Section world.
             rewrite <- (N1 i Sa) in N2. eauto.
         + intros ρ0 [A1 A2] (i & r & B1 & B2 & B3 & B4 & B5).
           split; [|constructor; auto; now apply co_sh].
-          rewrite <- (rupd_same i r B2) at 2. constructor; auto; [now constructor|].
+          rewrite <- (rupd_same μ i r B2) at 2. constructor; auto; [now constructor|].
           apply nth_error_Some. congruence.
     Qed.
   End search.
