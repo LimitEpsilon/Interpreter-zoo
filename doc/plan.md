@@ -637,7 +637,7 @@ The files are `Top.v`, `Bound.v` and `BoundExamples.v` in [../analysis/](../anal
 
 ## Step 9. An analysis of the store, and an analysis of threads (done)
 
-Each addition of Part A needs an analysis that uses it. Section 8 of [main.pdf](main.pdf) has 4
+Each addition of Part A needs an analysis that uses it. Section 8 of [main.pdf](main.pdf) has 5
 analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `ThreadExamples.v`.
 
 - **The store, with a split by conditions.** The type-state sketch is an instance. A summary is a
@@ -646,6 +646,9 @@ analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `
   assumption that `x` and `y` do not alias. The assumption removes cases, and linking checks it.
 - **The preconditions.** The conditions of the cases with a good result give a precondition of the
   term. For a call, the abstract linking gives the preconditions of the caller.
+- **The abduction of the first paper.** A summary can start from the inputs `Σ`, and the term must
+  run in the inputs `Σ₁`. The search `abduce` infers the inputs `Σ₀` to link with, such that the
+  linking of `Σ₀` into `Σ` covers `Σ₁`.
 - **The threads.** The analysis of 1 thread uses a set of actions of the other threads. The idea is
   from [M14]. For the author, this is the most valuable analysis of the paper. So it has a proof in
   Rocq.
@@ -660,6 +663,8 @@ analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `
   search. The preconditions are sufficient, and a test shows that none is missing (`pre_ok`,
   `pre_all`, `pre_exact`). The same theorems apply after a linking, so a caller needs no second
   method (`pre_link_ok`, `pre_link_all`).
+- Abduction is a match of `Σ` with `Σ₁`, and it needs no search for a frame (`abduce_ok`). `Σ₀` can
+  have a library and the fields of a cell.
 - The analysis of threads has a theorem about each finite schedule of the interpreter
   (`analyze_ok`).
 - The summary of a thread needs 1 analysis. The search for the actions only decides the conditions
@@ -693,10 +698,7 @@ analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `
 - Shared cells that hold addresses or functions. The analysis keeps only the kind of a constructor.
 - Threads that start threads.
 - Preconditions with inductive predicates, as in [CDOY09].
-- The abduction of the first paper. A summary can start from the inputs `Σ`, and the term must run
-  in the inputs `Σ₁`. Then the analysis must infer the inputs `Σ₀` to link with, such that the
-  linking of `Σ₀` into `Σ` covers `Σ₁`. The theorem `modular` gives the soundness for a known `Σ₀`.
-  The author decided to do this before step 10.
+- A theorem that abduction finds each solution, and abduction for start inputs with closures.
 
 # Part C. The comparison
 
@@ -800,8 +802,9 @@ The paper must give a position for each of these.
   - the use for analysis.
 - **Function summaries [SP81].** See step 5.
 - **Symbolic execution with opaque values [THV12].** It is the interface method of step 7.
-- **Heap analyses [CDOY09], [MRV12].** Step 9 finds preconditions, but not the frame of
-  [CDOY09]. Its conditions have no inductive predicate, and a shadow can be a function.
+- **Heap analyses [CDOY09], [MRV12].** Step 9 finds the missing part and the inputs
+  to link with, as [CDOY09] does. Its conditions have no inductive predicate, and a shadow can be a
+  function.
 
 ## Order of the work
 

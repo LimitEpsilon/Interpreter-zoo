@@ -2,7 +2,7 @@
 
 The store and the threads add 2 unknown facts to an open term.
 2 unknown addresses can be equal or different, and the other threads can write to each cell.
-This section derives 4 analyses for these facts from the soundness condition of linking.
+This section derives 5 analyses for these facts from the soundness condition of linking.
 \begin{enumerate}
   \item The type-state analysis splits a result into cases.
         Each case has conditions on the unknown values.
@@ -10,6 +10,8 @@ This section derives 4 analyses for these facts from the soundness condition of 
         Linking checks the assumption.
   \item The conditions of the cases give the preconditions of a term.
         For a call, linking gives the preconditions of the caller.
+  \item A summary can start from inputs that are not unknown.
+        A search finds the inputs to link with.
   \item A thread-modular analysis uses 1 summary for each thread.
         Each thread gives a set of actions to the other threads.
 \end{enumerate}
@@ -38,6 +40,10 @@ The analyses are in the directory \rocq{analysis/}, and Table~\ref{tab:rocq-stor
     Corollary~\ref{cor:prelink} (the caller)               & \rocq{pre\_link\_ok}, \rocq{pre\_link\_all}                          \\
     Theorem~\ref{thm:frame} (the frame)                    & \rocq{apart\_of}, \rocq{frame\_ok}                                   \\
     Example~\ref{ex:pre} (preconditions)                   & \rocq{pre\_oc\_ok}, \rocq{pre\_link\_oc}, \rocq{frame\_swap}         \\
+    Definition~\ref{def:abduce} (abduction)                & \rocq{path}, \rocq{content}, \rocq{mt\_vl}, \rocq{mt\_st}, \rocq{abduce} \\
+    Theorem~\ref{thm:abduce} (abduction)                   & \rocq{R\_exact}, \rocq{abduce\_covers}, \rocq{abduce\_ok}            \\
+    Corollary~\ref{cor:abducepre} (conditions for callers) & \rocq{abduce\_pre}, \rocq{abduce\_pre\_ok}                           \\
+    Example~\ref{ex:abduce} (abduction)                    & \rocq{abduce\_oc}, \rocq{abduce\_h}, \rocq{head\_link}               \\
     Definition~\ref{def:demands} (cases of demands)        & \rocq{dmd}, \rocq{cdem}, \rocq{gds}, \rocq{link\_s}                  \\
     Theorem~\ref{thm:demands} (soundness of the demands)   & \rocq{link\_tr\_dmd}, \rocq{link\_s\_ok}, \rocq{stops\_ops}, \rocq{stops\_result} \\
     Definition~\ref{def:action} (action)                   & \rocq{kind}, \rocq{store}, \rocq{act}, \rocq{apply}, \rocq{reach}    \\
@@ -462,13 +468,6 @@ Linking removes each condition that the caller satisfies, and the other conditio
 A list of cases is a disjunction, so 1 term can have more than 1 precondition.
 The conditions have no inductive predicate, so there is no precondition such as ``$x$ is a list''.
 
-\paragraph{Bi-abduction is a different problem.}
-Each summary of this section starts from the unknown inputs.
-The first paper says that the linking of such a summary needs no inference.
-Its abduction is about a summary that starts from other inputs $\Sigma$, when the term must run in the inputs $\Sigma_1$.
-Then the analysis must infer the inputs $\Sigma_0$ such that the linking of $\Sigma_0$ into $\Sigma$ covers $\Sigma_1$.
-This section does not infer $\Sigma_0$.
-
 \begin{thm}[The frame]\label{thm:frame}
   Let $\Abs{m}$ be a history from $\selmem[.]{\InitE}$ that has only allocations, writes, choices and starts of threads.
   Let $K$ be true in $W=(\rho,\mu)$, and let $a$ stand for a cell $i$ of $\mu$.
@@ -495,6 +494,142 @@ This section does not infer $\Sigma_0$.
   If the caller gives $x$ to $y$, then the precondition is $\varnothing$.
 
   The swap of $x$ and $y$ keeps each cell $z$ with $Z\neq X$ and $Z\neq Y$.
+\end{example}
+
+\subsection{The Inputs to Link With}\label{sec:abduce}
+
+Each summary up to this point starts from the unknown inputs $\InitE$.
+A summary can also start from other inputs $\Sigma=(\sigma,m)$.
+For example, $m$ can say that the object $y$ is open.
+Then the summary does not have the cases in which $y$ is not open.
+
+Let a term $e$ have a summary from $\Sigma$, and let a caller run $e$ in the inputs $\Sigma_1$.
+The first paper gives the condition for the use of the summary:
+\[
+  \eval(e,\Sigma_1)\subseteq\Sigma_0\semlink\eval(e,\Sigma)\quad\text{if }\Sigma_1\subseteq\Sigma_0\semlink\Sigma
+\]
+Theorem~\ref{thm:modular} proves this for a known $\Sigma_0$.
+\emph{Abduction} finds $\Sigma_0$ from $\Sigma$ and $\Sigma_1$.
+So abduction finds what to link with.
+
+\paragraph{The search is a match.}
+The shadows of $\Sigma$ are about the start $\InitE$ of the summary, and $\Sigma_0$ is the answer of this $\InitE$.
+So the names in $\Sigma$ are the unknowns of a match of $\Sigma$ with $\Sigma_1$.
+Such a name can be a variable of the term, the field of a cell, or the environment of a library.
+
+\paragraph{The search needs no frame.}
+In separation logic, the frame has the cells that the precondition does not have.
+Here $m$ is a history of writes that starts at $\selmem[.]{\InitE}$, and a write tells that the cell has this value.
+A write of the value that a cell already has does not change the state.
+So the state of $\Sigma_0$ is the full state of $\Sigma_1$, when $\Sigma_1$ has the value of each write in $m$.
+
+\begin{defini}[Abduction]\label{def:abduce}
+  Let $\Sigma=(\sigma,m)$ be the inputs of the summary, and let $\Sigma_1=(\Abs\sigma_1,\Abs{m}_1)$ be the inputs of the caller.
+  A solution is a pair $(M,\sigma_0)$ of missing conditions and an environment.
+  The search has these steps.
+  \begin{enumerate}
+    \item If $\sigma$ is $\selctx[.]{\InitE}$, then $\sigma_0$ is $\Abs\sigma_1$, and the search adds no name to it.
+          In the other case, $\sigma_0$ starts as the empty environment, and the search matches $\sigma$ with $\Abs\sigma_1$.
+    \item For each write of $p$ to $a$ in $m$, the search finds the address of $a$ from $\sigma_0$.
+          Then it matches $p$ with the content of this cell in $\Abs{m}_1$.
+          An unknown comparison of addresses gives 2 solutions, and each solution has its condition in $M$.
+    \item A match of a name that has no value in $\sigma_0$ adds the name with the value of the caller to $\sigma_0$.
+          A match of a name that has a value needs the same value.
+          For 2 unknown addresses, $M$ gets the condition that they are equal.
+    \item A match of a constructor needs the same constructor, and it matches the fields.
+          If the value of the caller is a shadow, then $M$ gets the condition that this shadow has the constructor.
+  \end{enumerate}
+  In each other case, the search has no solution.
+\end{defini}
+
+\begin{thm}[Abduction]\label{thm:abduce}
+  Let $(M,\sigma_0)$ be a solution for $\Sigma$ and $\Sigma_1$.
+  Let $\Sigma_1$ be above inputs that stand for $\rho$ and $\mu$ in the world $W$, and let each condition of $M$ be true in $W$.
+  \begin{enumerate}
+    \item For some $\rho_0$, the environment $\sigma_0$ is above an environment that stands for $\rho_0$ in $W$.
+          In the world $(\rho_0,\mu)$, the inputs $\Sigma$ stand for $\rho$ and $\mu$.
+    \item $(\sigma_0,\Abs{m}_1)\lk{N}^{\top}(\Sigma\lk{N}^{\top}\Abs{\sembracket{e}})$ describes the outcome of $e$ in $\rho$ and $\mu$, in the world $W$.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{ab1}{A value without a closure and without $\top$ stands for at most 1 value in $W$.}
+  \begin{proof}
+    \pf\ By induction on the derivation of ``stands for''.
+    2 terms can have the same denotation, so this is false for a closure.
+  \end{proof}
+  \step{ab2}{\assume{The search matches $p$ with $\Abs{v}$, and $\Abs{v}$ is above a value that stands for $r$ in $W$.}
+    \prove{$p$ stands for $r$ in the world $(\rho_0,\mu)$, for each $\rho_0$ with the bindings of the solution.}}
+  \begin{proof}
+    \pf\ By induction on $p$.
+    For a name without a value, the search adds a binding with the value $r$.
+    For a name with a value, the 2 values are equal by \stepref{ab1} or by the condition in $M$.
+    For a constructor, $r$ has this constructor, or the condition in $M$ says so.
+    The search only adds bindings for names without a value, so it keeps the earlier matches.
+  \end{proof}
+  \step{ab3}{The history $m$ stands for $\mu$ in the world $(\rho_0,\mu)$.}
+  \begin{proof}
+    \pf\ By induction on $m$.
+    The start $\selmem[.]{\InitE}$ stands for $\mu$.
+    By \stepref{ab2}, a write in $m$ writes the value that the cell has in $\mu$.
+    So the state after the write is $\mu$.
+  \end{proof}
+  \step{ab4}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ By \stepref{ab2} for $\sigma$, and by \stepref{ab3}.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ Statement 2 follows from \stepref{ab4} and Theorem~\ref{thm:modular}.
+  \end{proof}
+\end{proof}
+
+The proof is about the solutions only.
+No theorem tells that the search finds each solution.
+The search has no solution when $\Sigma$ has a closure or the result of an unknown call.
+
+\begin{cor}[The conditions for the callers]\label{cor:abducepre}
+  Let $(M,\sigma_0)$ be a solution, and let $K$ be a precondition of $P$ for the linked summary of Theorem~\ref{thm:abduce}.
+  If the conditions of $M$ and $K$ are true in $W$, then each result of $e$ in $\rho$ and $\mu$ is in $P$.
+\end{cor}
+\begin{proof}
+  \pf\ By Theorem~\ref{thm:abduce} and statement 1 of Theorem~\ref{thm:pre}.
+\end{proof}
+
+\paragraph{The relation to separation logic.}
+Bi-abduction solves $M*Q_1\vdash P_2*F$ for a caller with the state $Q_1$ and a callee with the precondition $P_2$.
+The parts correspond in this way:
+\begin{center}
+  \small
+  \begin{tabular}{ll}
+    Bi-abduction                 & Abduction of this section                                    \\
+    \hline
+    $P_2$, the precondition      & $\Sigma$, the inputs of the summary                          \\
+    $Q_1$, the state             & $\Sigma_1$, the inputs of the caller                         \\
+    $M$, the missing part        & $M$, the missing conditions                                  \\
+    $F$, the frame               & $\Sigma_0$, the inputs to link with                          \\
+    the separation $*$           & linking                                                      \\
+    the frame rule               & Theorem~\ref{thm:modular}
+  \end{tabular}
+\end{center}
+There are 2 differences.
+$\Sigma_0$ also has the cells of $\Sigma$, because a second write of the same value has no effect.
+$\Sigma_0$ also has values for the names, and such a value can be a function or a module.
+
+\begin{example}[ (Abduction)]\label{ex:abduce}
+  Let a summary of $\mathtt{open}\:x;\mathtt{close}\:y$ start from $\selctx[.]{\InitE}$ and ${*X}=\mathtt{init}$, ${*Y}=\mathtt{opened}$.
+  Let a caller allocate $x$ in the type-state $\mathtt{init}$, and let its $y$ be unknown.
+  The search has 1 solution, with the missing conditions $\{Y\neq\newat{0}(\selmem[.]{\InitE}),\;{*Y}=\mathtt{opened}\}$.
+  If the caller gives $x$ to $y$, then there is no solution, because 1 cell cannot have 2 type-states.
+
+  Let a summary of a function on lists start from this environment and this state:
+  \[
+    \mathtt{p}\mapsto P,\;\selctx{\ReadE(\InitE,\mathtt{lib})}\qquad{*P}=\mathtt{node}(V,Z)
+  \]
+  The function calls $\mathtt{f}$ on the first field of the cell, and the summary does not know $\mathtt{f}$.
+  A caller has a list with 1 cell and a library with $\mathtt{f}$.
+  The search finds values for the names $\mathtt{p}$, $\mathtt{lib}$, $\mathtt{v}$ and $\mathtt{z}$.
+  The value of $\mathtt{lib}$ is the environment of the library, and the values of $\mathtt{v}$ and $\mathtt{z}$ come from the cell.
+  Then linking runs $\mathtt{f}$, and the result is the same as the result of an analysis of the function in the inputs of the caller.
 \end{example}
 
 \subsection{The Demands of a Term}\label{sec:demands}

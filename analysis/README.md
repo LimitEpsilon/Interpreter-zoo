@@ -44,6 +44,8 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `TypeState.v` | the type-state analysis: summaries, linking, a swap and a yield |
 | `Precond.v` | preconditions from the cases, for a term and for a caller, and the frame |
 | `PrecondExamples.v` | the preconditions of `open x; close y` |
+| `Abduce.v` | the search for the inputs to link with, for a summary with other start inputs |
+| `AbduceExamples.v` | the search for 2 objects, and for a list cell with a library |
 | `Stops.v` | the analysis with cases and demands, as an instance |
 | `Interfere.v` | the analysis of threads: actions, the check, and the theorem for each schedule |
 | `ThreadExamples.v` | threads with a lock, and the same threads with errors |
@@ -204,9 +206,6 @@ the semantics cannot compare, or about a shadow. For a call, the abstract linkin
 conditions that the caller satisfies. The other conditions are the preconditions of the caller
 (`pre_link`). A cell that is apart from each write keeps its value.
 
-This is not the abduction of the first paper. That abduction infers the inputs to link with, for a
-summary that does not start from the unknown inputs. The analysis here does not infer them.
-
 These are the main theorems:
 
 - `pre_ok`, `pre_link_ok`: each precondition is sufficient.
@@ -216,6 +215,29 @@ These are the main theorems:
 - `frame_ok`: a cell that is apart from each write keeps its value.
 
 In `pre_oc`, the 5 cases of `open x; close y` with the result `closed` become 2 preconditions.
+
+## Inputs to link with
+
+A summary can start from inputs that are not unknown. For example, the start state can say that a
+file is open. A caller runs the term in its own inputs. The search `abduce` finds the inputs to link
+with. Their linking into the start inputs of the summary covers the inputs of the caller. This is
+the abduction of the first paper.
+
+- The names in the start inputs are the unknowns of a match with the inputs of the caller. A name
+  can stand for a value, for the field of a cell, or for the environment of a library.
+- The state to link with is the full state of the caller. A write in the start state tells that the
+  cell has this value, and a second write of the same value has no effect.
+- A solution can have missing conditions. The caller must ask them from its own callers
+  (`abduce_pre`).
+
+These are the main theorems:
+
+- `abduce_covers`: the linking of a solution covers the inputs of the caller.
+- `abduce_ok`: the linked summary is sound for the caller.
+- `abduce_pre_ok`: the conditions for the callers of the caller are sufficient.
+
+No theorem tells that the search finds each solution. The search has no solution when the start
+inputs have a closure or the result of an unknown call.
 
 ## Threads
 

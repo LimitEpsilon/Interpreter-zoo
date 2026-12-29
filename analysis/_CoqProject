@@ -33,6 +33,8 @@ Cases.v
 TypeState.v
 Precond.v
 PrecondExamples.v
+Abduce.v
+AbduceExamples.v
 Stops.v
 Interfere.v
 ThreadExamples.v

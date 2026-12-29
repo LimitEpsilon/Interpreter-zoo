@@ -150,6 +150,13 @@ satisfies together.
 
 **precondition**: a list of conditions that suffices for a property of the result (`pre`).
 
+**abduction**: the search for the inputs to link with (`abduce`). A summary has its own start
+inputs, and the caller has other inputs.
+
+**missing condition**: a condition of a solution that the inputs of the caller do not decide.
+
+**solution**: the missing conditions and the environment that abduction finds.
+
 **apart**: the conditions of a case show that a cell has a different address than each write
 (`apart_of`). The term does not change such a cell.
 
