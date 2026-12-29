@@ -1,0 +1,246 @@
+\section{Related Work}\label{sec:related}
+
+This section compares the shadow semantics and its analyses with other work.
+It has 5 topics:
+\begin{enumerate}
+  \item the linking of open parts,
+  \item the semantics of open terms,
+  \item the semantics of threads,
+  \item separate analyses,
+  \item analyses of threads.
+\end{enumerate}
+The last part collects the ideas that this text takes from other work, and its additions.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{>{\raggedright}p{0.23\textwidth}ccc>{\raggedright}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.15\textwidth}}
+    Work                                & Functions & Store & Threads & Composition of open parts                         & Use                   \\
+    \hline
+    \citet{Codish93}, logic programs    & no                  & no    & no      & composition of the abstract meanings              & analysis              \\
+    \citet{Khan26}                      & yes                 & no    & no      & application of a function to its imports          & compilation           \\
+    \citet{Montagu20}                   & yes                 & no    & no      & composition of relations                          & analysis              \\
+    \citet{Lin20}                       & yes                 & yes   & no      & a library trace and a client trace that match     & bounded verification  \\
+    \citet{Dvir22}                      & yes                 & yes   & yes     & composition of sets of traces with concrete stores & compiler transformations \\
+    \citet{Din24}                       & no                  & yes   & yes     & the code of the rest, in a concrete state         & program logic         \\
+    \citet{Sinha10}                     & no                  & yes   & yes     & reads and writes of all threads of a program      & bounded verification  \\
+    this text                           & yes                 & yes   & yes     & linking of denotations with unknowns              & analysis
+  \end{tabular}
+  \caption{The nearest works. The column ``Functions'' is about functions as values.}
+  \label{tab:related}
+\end{table}
+
+\subsection{The Linking of Open Parts}
+
+\paragraph{Linking for compilation.}
+\citet{Cardelli97} defines linking as an operation on fragments.
+A fragment is an open term with a type environment, and linking is a substitution.
+The theorems say that linking keeps the types.
+The fragments cannot be recursive modules.
+
+\citet{Khan26} make linking a term of a typed language with environments as values.
+A compiled module is a closed function, and its parameter is the environment of its imports.
+Linking applies this function.
+So the compilation of a linked program is the linking of the compiled parts.
+The language has recursive functions and no store.
+A module without its imports is a function that does not run.
+In the shadow semantics, an open module has a denotation that already has the result of each known operation.
+
+DimSum \citep{Sammler23} links modules of different languages.
+Its modules communicate with events, and each language has a linking operator.
+Its languages have no closures and no threads, and its use is verification.
+The first paper names this work as a model for an analysis of 2 languages.
+
+\paragraph{Logic programs.}
+The main idea of Section~\ref{sec:framework} has an earlier form for logic programs.
+\citet{Bossi94} give an open logic program a set of clauses as its meaning.
+This meaning is compositional for the union of programs.
+\citet{Codish93} analyze the modules of a logic program with an abstraction of a compositional semantics.
+There the abstract meaning of a module is its analysis.
+The composition of the abstract meanings is the composition of the analyses.
+
+So the idea that an analysis abstracts the composition is not new.
+A call of an open predicate stays in a clause, as an unknown call stays in a shadow.
+This text defines an exact linking for a language with functions as values, recursive modules, a store and threads.
+
+\subsection{The Semantics of Open Terms}
+
+\paragraph{Relations.}
+The usual meaning of an open term is a function from an environment to a result.
+\citet{Montagu20} use the relation between the environment and the result.
+Their denotation of an untyped functional language is sound and complete, and it is the start of a modular analysis.
+The relation of a binding is the composition of the relations of its 2 parts, and both parts can have free variables.
+So a composition of open terms does not need shadows.
+
+The difference is the form of the composition.
+A relation is a set, and an analysis must select a representation of this set.
+In their analysis, the call of an unknown function with an unknown argument gives $\top$.
+They name this case as the main limit.
+A shadow is a representation of the unknown part.
+Linking computes on it, and the call keeps its function, its argument and its state.
+
+\paragraph{Game semantics.}
+Game semantics gives a meaning to an open program with functions and a store.
+The meaning is a set of traces, and a trace has the calls and the returns between the program and its context.
+\citet{Laird07} and \citet{Jaber21} define such traces from the operational semantics.
+An unknown function is a name there.
+\citet{Lin20} add symbolic numbers, and they verify a library for each possible client.
+They bound the depth of the calls.
+
+3 points are different:
+\begin{itemize}
+  \item A trace has a move for each action of the context.
+        A context can call a function of the library again during an unknown call, and this gives more traces.
+        The shadow $\CallE$ holds the state and the argument as data, and linking runs the unknown function later.
+  \item Their composition theorem is about a library and a client that together are a closed program.
+        Linking also has a result when unknowns remain.
+  \item They say that an abstract interpretation of these traces is not a simple extension.
+        Here each analysis abstracts linking.
+\end{itemize}
+Game semantics also has a property that the shadow semantics does not have.
+In the models of \citet{Jaber21}, 2 terms have the same traces exactly when no context separates them.
+The denotations of $\synput{x}{1};\synput{x}{1}$ and $\synput{x}{1}$ are different here, because a state is a history.
+
+\paragraph{Partial evaluation.}
+A shadow is a \emph{neutral term}, that is an operation that waits for an unknown value.
+A denotation is then the residual program of an evaluator with an unknown environment.
+\citet{Da96} gets residual programs from the values of an evaluator.
+\citet{Filinski05} give a denotational account for the untyped $\lambda$-calculus without a store.
+The shadow semantics takes this form.
+It adds linking as a function on denotations, the fact about 2 linkings, recursive modules and an unknown state.
+
+\paragraph{Interaction trees.}
+An interaction tree \citep{Xia20} is a program with events, and a handler gives the answers.
+The rest of the program after an event is a function of the host language, and the tree is coinductive.
+2 variants also have effects with programs as arguments:
+\begin{itemize}
+  \item \citet{Frumin24} use a type theory with guarded recursion.
+  \item \citet{Ayyam25} use an inductive type for these effects.
+\end{itemize}
+In the shadow semantics, the answer of an unknown call is a value, and the rest of the program continues with this value.
+So no part of a trace is a function of an answer, and an analysis can abstract each node.
+The body of a closure is a chain with 1 trace for each fuel.
+
+\subsection{The Semantics of Threads}
+
+\paragraph{Transition traces.}
+\citet{Brookes96} gives a thread the lists of the pairs of stores between 2 switches.
+2 works extend this form to functions as values:
+\begin{itemize}
+  \item \citet{Benton16} have recursion and new cells, and a cell cannot hold a function.
+  \item \citet{Dvir22} have no recursion. \citet{Dvir25} have the same limit, for a weaker memory model.
+\end{itemize}
+So a denotational semantics with functions, a store and threads is not new.
+There a trace has concrete stores, and the denotation of a thread is a set with a trace for each possible store.
+Here 1 shadow stands for each store that the other threads can give.
+A cell can hold a function, and a binding can be recursive.
+
+\paragraph{An unknown store after a switch.}
+\citet{Kamburjan19} gives a method a set of symbolic traces for active objects.
+After a suspension, the rest of the method runs in a fresh symbolic heap.
+So the idea of an unknown store after a yield is not from this text.
+The global level there is an operational semantics, and the language has no functions as values.
+Section~\ref{sec:lagc} compares the shadow semantics with LAGC semantics \citep{Din24}.
+
+\paragraph{Cooperative threads.}
+\citet{Abadi10} give a denotational semantics to threads with $\synyield$, for a language without functions as values and without references.
+They also say that code with preemption is code with a yield at each point.
+The translation of Section~\ref{sec:preempt} has this idea, and Theorem~\ref{thm:preempt} proves 1 direction of it for the language here.
+
+\subsection{Separate Analyses}
+
+\paragraph{The 4 methods.}
+Section~\ref{sec:methods} derives an instance of each method of \citet{Cousot02}.
+It also gives the differences from the analyses of \citet{TaJo94}, \citet{Banerjee03}, \citet{ToVan12} and \citet{Flanagan99}.
+\citet{Nguyen18} extend contracts as values to a language with a store.
+After the call of an unknown function, their analysis also runs each closure that this function can have.
+Here the call shadow keeps the state, and linking runs these closures when the function is known.
+
+\paragraph{Function summaries.}
+In the functional method of \citet{SharirPnueli81}, the summary of a procedure is a function on the facts of the analysis.
+The procedures are not values, so each call has a known procedure.
+Section~\ref{sec:summary} gives the form of a summary for functions as values.
+\citet{Valnet25} compute a summary at the definition of each function, for a pure typed language with recursive data.
+Their summaries are relations between inputs and outputs, also for numbers, and they have an implementation.
+The analyses here have no domain for numbers, but they have a store and unknown functions.
+
+\paragraph{Heap analyses.}
+\citet{Calcagno11} find the precondition of a procedure without its callers.
+They treat an unknown procedure and a code pointer as an assignment without other effects.
+Section~\ref{sec:abduce} compares bi-abduction with the search for the inputs to link with.
+Pulse uses this idea to find errors \citep{Raad20,Le22}.
+\citet{Madhavan12} compute summaries of the effect on the heap for procedures that call procedures of their callers.
+Their language is a simple imperative language.
+
+\paragraph{Frameworks.}
+4 groups of works help a designer of an analysis:
+\begin{itemize}
+  \item \citet{Madhavan15} give a family of heap analyses with parameters.
+  \item \citet{Stein24} compute summaries on demand for each abstract domain, and they update them after a change of the program.
+        Their formal language has no functions as values.
+  \item In MAF \citep{VanEs20}, a part is for example a function call or a thread.
+        An analysis runs a part again when a fact that it reads changes.
+  \item \citet{Keidel18} and \citet{Michelland24} write 1 interpreter with 2 instances of its operations.
+        The proof for each operation then gives the soundness of the abstract interpreter.
+\end{itemize}
+Theorem~\ref{thm:operations} has the form of the last group.
+Its second instance is the free instance, and this idea is from \citet{Lesbre24}.
+Their free algebra gives a program as the result of an analysis.
+Their language has no function calls and no memory.
+The framework here adds a condition for the linking of 2 open parts.
+
+\subsection{Analyses of Threads}\label{sec:rel-threads}
+
+\paragraph{Analyses that repeat the work on a thread.}
+\citet{Mine14} analyzes 1 thread at a time with the actions of the other threads.
+A change of the actions starts the analysis of the thread again.
+\citet{Kusano16} use the order of the reads and the writes to remove actions that are not possible.
+\citet{Stievenart19} analyze a language with functions as values, references, locks and new threads.
+An analysis of a thread runs again when another thread changes a fact that it uses.
+These analyses need all threads of the program.
+
+\paragraph{Analyses with 1 summary for each thread.}
+\citet{Sinha10} analyze each thread 1 time.
+Each read of a shared cell gives a fresh variable.
+A second step links the reads with the writes of all threads, and a solver decides the conditions.
+So the idea of Section~\ref{sec:interfere}, that the interference is an unknown in 1 summary, is not new.
+3 points are different:
+\begin{itemize}
+  \item Their variable stands for the value of 1 read.
+        The shadow $\OthersE(m)$ stands for the complete state after the yield, and it can hold functions.
+  \item Their summaries are for the known code of a complete program.
+        Here a thread can call an unknown function, and a library can come later.
+  \item Their second step examines the orders of a program with a bound on loops and recursion.
+        Here a fixed point of the actions covers each finite schedule (Theorem~\ref{thm:interfere}).
+\end{itemize}
+Their analysis is exact for the program with the bound, and it computes with numbers and pointers.
+The check here has only the constructors of the shared cells.
+
+\paragraph{Locks.}
+RacerD \citep{Blackshear18} computes a summary of the accesses, the locks and the ownership for each method.
+A summary does not depend on the context, and RacerD compares the summaries of a class to find races.
+Its design prefers few false reports to a proof that no race exists.
+\citet{Calcagno09} find the invariant of each lock with bi-abduction.
+
+\subsection{Ideas of Other Works and Additions}
+
+This text takes these ideas from other works:
+\begin{itemize}
+  \item The composition of analyses is an abstraction of the composition of meanings \citep{Codish93}.
+  \item An unknown operation is a neutral term, and a term of a free algebra \citep{Da96,Lesbre24}.
+  \item The store after a switch is unknown \citep{Kamburjan19}, and a yield is the only switch \citep{Abadi10}.
+  \item 1 summary of a thread is sufficient when the interference is an unknown \citep{Sinha10}.
+\end{itemize}
+The additions are:
+\begin{itemize}
+  \item an exact linking for 1 language with functions as values, recursive modules, a store and threads,
+  \item the proof that linking is adequate, and that 2 linkings agree with 1 linking,
+  \item 1 soundness condition for linking, and an instance for each of the 4 methods from this condition,
+  \item an analysis of threads that are open terms, with a proof for each finite schedule.
+\end{itemize}
+All proofs are in Rocq, and they use no axiom.
+
+3 limits are important in this comparison.
+The analyses have no implementation outside Rocq, and there is no experiment with real programs.
+No analysis here has a domain for numbers.
+The summary of a thread with a loop is not precise (Section~\ref{sec:store}).

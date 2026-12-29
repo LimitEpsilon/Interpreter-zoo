@@ -1,6 +1,6 @@
 \section{The 4 Methods of Modular Analysis}\label{sec:methods}
 
-Cousot and Cousot (2002) name 4 basic methods of modular analysis.
+\citet{Cousot02} name 4 basic methods of modular analysis.
 The methods are the worst case, interfaces, the symbolic relational method and simplification.
 This section shows that each method is an abstraction of the shadow semantics.
 A method is a choice of the sets $\gamma(\Abs{t})$ of Definition~\ref{def:sound}.
@@ -226,7 +226,7 @@ They are lemmas about the instance, and the soundness of each rule is already in
 3 known analyses are near to this instance.
 \begin{itemize}
   \item \textbf{Principal typings.}
-        Banerjee and Jensen (2003) compute 1 pair of an environment and a property for each part.
+        \citet{Banerjee03} compute 1 pair of an environment and a property for each part.
         The environment has the smallest conditions that another part must satisfy.
         So the linking does not analyze the part again.
         Equation~\ref{eq:linkty} explains this fact, because it uses only the pairs.
@@ -234,10 +234,10 @@ They are lemmas about the instance, and the soundness of each rule is already in
         A principal typing is a finite form of this set.
         Their types have rank 2, so that this form exists and is possible to compute.
   \item \textbf{Types in signatures.}
-        Tang and Jouvelot (1994) use the types of a module signature as the abstract values of the free variables.
+        \citet{TaJo94} use the types of a module signature as the abstract values of the free variables.
         This is 1 interface for each part.
   \item \textbf{Contracts as values.}
-        Tobin-Hochstadt and Van Horn (2012) run a part with unknown values that have contracts.
+        \citet{ToVan12} run a part with unknown values that have contracts.
         Such a value is a shadow with a property.
         Their analysis can also find the part that does not satisfy a contract.
         The semantics here has 1 form for ``no result'', so it does not give this information.
@@ -305,7 +305,7 @@ So a simplification can make a result more precise, although the 2 tables descri
 The linking uses the form of the table, and it adds facts to the places of a body that it enters.
 A smaller table has fewer facts at these places before the linking.
 
-Flanagan and Felleisen (1999) simplify the constraints of each component, and they keep the observable behavior.
+\citet{Flanagan99} simplify the constraints of each component, and they keep the observable behavior.
 Statement 1 of the theorem is this property here.
 Their algorithms also make the reachable constraints smaller.
 This section removes only the unreachable places.

@@ -6,10 +6,11 @@ Then it combines the abstract results of the parts.
 So the operation that it abstracts must apply to open terms.
 
 Linking is this operation, and shadows make its definition possible.
-A shadow holds an unknown part as data.
-So linking can take an open environment, an open state and an open trace, and its result can be open.
 The usual meaning of an open term is a function on closed environments.
-The application of this function needs a closed environment, so it does not combine 2 open parts.
+2 such functions combine by composition.
+But a function is not data, so an analysis must first select a representation of it.
+A shadow is this representation, because it holds an unknown part as data.
+So linking is a computation on an open environment, an open state and an open trace, and its result can be open.
 
 The directory \rocq{analysis/} holds the definitions and the proofs.
 Table~\ref{tab:rocq-framework} gives the Rocq names.

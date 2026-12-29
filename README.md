@@ -47,3 +47,4 @@ LAGC semantics is a framework for languages with threads. The directory
 translates its shared-memory language into the language of `state/`. It proves
 that the 2 semantics have the same runs, also when a run is infinite. See
 [lagc/README.md](lagc/README.md), and section 9 of [doc/main.pdf](doc/main.pdf).
+Section 10 of the document compares the semantics with other work.

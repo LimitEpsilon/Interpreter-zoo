@@ -6,9 +6,9 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 [../state/glossary.md](../state/glossary.md). The section "Terms of the plan" adds some. The
 references are at the end.
 
-Steps 1, 2, 4, 6, 7, 8, 9 and 10 are done. The author decided to skip step 3, because it adds
+Steps 1, 2, 4, and 6 to 11 are done. The author decided to skip step 3, because it adds
 nothing fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each
-method has an instance in Rocq. The next work is step 11.
+method has an instance in Rocq. The next work is step 5, that is document work.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -354,9 +354,10 @@ why the result function is not the standard semantics. The answer is linking, an
 
 - The key definition of a modular analysis is a sound abstraction of linking. The parts of a
   program are open, so linking must apply to open terms.
-- The result function takes only a closed environment and a closed state. Its application is not a
-  linking of 2 open terms. A shadow holds an unknown part as data, so linking can take open inputs
-  and can give an open result.
+- 2 result functions combine by composition, also for open terms. The relations of [MJ20] do this,
+  and they are the start of a modular analysis. But a function is not data, so an analysis must
+  first select a representation. A shadow is a representation that holds an unknown part as data.
+  So linking is a computation, with open inputs and an open result.
 - An analysis abstracts data. So the abstract linking is a function on abstract shadows, and an
   analysis derives it from the exact linking.
 
@@ -727,10 +728,10 @@ The paper makes 3 statements from this table:
 1. **Linking.** The shadow semantics links an open denotation with an open environment, and 2
    linkings agree with 1. [DHH+24] has no counterpart of this fact. Its nearest fact is lemma 4.5,
    that is about contexts of the sequential language.
-2. **A finite form of transition traces.** [DHH+24] considered the transition traces of [B96] and
-   decided against them, because they are infinitely large objects (section 9). It keeps the code
-   in their place. A shadow for the state after a yield stands for each possible store. So the
-   denotation at 1 fuel is finite, and it holds no code.
+2. **Transition traces with an unknown store.** [DHH+24] considered the transition traces of [B96]
+   and decided against them, because they are infinitely large objects (section 9). It keeps the
+   code in their place. A shadow for the state after a yield stands for each possible store. So 1
+   trace is sufficient for all stores, and it holds no code.
 3. **The language.** Functions and modules are values, and 2 functions can share a cell.
 
 The paper does not claim messages or futures. It says "more expressive" only for the part of LAGC
@@ -759,50 +760,43 @@ Limits:
 
 An Isabelle mechanization of sections 2, 3 and 5 of [DHH+24] exists [H22]. It has no infinite trace.
 
-## Step 11. Related work
+## Step 11. Related work (done)
 
-The paper must give a position for each of these.
+Section 10 of the document gives a position for each work. `doc/citations.bib` has the
+bibliography. This step found 5 facts that change the claims of the paper.
 
-- **LAGC without continuations [K19].** This is the nearest work to step 4. The meaning of a
-  method is a set of symbolic traces for each possible heap. After each suspension the rest of the
-  method runs in a fresh symbolic heap. The global level is an operational semantics, and the
-  systems have finite traces only. The language has active objects, and no function values. The
-  paper must say that the idea of an unknown store after a yield is not its own.
-- **Transition traces [B96] and higher-order languages [BHN16], [DKL22], [DKL25].** A denotational
-  semantics for functions, a store and threads exists. So the paper does not claim this
-  combination.
-  - [DKL22] and [DKL25] have functions as values, but no recursion. [DKL22] has fixed finite sets
-    of addresses and values.
-  - [DKL22] reports that [BHN16] has recursion and abstract addresses, and that its denotations
-    are infinite.
-  - In [B96] and [DKL22] a trace has concrete stores. In the shadow semantics 1 trace stands for
-    each possible store. The paper adds this finite form, linking, and the use for analysis.
-- **Cooperative threads [AP10].** This text has a semantics for threads with `yield`. It says that
-  code with preemption is code with a yield at each point, for a strong memory model. Its language
-  has no functions as values and no references. So `yield` as the only point of a switch is not
-  an idea of the paper.
-- **Compilation by abstract interpretation [LL24].** The analysis is generic in a domain
-  signature. The free algebra over the signature gives a program as the result of the analysis.
-  A shadow is a term of such a free algebra, see step 6. The language of [LL24] has no function
-  calls and no memory. Its only unknown is the store at the start, and it does not link 2
-  results.
-- **Interaction trees [XZH+20].** An open program is a tree with call events, and a handler does
-  the work of linking. The continuation of an event is a function of the host language, and the
-  tree is coinductive. In the shadow semantics the answer of an unknown call is a value, the
-  call shadow. [HIT25] gives a variant of interaction trees in Lean.
-- **Partial evaluation and normalization by evaluation [D96].** A shadow is a neutral term. The
-  denotation is the residual program of an evaluator with an unknown environment. The paper
-  must say this first. Then it states what it adds:
-  - linking as a function on denotations,
-  - the fact about 2 linkings,
-  - recursive modules,
-  - the unknown state,
-  - the use for analysis.
-- **Function summaries [SP81].** See step 5.
-- **Symbolic execution with opaque values [THV12].** It is the interface method of step 7.
-- **Heap analyses [CDOY09], [MRV12].** Step 9 finds the missing part and the inputs
-  to link with, as [CDOY09] does. Its conditions have no inductive predicate, and a shadow can be a
-  function.
+- **Composition of analyses is not a new idea.** [CDG93] analyzes the modules of a logic program.
+  There the abstract meaning of a module is its analysis, and the composition of the abstract
+  meanings is the composition of the analyses. The paper adds an exact linking for 1 language with
+  functions as values, recursive modules, a store and threads.
+- **1 analysis of each thread is not a new idea.** [SW10] gives each read of a shared cell a fresh
+  variable, and it analyzes each thread 1 time. Its programs are complete, and it has a bound on
+  loops and recursion. The analysis of step 9 has open threads and no bound on the schedule.
+- **Relations of open terms compose.** [MJ20] has a sound and complete relation for a functional
+  language, and a modular analysis from it. The call of an unknown function gives no information
+  there. Step 5 has the correct argument.
+- **Game semantics has open programs with functions and a store.** [LT20] verifies a library for
+  each possible client. Its denotation is a set of traces of calls and returns, with a bound. The
+  models of [JM21] are fully abstract, and the shadow semantics is not.
+- **Linking for compilation is near.** [KTO26] makes linking the application of a compiled module.
+  Its language has no store and no threads, and it has no static analysis.
+
+The section also gives a position for the works that this plan named before:
+
+- **LAGC without continuations [K19].** The idea of an unknown store after a yield is from there.
+- **Transition traces [B96], [BHN16], [DKL22], [DKL25].** A denotational semantics for functions, a
+  store and threads exists. [BHN16] has recursion, but a cell cannot hold a function. [DKL22] and
+  [DKL25] have no recursion. A trace there has concrete stores.
+- **Cooperative threads [AP10].** `yield` as the only point of a switch is from there.
+- **Compilation by abstract interpretation [LL24].** The free algebra as the result of an analysis
+  is from there. Its language has no function calls and no memory.
+- **Interaction trees [XZH+20], [HIT25].** The rest of a program after an event is a function of the
+  host language.
+- **Partial evaluation [D96].** A shadow is a neutral term, and a denotation is a residual program.
+- **Function summaries [SP81], contracts [THV12], heap analyses [CDOY09], [MRV12].**
+
+3 limits are important for a reader. The analyses have no implementation outside Rocq, they have
+no domain for numbers, and there is no experiment with real programs.
 
 ## Order of the work
 
@@ -820,9 +814,12 @@ The steps are in the order of the work, with these exceptions:
 
 ## References
 
-This plan uses the text of [DHH+24] and [K19], and parts of [AP10], [BJ03], [CC02], [DKL22],
-[FS15], [H22] and [M14]. It uses only the abstracts of [FF99], [TaJo94] and [THV12]. The other
-references come from memory and from searches. Check each one before the paper cites it.
+`doc/citations.bib` has the works that the document cites. This plan uses the text of [DHH+24] and
+[K19]. It uses parts of the text of the other works, with these exceptions:
+
+- It uses only the abstracts of [CDG93], [FF99], [MRV12] and [TaJo94].
+- It uses the slides of a talk on [MJ20].
+- [B96] comes from the descriptions in [BHN16], [DHH+24] and [DKL22].
 
 - [AP10] M. Abadi, G. Plotkin. A model of cooperative threads. arXiv 1009.2405, 2010.
 - [B96] S. Brookes. Full abstraction for a shared-variable parallel language. Information and
@@ -832,6 +829,8 @@ references come from memory and from searches. Check each one before the paper c
 - [BJ03] A. Banerjee, T. Jensen. Modular control-flow analysis with rank 2 intersection types.
   Mathematical Structures in Computer Science 13(1), 2003.
 - [CC02] P. Cousot, R. Cousot. Modular static program analysis. CC 2002, LNCS 2304.
+- [CDG93] M. Codish, S. K. Debray, R. Giacobazzi. Compositional analysis of modular logic programs.
+  POPL 1993.
 - [CDOY09] C. Calcagno, D. Distefano, P. O'Hearn, H. Yang. Compositional shape analysis by means
   of bi-abduction. POPL 2009.
 - [D96] O. Danvy. Type-directed partial evaluation. POPL 1996.
@@ -845,17 +844,25 @@ references come from memory and from searches. Check each one before the paper c
 - [FF99] C. Flanagan, M. Felleisen. Componential set-based analysis. TOPLAS 21(2), 1999.
 - [FS15] H. Furusawa, G. Struth. Taming multirelations. arXiv 1501.05147, 2015.
 - [H22] N. Heidler. Mechanization of LAGC semantics in Isabelle. arXiv 2202.08017, 2022.
-- [HIT25] HITrees: higher-order interaction trees. arXiv 2510.14558, 2025.
+- [HIT25] A. M. Fadaei Ayyam, M. Sammler. HITrees: higher-order interaction trees. arXiv 2510.14558,
+  2025.
+- [JM21] G. Jaber, A. S. Murawski. Complete trace models of state and control. ESOP 2021.
 - [K19] E. Kamburjan. Behavioral program logic and LAGC semantics without continuations
   (technical report). arXiv 1904.13338, 2019.
+- [KTO26] J. K. A. Khan, J. Tan, B. C. d. S. Oliveira. Linking as evaluation: correct separate
+  compilation via first-class environments. arXiv 2611.04993, 2026.
 - [LL24] D. Lesbre, M. Lemerre. Compiling with abstract interpretation. PLDI 2024, PACMPL 8,
   article 162.
+- [LT20] Y. Lin, N. Tzevelekos. Symbolic execution game semantics. FSCD 2020.
 - [M14] A. Miné. Relational thread-modular static value analysis by abstract interpretation.
   VMCAI 2014.
+- [MJ20] B. Montagu, T. Jensen. Stable relations and abstract interpretation of higher-order
+  programs. ICFP 2020.
 - [MRV12] R. Madhavan, G. Ramalingam, K. Vaswani. Modular heap analysis for higher-order
   programs. SAS 2012.
 - [SP81] M. Sharir, A. Pnueli. Two approaches to interprocedural data flow analysis. In Program
   Flow Analysis: Theory and Applications, 1981.
+- [SW10] N. Sinha, C. Wang. Staged concurrent program analysis. FSE 2010.
 - [TaJo94] Y. M. Tang, P. Jouvelot. Separate abstract interpretation for control-flow analysis.
   TACS 1994, LNCS 789.
 - [THV12] S. Tobin-Hochstadt, D. Van Horn. Higher-order symbolic execution via contracts. OOPSLA

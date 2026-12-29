@@ -1,7 +1,7 @@
 \section{Comparison with LAGC Semantics}\label{sec:lagc}
 
 LAGC semantics is the nearest framework to the semantics of Section~\ref{sec:threads}.
-Din, Hähnle, Henrio, Johnsen, Pun and Tapia Tarifa define it (TOPLAS 46(1), 2024).
+Din, Hähnle, Henrio, Johnsen, Pun and Tapia Tarifa define it \citep{Din24}.
 The name says that it is locally abstract and globally concrete.
 It also gives a meaning to 1 part of a program before the other threads are known.
 
@@ -341,13 +341,14 @@ By Theorem~\ref{thm:lagc}, there is 1 schedule in which $x$ gets each number (\r
         The LAGC paper has no fact about 2 linkings.
         Its nearest fact is Lemma 4.5, for the sequential language.
         It says that 2 statements with the same traces from a state have the same traces from this state in each context.
-  \item \textbf{A finite form of transition traces.}
-        In the transition traces of Brookes (1996), a thread has a list of pairs of stores.
+  \item \textbf{Transition traces with an unknown store.}
+        In the transition traces of \citet{Brookes96}, a thread has a list of pairs of stores.
         The other threads can change the store between 2 pairs.
         The LAGC paper says that it did not use this form, because it makes infinitely large objects.
         It keeps the code of the rest in the marker.
         A shadow for the state after a yield stands for each possible store.
-        So the denotation at 1 fuel is finite, and it has no code of the rest.
+        So 1 trace is sufficient for all stores, and it has no code of the rest.
+        The only infinite part of a denotation is the body of a closure, that is a chain with 1 trace for each fuel.
   \item \textbf{The language.}
         In the translation, the rest of a program, a loop and a method are functions, and a variable is an address.
         So functions as values and addresses as values are sufficient for the control of the source language.
@@ -355,7 +356,7 @@ By Theorem~\ref{thm:lagc}, there is 1 schedule in which $x$ gets each number (\r
 \end{enumerate}
 
 The idea of an unknown store after a yield is not from this text.
-Kamburjan (2019) gives a variant of LAGC semantics without markers.
+\citet{Kamburjan19} gives a variant of LAGC semantics without markers.
 It runs the code after a suspension in a fresh symbolic heap.
 
 \subsection{Limits}

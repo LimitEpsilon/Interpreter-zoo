@@ -695,7 +695,7 @@ The summary of a thread is the list of cases and demands of its body.
 It has 1 analysis, and this analysis reads no other thread.
 Then a check examines 1 thread at a time.
 The check uses a set of the \emph{actions} of the other threads, that is the changes that 1 turn can make.
-The idea is from Miné (2014), who derives such an analysis from a rely-guarantee semantics.
+The idea is from \citet{Mine14}, who derives such an analysis from a rely-guarantee semantics.
 
 \paragraph{The programs.}
 The first thread allocates cells, starts the threads $1,\dots,j$, and is done at the end of its first turn.
@@ -903,6 +903,7 @@ There are 3 differences.
         Here the analysis of a thread occurs 1 time.
         For each candidate, the iteration only decides the conditions of the summary.
         This is possible because the shadow $\OthersE(m)$ keeps the unknown interference as data.
+        \citet{Sinha10} also analyze each thread 1 time, with a fresh variable for each read (Section~\ref{sec:rel-threads}).
   \item A thread is an open term here.
         Its library and its shared cells can be unknown during its analysis.
   \item The analysis of Miné has loops, with 1 invariant for each program point.
