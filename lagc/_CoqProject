@@ -1,0 +1,17 @@
+-Q ../state State
+-Q . Lagc
+-arg -w
+-arg -notation-for-abbreviation,-register-all
+Source.v
+Rules.v
+Translate.v
+Run.v
+Expr.v
+Methods.v
+Relate.v
+Step.v
+Pool.v
+Turns.v
+Start.v
+Compare.v
+Examples.v

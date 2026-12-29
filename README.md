@@ -40,3 +40,10 @@ program separately and link the results. It also has a closure analysis, a
 type-state analysis and an analysis of threads with these properties. See
 [analysis/README.md](analysis/README.md), and sections 4 to 8 of
 [doc/main.pdf](doc/main.pdf).
+
+## A comparison with LAGC semantics ([lagc/](lagc/))
+
+LAGC semantics is a framework for languages with threads. The directory
+translates its shared-memory language into the language of `state/`. It proves
+that the 2 semantics have the same runs, also when a run is infinite. See
+[lagc/README.md](lagc/README.md), and section 9 of [doc/main.pdf](doc/main.pdf).

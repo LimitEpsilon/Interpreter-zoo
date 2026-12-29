@@ -1,0 +1,385 @@
+\section{Comparison with LAGC Semantics}\label{sec:lagc}
+
+LAGC semantics is the nearest framework to the semantics of Section~\ref{sec:threads}.
+Din, Hähnle, Henrio, Johnsen, Pun and Tapia Tarifa define it (TOPLAS 46(1), 2024).
+The name says that it is locally abstract and globally concrete.
+It also gives a meaning to 1 part of a program before the other threads are known.
+
+This section compares the 2 semantics in 2 ways.
+First it compares their designs.
+Then it translates the shared-memory language of LAGC into the language of Section~\ref{sec:threads}, and it proves that the 2 semantics have the same runs.
+
+The directory \rocq{lagc/} holds the definitions and the proofs.
+Table~\ref{tab:rocq-lagc} gives the Rocq names.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{ll}
+    Statement                                         & Rocq (\rocq{lagc/})                                                \\
+    \hline
+    The local level and the global level              & \rocq{local\_}, \rocq{global}, \rocq{reach}                        \\
+    The 2 levels as functions                         & \rocq{lval}, \rocq{gstep}, \rocq{lrun}, \rocq{rules\_run}          \\
+    The conditions on a program                       & \rocq{okP}                                                         \\
+    The translation                                   & \rocq{tr}, \rocq{blk}, \rocq{tab}, \rocq{trp}                      \\
+    Definition~\ref{def:agree} (agree)                & \rocq{agrees}                                                      \\
+    Theorem~\ref{thm:lagc} (the runs are the same)    & \rocq{lagc\_den}, \rocq{den\_lagc}                                 \\
+    The steps of its proof                            & \rocq{setup}, \rocq{leaf\_step}, \rocq{step\_R}, \rocq{start\_ok}, \rocq{sim\_step} \\
+    Section~\ref{sec:lagc-ex} (examples)              & \rocq{parallel\_ends}, \rocq{atomic\_ends}, \rocq{call\_ends}, \rocq{signal\_ends}, \\
+                                                      & \rocq{copy\_ends}, \rocq{count\_forever}
+  \end{tabular}
+  \caption{The statements about LAGC semantics and their Rocq names.}
+  \label{tab:rocq-lagc}
+\end{table}
+
+\subsection{The 2 Designs}
+
+The local level of LAGC runs 1 statement $s$ in a state $\sigma$, and $\sigma$ can be symbolic.
+The result is a set of traces $\mathit{pc}\triangleright\tau\cdot\mathsf{K}(s')$.
+The condition $\mathit{pc}$ is a path condition, and $\tau$ is a list of states and events.
+The \emph{continuation marker} $\mathsf{K}(s')$ holds the code of the rest.
+The global level selects 1 of these traces in the concrete state, adds it to the trace of the program, and goes on with $s'$.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{p{0.17\textwidth}p{0.37\textwidth}p{0.37\textwidth}}
+    Topic                  & LAGC semantics                                                                                        & Shadow semantics                                                               \\
+    \hline
+    an open program        & The local level runs 1 statement up to the next marker. The global level runs the code in the marker. & The denotation is for the whole open term.                                     \\
+    an unknown             & A symbolic variable. The global level gives it a concrete value.                                      & A shadow. Linking also takes an environment and a state that have unknowns.    \\
+    functions              & A table of methods. A method is not a value.                                                          & Functions and modules are values.                                              \\
+    the store              & Program variables, and the fields of an object.                                                       & Cells. An address is a value.                                                  \\
+    other threads          & The marker keeps the code of the rest.                                                                & A shadow for the state after each yield.                                       \\
+    a run without an end   & The limit of a sequence of finite traces.                                                             & The chain of the states after each turn (Corollary~\ref{cor:chain}).           \\
+    an atomic part without an end & Not defined. An atomic statement has no loop.                                                  & No result.                                                                     \\
+    the states of a run    & Each state is in the trace.                                                                           & A schedule shows the state after each turn.                                    \\
+    messages, futures      & Events, with a condition on the trace.                                                                & None.
+  \end{tabular}
+  \caption{The designs of LAGC semantics and of the shadow semantics.}
+  \label{tab:lagc}
+\end{table}
+
+The traces of LAGC are finite by definition, and an infinite trace is a limit.
+So the 2 semantics treat an infinite run in the same way, and no part of either semantics is coinductive.
+
+\subsection{The Source Language}
+
+The language is the language of Section 5 of the LAGC paper, without its blocks of local memory and its input.
+\begin{align*}
+  a & \Coloneqq x\vbar n\vbar a+a\vbar a-a \qquad b\Coloneqq a\le a\vbar\neg b\vbar b\wedge b                                                         \\
+  s & \Coloneqq\mathsf{skip}\vbar x:=a\vbar\mathsf{if}\:b\:\{s\}\vbar s;s\vbar\mathsf{while}\:b\:\{s\}\vbar\mathsf{co}\:s\parallel s\:\mathsf{oc}
+  \vbar\mathsf{atomic}(s)\vbar\mathsf{call}(m,a)\vbar{::}\,b;s
+\end{align*}
+A program has global variables, methods $m(x)\{s\}$ and a main statement.
+The statement $\mathsf{call}(m,a)$ does not wait for the end of the method.
+The statement ${::}\,b;s$ waits until $b$ is true.
+
+We write $\circ$ for the empty rest, with $\circ;s=s$ and $\mathsf{co}\:\circ\parallel s\:\mathsf{oc}=\mathsf{co}\:s\parallel\circ\:\mathsf{oc}=s$.
+In a concrete state each path condition is true or false.
+So the local level is a relation $\sigma\vdash s\to\tau\cdot s'$.
+Table~\ref{tab:local} gives its rules.
+The composition $\tau_1\ast\!\ast\,\tau_2$ is defined when the last state of $\tau_1$ is the first state of $\tau_2$, and the result has this state 1 time.
+
+\begin{table}[h]
+  \small
+  \centering
+  \begin{tabular}{lll}
+    Statement                                    & Trace and rest                                                                  & Condition                                                              \\
+    \hline
+    $\mathsf{skip}$                              & $\langle\sigma\rangle\cdot\circ$                                                &                                                                        \\
+    $x:=a$                                       & $\langle\sigma,\sigma[x\mapsto\sigma(a)]\rangle\cdot\circ$                      &                                                                        \\
+    $\mathsf{if}\:b\:\{s\}$                      & $\langle\sigma\rangle\cdot s$ or $\langle\sigma\rangle\cdot\circ$               & $b$ is true, or $b$ is false                                           \\
+    $\mathsf{while}\:b\:\{s\}$                   & $\langle\sigma\rangle\cdot(s;\mathsf{while}\:b\:\{s\})$ or $\langle\sigma\rangle\cdot\circ$ & $b$ is true, or $b$ is false                               \\
+    $r;s$                                        & $\tau\cdot(r';s)$                                                               & $\sigma\vdash r\to\tau\cdot r'$                                        \\
+    $\mathsf{co}\:r\parallel s\:\mathsf{oc}$     & $\tau\cdot\mathsf{co}\:r'\parallel s\:\mathsf{oc}$                              & $\sigma\vdash r\to\tau\cdot r'$                                        \\
+    $\mathsf{co}\:r\parallel s\:\mathsf{oc}$     & $\tau\cdot\mathsf{co}\:r\parallel s'\:\mathsf{oc}$                              & $\sigma\vdash s\to\tau\cdot s'$                                        \\
+    $\mathsf{atomic}(s)$                         & $\tau\cdot\circ$                                                                & $\sigma\vdash s\to\tau\cdot\circ$                                      \\
+    $\mathsf{atomic}(s)$                         & $(\tau_1\ast\!\ast\,\tau_2)\cdot\circ$                                          & $\sigma\vdash s\to\tau_1\cdot s'$ and $\sigma'\vdash\mathsf{atomic}(s')\to\tau_2\cdot\circ$ \\
+    $\mathsf{call}(m,a)$                         & $\langle\sigma,\mathsf{inv}(m,\sigma(a)),\sigma\rangle\cdot\circ$               &                                                                        \\
+    ${::}\,b;s$                                  & $\langle\sigma\rangle\cdot s$ or $\langle\sigma\rangle\cdot({::}\,b;s)$         & $b$ is true, or $b$ is false
+  \end{tabular}
+  \caption{The rules of the local level. In the rule for 2 traces, $\sigma'$ is the last state of $\tau_1$.}
+  \label{tab:local}
+\end{table}
+
+A \emph{configuration} is a trace $\mathit{sh}$ with a pool $q$ of statements.
+Let $\sigma$ be the last state of $\mathit{sh}$.
+The global level has 2 rules:
+\begin{itemize}
+  \item A statement $s$ of the pool makes the step $\sigma\vdash s\to\tau\cdot s'$.
+        The trace becomes $\mathit{sh}\ast\!\ast\,\tau$, and $s'$ replaces $s$.
+        When $s'=\circ$, the statement leaves the pool.
+  \item A method $m(x)\{s\}$ starts with the value $v$.
+        The trace must have more calls $\mathsf{inv}(m,v)$ than starts $\mathsf{start}(m,v)$.
+        Let $y$ be a fresh variable.
+        The trace gets the event $\mathsf{start}(m,v)$ and the state $\sigma[y\mapsto v]$, and the pool gets the statement $s[x\leftarrow y]$.
+\end{itemize}
+
+\paragraph{Labels.}
+An \emph{active part} of $s$ is a statement inside $s$ that can make the next step.
+A sequence has the active parts of its first statement, and a parallel composition has the active parts of its 2 branches.
+Each other statement is its own active part.
+In a concrete state, an active part has at most 1 step.
+So a \emph{label} names a step.
+It is the number of an active part of the pool, or the start of a method with the names $m$, $v$ and $y$.
+A run is then a function of a sequence of labels.
+Rocq has a proof that this function gives the configurations of the rules, and no other configuration (\rocq{rules\_run}).
+
+\paragraph{The conditions on a program.}
+Theorem~\ref{thm:lagc} has these conditions:
+\begin{itemize}
+  \item The global variables have different names.
+  \item Each statement has only the global variables and the parameter of its method, and each call has a method.
+  \item The body of an atomic statement has no loop, no parallel composition and no guard.
+\end{itemize}
+The LAGC paper excludes only the loops from an atomic body, because its rules give no result for a body that does not end.
+The parallel composition and the guard are limits of the translation.
+With a parallel composition in the body, 1 atomic step has a result for each order of the 2 branches.
+But 1 turn of a thread has 1 result.
+
+\subsection{The Translation}
+
+A variable is a cell.
+The term $\bar a$ reads the cells of $a$ and computes its value, and $\bar b$ does the same for $b$.
+The variable $k$ holds the rest of the program as a function.
+The term $\mathsf{R}(s)$ is the code of an active part $s$:
+\begin{alignat*}{2}
+   & \mathsf{R}(\mathsf{skip})              &  & \triangleq k\:\unitv                                                                                                                               \\
+   & \mathsf{R}(x:=a)                       &  & \triangleq(\synput{x}{\bar a});\:k\:\unitv                                                                                                         \\
+   & \mathsf{R}(\mathsf{if}\:b\:\{s\})      &  & \triangleq\texttt{match }\bar b\:\{\mathsf{true}\rightarrow\mathsf{T}(s),\:\mathsf{false}\rightarrow k\:\unitv\}                                    \\
+   & \mathsf{R}(\mathsf{while}\:b\:\{s\})   &  & \triangleq\texttt{loop }w.\:\texttt{match }\bar b\:\{\mathsf{true}\rightarrow\texttt{let }k=\lambda\_.(\synyield;w\:\unitv)\texttt{ in }\mathsf{T}(s),\:\mathsf{false}\rightarrow k\:\unitv\} \\
+   & \mathsf{R}(\mathsf{atomic}(s))         &  & \triangleq\mathsf{B}(s);\:k\:\unitv                                                                                                                \\
+   & \mathsf{R}(\mathsf{call}(m,a))         &  & \triangleq\texttt{let }v=\bar a\texttt{ in }\synfork{(\lambda\_.(M\synlink m)\:v)};\:k\:\unitv                                                     \\
+   & \mathsf{R}({::}\,b;s)                  &  & \triangleq\texttt{loop }w.\:\texttt{match }\bar b\:\{\mathsf{true}\rightarrow\mathsf{T}(s),\:\mathsf{false}\rightarrow\synyield;w\:\unitv\}
+\end{alignat*}
+The term $\texttt{loop }w.\,e$ is $((\synbind{w}{\lambda\_.e}{\varepsilon})\synlink w)\:\unitv$.
+The term $\mathsf{B}(s)$ is the code of an atomic body.
+It does the assignments, the conditionals and the calls of $s$ in their order, and it has no yield.
+
+The code of an active part first waits.
+The term $\mathsf{T}(s)$ waits in the same thread, and $\mathsf{F}(s)$ starts a thread for $s$.
+For an active part $s$:
+\[
+  \mathsf{T}(s)\triangleq\synyield;\mathsf{R}(s)\qquad\qquad\mathsf{F}(s)\triangleq\synfork{(\lambda\_.\mathsf{R}(s))}
+\]
+For the 2 other statements, let $\mathsf{X}$ be $\mathsf{T}$ or $\mathsf{F}$:
+\begin{alignat*}{2}
+   & \mathsf{X}(r;s)                                      &  & \triangleq\texttt{let }k=\lambda\_.\mathsf{T}(s)\texttt{ in }\mathsf{X}(r)                                          \\
+   & \mathsf{X}(\mathsf{co}\:r\parallel s\:\mathsf{oc})   &  & \triangleq\texttt{let }j=\synref{\mathsf{true}}\texttt{ in let }k=\lambda\_.\mathsf{J}\texttt{ in }\mathsf{F}(s);\mathsf{X}(r) \\
+   & \mathsf{J}                                           &  & \triangleq\texttt{match }\synget{j}\:\{\mathsf{true}\rightarrow\synput{j}{\mathsf{false}},\:\mathsf{false}\rightarrow k\:\unitv\}
+\end{alignat*}
+The cell $j$ is a \emph{join cell}.
+The branch that ends first writes $\mathsf{false}$ and stops.
+The branch that ends last runs the rest.
+
+The methods are 1 recursive module $M$, and the parameter of a method is a cell:
+\[
+  m=\lambda v.\,\texttt{let }x=\synref{v}\texttt{ in let }k=\lambda\_.\unitv\texttt{ in }\mathsf{T}(s)\qquad\text{for each method }m(x)\{s\}
+\]
+The translation $\mathsf{T}(P)$ of a program first makes the cells of the global variables and the module $M$.
+Then it runs $\mathsf{T}(s)$ for the main statement $s$.
+Each right side of a recursive binding is a function or a module of functions, so no yield runs before a binding is complete.
+
+\subsection{The Runs Are the Same}
+
+\begin{defini}[Agree]\label{def:agree}
+  A configuration \emph{agrees} with a state and its threads when 2 facts are true:
+  \begin{enumerate}
+    \item There is an injective function from the variables of the last source state to addresses.
+          The cell of each variable has its value.
+          The address of a global variable is its position in the program.
+    \item The pool is empty and each call has its start exactly when each thread is done.
+  \end{enumerate}
+\end{defini}
+
+\begin{thm}[LAGC runs]\label{thm:lagc}
+  Let $P$ be a program with the conditions, and let $\pi$ be an oracle.
+  \begin{enumerate}
+    \item For each infinite sequence $\ell$ of labels there is an infinite schedule $\Theta$ with this property.
+          Let $n$ be a number such that $P$ has a configuration $C$ after the first $n$ labels of $\ell$.
+          Then the semantics has a final state for $\mathsf{T}(P)$ after $\Theta_{n+1}$, and $C$ agrees with it.
+    \item For each infinite schedule $\Theta$ there is an infinite sequence $\ell$ of labels with this property.
+          Let $n$ be a number such that the semantics has a final state for $\mathsf{T}(P)$ after $\Theta_{n+1}$.
+          Then $P$ has a configuration after the first $n$ labels of $\ell$, and it agrees with this state.
+  \end{enumerate}
+\end{thm}
+
+The schedule $\Theta$ does not depend on $n$.
+So statement 1 gives 1 infinite schedule for an infinite run, and not a schedule for each finite part.
+A run that stops after $n$ steps is also a case of the theorem, because the later labels have no effect.
+The first turn makes the cells, and each later turn is 1 step.
+
+\begin{proof}
+  \step{l0}{\pflet{the relation between a configuration and the threads be as follows.
+      The \emph{code} of a thread that waits is the term that its next turn runs.
+      Each active part of the pool has 1 thread, and the code of the thread is $\mathsf{R}$ of the active part.
+      Each call without a start also has 1 thread, and its code is $(M\synlink m)\:v$.
+      Each other thread is done.
+      The variable $k$ of the thread of an active part of $s$ leads to the rest of $s$.
+      Each parallel composition with 2 branches has a join cell with the value $\mathsf{true}$.
+      The cells of the variables have the values of the source state.}}
+  \step{l1}{After the first turn, the start of $P$ and the threads are related.}
+  \begin{proof}
+    \pf\ The turn makes a cell for each global variable, with the value 0.
+    The value of $M$ is a module, and its functions have the cells of the global variables.
+    Then $\mathsf{T}(s)$ starts a thread for each active part of the main statement, except for the first active part.
+    The thread 0 keeps the first active part and stops at its yield.
+  \end{proof}
+  \step{l2}{Let a thread have the active part $a$ of a statement $s$ of the pool, and let $\sigma\vdash a\to\tau\cdot a'$.
+    Then 1 turn of the thread does the step of $s$ that the step of $a$ gives, and the relation stays true.}
+  \begin{proof}
+    \step{l21}{The turn changes the cells of the variables to the last state of $\tau$. It starts 1 thread for each call of $\tau$.}
+    \begin{proof}
+      \pf\ By cases on $a$. For $\mathsf{atomic}(r)$, by induction on $r$. No yield occurs in $\mathsf{B}(r)$, and the conditions exclude a loop.
+      So 1 turn runs the complete body.
+    \end{proof}
+    \step{l22}{\case{$a'\neq\circ$.}}
+    \begin{proof}
+      \pf\ The code goes to $\mathsf{T}(a')$, or to $\synyield;w\:\unitv$ for a guard that is false.
+      The term $\mathsf{T}(a')$ starts a thread for each active part of $a'$ except the first, and it stops at a yield.
+      For the body of a loop, $k$ leads to the loop.
+    \end{proof}
+    \step{l23}{\case{$a'=\circ$, and the next statement after $a$ is in a sequence or in a loop.}}
+    \begin{proof}
+      \pf\ The code calls $k$, and $k$ goes to $\mathsf{T}$ of this statement, or to the yield before the next iteration.
+    \end{proof}
+    \step{l24}{\case{$a'=\circ$, and $a$ ends the first branch of a parallel composition.}}
+    \begin{proof}
+      \pf\ The join cell is $\mathsf{true}$, so $\mathsf{J}$ writes $\mathsf{false}$ and the thread is done.
+      The source statement becomes the other branch.
+      After this turn the join cell is $\mathsf{false}$, so $\mathsf{J}$ of the other branch leads to the rest.
+    \end{proof}
+    \step{l25}{\case{$a'=\circ$, and $a$ ends the last branch of a parallel composition.}}
+    \begin{proof}
+      \pf\ The join cell is $\mathsf{false}$, so $\mathsf{J}$ calls the function $k$ of the composition.
+      Then the case is \stepref{l23}, \stepref{l24} or \stepref{l25} for a smaller number of compositions around $a$.
+      When no statement is left, $k$ gives $\unitv$, and the thread is done.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{l21} and the 4 cases.
+      A turn writes only to the cells of the variables, to the join cells around $a$, and to the cells that it makes.
+      So the relation stays true for the other threads.
+    \end{proof}
+  \end{proof}
+  \step{l3}{The first turn of the thread of a call $\mathsf{inv}(m,v)$ is the start of the method, for each fresh $y$.}
+  \begin{proof}
+    \pf\ The function $m$ makes a cell for its parameter. This cell gets the name $y$.
+    The function runs $\mathsf{T}(s)$ with this cell, and this is the translation of $s[x\leftarrow y]$ for the names of the source state.
+  \end{proof}
+  \step{l4}{Each active part has a step, and each turn has an end.}
+  \begin{proof}
+    \pf\ By the rules, only an atomic statement can have no step. By the conditions, its body has an end.
+    The turn has an end by \stepref{l2} and \stepref{l3}.
+  \end{proof}
+  \step{l5}{\pflet{$g_n$ be the list of the threads of the active parts after $n$ steps, with the threads of the calls that have no start.}
+    The configurations and the labels give $g_{n+1}$ from $g_n$.}
+  \begin{proof}
+    \pf\ The threads get their numbers in the order of their starts.
+    By \stepref{l2} and \stepref{l3}, the number of active parts before and after the step says how many threads start.
+  \end{proof}
+  \step{l6}{Statement 1 holds for the interpreter with pauses.}
+  \begin{proof}
+    \pf\ By \stepref{l5}, let $\Theta(n+1)$ be the thread of the label $\ell(n)$ in $g_n$, and let $\Theta(0)=0$.
+    By induction on $n$ with \stepref{l1}, \stepref{l2} and \stepref{l3}, the configuration and the threads are related after $n$ steps.
+  \end{proof}
+  \step{l7}{Statement 2 holds for the interpreter with pauses.}
+  \begin{proof}
+    \pf\ Only thread 0 exists at the start, so $\Theta(0)=0$.
+    Let $\ell(n)$ be the label of the thread $\Theta(n+1)$ in $g_n$.
+    For the start of a method, the name $y$ is a word that is longer than each global variable and different for each $n$.
+    A thread that has a turn is not done, so it has a label. By \stepref{l4}, this step is possible.
+    The relation follows by \stepref{l1}, \stepref{l2} and \stepref{l3}.
+  \end{proof}
+  \step{l8}{Related configurations and threads agree.}
+  \begin{proof}
+    \pf\ The relation gives the values of the cells.
+    Each statement has an active part. So all threads are done exactly when the pool is empty and each call has its start.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{l6}, \stepref{l7} and \stepref{l8}, with statement 3 of Corollary~\ref{cor:chain}.
+  \end{proof}
+\end{proof}
+
+The choice of a label at each step is a part of a run.
+From an infinite run of the rules without labels, the selection of the labels needs an axiom of choice.
+The theorem starts from the labels, so its proof uses no axiom.
+
+\subsection{Examples}\label{sec:lagc-ex}
+
+Rocq computes all results of these programs on the 2 sides.
+A result has the values of the global variables at the end.
+\begin{center}
+  \small
+  \begin{tabular}{ll}
+    Program                                                                                                & Results                             \\
+    \hline
+    $\mathsf{co}\:x:=1;y:=x+1\parallel x:=2\:\mathsf{oc}$                                                  & $(x,y)=(2,2),(2,3),(1,2)$           \\
+    $\mathsf{co}\:\mathsf{atomic}(x:=1;y:=x+1)\parallel x:=2\:\mathsf{oc}$                                 & $(x,y)=(2,2),(1,2)$                 \\
+    $m(x)\{y:=x;x:=x+1\}$ with $\mathsf{call}(m,1);z:=y$                                                   & $(y,z)=(1,0),(1,1)$                 \\
+    $\mathsf{co}\:x:=1;y:=1\parallel{::}\,1\le y;\:y:=x+1\:\mathsf{oc}$                                    & $(x,y)=(1,2)$
+  \end{tabular}
+\end{center}
+The first 2 programs are examples of the LAGC paper, and the results are the results of its text.
+The computation uses the interpreter.
+The denotation of $x+1$ for an unknown $x$ has a case for each number up to the fuel.
+So a computation with the denotation is slow.
+Rocq has it for 1 program without arithmetic (\rocq{copy\_ends}).
+
+The program $\mathsf{while}\:0\le x\:\{x:=x+1\}$ has no end.
+By Theorem~\ref{thm:lagc}, there is 1 schedule in which $x$ gets each number (\rocq{count\_forever}).
+
+\subsection{What the Comparison Shows}
+
+\begin{enumerate}
+  \item \textbf{Linking.}
+        The global level of LAGC runs the code of a marker in a concrete state.
+        The shadow semantics links an open denotation with an environment and a state that can also be open, and 2 linkings agree with 1 linking.
+        This is the operation that a modular analysis abstracts (Section~\ref{sec:framework}).
+        The LAGC paper has no fact about 2 linkings.
+        Its nearest fact is Lemma 4.5, for the sequential language.
+        It says that 2 statements with the same traces from a state have the same traces from this state in each context.
+  \item \textbf{A finite form of transition traces.}
+        In the transition traces of Brookes (1996), a thread has a list of pairs of stores.
+        The other threads can change the store between 2 pairs.
+        The LAGC paper says that it did not use this form, because it makes infinitely large objects.
+        It keeps the code of the rest in the marker.
+        A shadow for the state after a yield stands for each possible store.
+        So the denotation at 1 fuel is finite, and it has no code of the rest.
+  \item \textbf{The language.}
+        In the translation, the rest of a program, a loop and a method are functions, and a variable is an address.
+        So functions as values and addresses as values are sufficient for the control of the source language.
+        The source language has no functions as values.
+\end{enumerate}
+
+The idea of an unknown store after a yield is not from this text.
+Kamburjan (2019) gives a variant of LAGC semantics without markers.
+It runs the code after a suspension in a fresh symbolic heap.
+
+\subsection{Limits}
+
+\begin{itemize}
+  \item \textbf{The states inside a step.}
+        A trace also has the states inside an atomic statement.
+        A schedule shows only the state after each turn.
+        So Theorem~\ref{thm:lagc} compares the states at the markers.
+  \item \textbf{Steps without an effect.}
+        The LAGC trace of $\mathsf{while}\:0\le 0\:\{\mathsf{skip}\}$ is finite, because a step without an effect adds no state.
+        The theorem compares the runs step by step, so it also covers this program.
+  \item \textbf{Events.}
+        The theorem does not compare the events of a trace.
+        A call without a start is a thread without a turn.
+  \item \textbf{The rest of the framework.}
+        Local memory, input, messages, futures and objects have no translation.
+        The result says nothing about these parts.
+  \item \textbf{Atomic statements.}
+        The body of an atomic statement cannot have a parallel composition or a guard.
+        LAGC permits them.
+  \item \textbf{Symbolic states.}
+        The rules of Table~\ref{tab:local} are for a concrete state, as in the global level.
+        The theorem does not compare a symbolic trace with a denotation.
+  \item \textbf{Numbers.}
+        The values are natural numbers, and a subtraction stops at 0.
+\end{itemize}

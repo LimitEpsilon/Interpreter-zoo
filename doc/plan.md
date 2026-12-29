@@ -6,9 +6,9 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 [../state/glossary.md](../state/glossary.md). The section "Terms of the plan" adds some. The
 references are at the end.
 
-Steps 1, 2, 4, 6, 7, 8 and 9 are done. The author decided to skip step 3, because it adds nothing
-fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each method has
-an instance in Rocq. The next work is step 10.
+Steps 1, 2, 4, 6, 7, 8, 9 and 10 are done. The author decided to skip step 3, because it adds
+nothing fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each
+method has an instance in Rocq. The next work is step 11.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -704,9 +704,11 @@ analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `
 
 ## Step 10. LAGC semantics
 
+Status: done. [../lagc/](../lagc/) has the proofs, and section 9 of the document has the table, the
+translation and a written proof.
+
 LAGC semantics [DHH+24] is the nearest framework. It also separates an abstract local level from
-a concrete global level. The facts in this step come from the preprint of 2022. Check them
-against the TOPLAS version.
+a concrete global level. The facts in this step come from the TOPLAS text.
 
 | Topic | LAGC semantics | Shadow semantics after Part A |
 |---|---|---|
@@ -715,51 +717,47 @@ against the TOPLAS version.
 | functions | A global table of methods. A method can be recursive, but it is not a value. | Functions and modules are values. |
 | the store | Program variables, and fields that are private to an object. | Addresses are values. |
 | other threads | The marker keeps the code, and the global level runs it after the other threads. | A shadow for the state after each yield. |
-| a run with no end | An infinite trace, that is the limit of finite traces (definition 18). | The chain of the states after each turn (`chain_adequate`). |
+| a run with no end | A trace is finite by definition (definition 2.12). An infinite trace is the limit of finite traces (definitions 3.3 and 5.8). | The chain of the states after each turn (`chain_adequate`). |
 | a part without a switch that has no end | Not defined. So an atomic block has no loop (section 5.2). | No result. |
-| the states during a run | The trace has each state. | A run of a schedule has the state after each turn. |
+| the states during a run | The trace has each state. A step without an effect adds no state (example 3.6). | A run of a schedule has the state after each turn. |
 | messages and futures | Events, with a condition on the trace. | None. |
 
 The paper makes 3 statements from this table:
 
 1. **Linking.** The shadow semantics links an open denotation with an open environment, and 2
-   linkings agree with 1. The preprint has no counterpart of this fact.
-2. **A finite form of transition traces.** The preprint rejects the transition traces of [B96],
-   because they are infinitely large objects. It keeps the code in their place. A shadow for the
-   state after a yield stands for each possible store. So the denotation at 1 fuel is finite, and
-   it holds no code.
+   linkings agree with 1. [DHH+24] has no counterpart of this fact. Its nearest fact is lemma 4.5,
+   that is about contexts of the sequential language.
+2. **A finite form of transition traces.** [DHH+24] considered the transition traces of [B96] and
+   decided against them, because they are infinitely large objects (section 9). It keeps the code
+   in their place. A shadow for the state after a yield stands for each possible store. So the
+   denotation at 1 fuel is finite, and it holds no code.
 3. **The language.** Functions and modules are values, and 2 functions can share a cell.
 
-The paper does not claim messages or futures. For infinite runs the 2 semantics have the same limit,
-because each part without a switch must end. The paper says "more expressive" only for the part of
-LAGC that it translates.
+The paper does not claim messages or futures. It says "more expressive" only for the part of LAGC
+that it translates. That is section 5 without local memory and input.
 
-Work:
+What the work gives:
 
-- Translate the language of section 5 of the preprint. It has loops, shared variables, a parallel
-  composition, atomic blocks and procedure calls.
-- State the theorem. That is, each global trace has a schedule for which the translated term goes
-  through the same states, and the converse. The trace can be infinite, and then the schedule is
-  infinite.
-- Prove the theorem in the document. Decide if the proof is also in Rocq. An Isabelle
-  mechanization of sections 2, 3 and 5 exists.
+- The translation of a program (`trp`). 1 step of LAGC is 1 turn. The rest of a program is a
+  function, a parallel composition has a join cell, and a call is a `fork`.
+- The theorem in 2 directions (`lagc_den`, `den_lagc`). For each sequence of choices there is 1
+  schedule, and the converse. The schedule does not depend on the number of steps. So the theorem
+  is also about infinite runs.
+- The rules of LAGC as relations, and a proof that they agree with the functions of the theorem
+  (`rules_run`).
 
-Open points:
+The first form of the theorem in this plan was "the states of the LAGC trace are the states after
+the turns". That is not correct for an atomic block, because the trace also has the states inside
+the block. The theorem is about the state at each continuation marker.
 
-- An assignment is 1 atomic step in LAGC, also when it reads 2 variables. A candidate for the
-  translation is a yield between 2 statements. Then each statement is 1 turn, and the states of
-  the LAGC trace are the states after the turns. So the theorem can need no decision about `Bot`.
-- An atomic block is then a part without a yield. So this step does not use `preempt`, which puts a
-  yield between the read and the write of an assignment.
-- A loop also needs a yield in each iteration. The preprint has a continuation marker after the
-  guard of a loop, and the yield is at this marker.
-- For an infinite trace, the proof must extend 1 schedule turn by turn. A different schedule for
-  each finite prefix does not give an infinite schedule.
-- The recursive bindings of the translation are for loops and methods. Each right side can be a
-  function or a module of functions. Then no yield runs before a binding is complete.
-- A procedure call starts a thread and does not wait for it. Its translation is `fork`.
+Limits:
 
-Done when: the document has the table, the translation and the proof.
+- An atomic block cannot have a parallel composition or a guard. LAGC permits them.
+- The theorem does not compare events, path conditions or symbolic states.
+- An infinite run is a sequence of choices. The selection of these choices from a run of the rules
+  needs an axiom of choice.
+
+An Isabelle mechanization of sections 2, 3 and 5 of [DHH+24] exists [H22]. It has no infinite trace.
 
 ## Step 11. Related work
 
@@ -810,7 +808,7 @@ The paper must give a position for each of these.
 
 The steps are in the order of the work, with these exceptions:
 
-- Step 5 and the table of step 10 are document work. They can start at any time.
+- Step 5 is document work. It can start at any time.
 - Step 7 needs step 3 only for the analyses of control flow.
 
 ## Decisions for the author
@@ -819,12 +817,11 @@ The steps are in the order of the work, with these exceptions:
 - The state of a trace with no result: `Bot` alone, or `Bot` with a state.
 - The form of a call record, if step 7 needs it: an operation of the history, or a node of the
   trace.
-- The proof of step 10: in the document only, or also in Rocq.
 
 ## References
 
-This plan uses the text of [K19], parts of [AP10], [BJ03], [CC02], [DKL22], [FS15] and [M14], and
-the preprint of [DHH+24]. It uses only the abstracts of [FF99], [TaJo94] and [THV12]. The other
+This plan uses the text of [DHH+24] and [K19], and parts of [AP10], [BJ03], [CC02], [DKL22],
+[FS15], [H22] and [M14]. It uses only the abstracts of [FF99], [TaJo94] and [THV12]. The other
 references come from memory and from searches. Check each one before the paper cites it.
 
 - [AP10] M. Abadi, G. Plotkin. A model of cooperative threads. arXiv 1009.2405, 2010.
@@ -840,13 +837,14 @@ references come from memory and from searches. Check each one before the paper c
 - [D96] O. Danvy. Type-directed partial evaluation. POPL 1996.
 - [DHH+24] C. C. Din, R. Hähnle, L. Henrio, E. B. Johnsen, V. K. I Pun, S. L. Tapia Tarifa.
   Locally abstract, globally concrete semantics of concurrent programming languages. TOPLAS
-  46(1), 2024. The preprint is arXiv 2202.12195, 2022.
+  46(1), 2024. The text of the plan is HAL hal-04732946. The preprint is arXiv 2202.12195, 2022.
 - [DKL22] Y. Dvir, O. Kammar, O. Lahav. An algebraic theory for shared-state concurrency. APLAS
   2022, LNCS 13658.
 - [DKL25] Y. Dvir, O. Kammar, O. Lahav. A Brookes-style denotational semantics for
   release/acquire concurrency. TOPLAS, 2025.
 - [FF99] C. Flanagan, M. Felleisen. Componential set-based analysis. TOPLAS 21(2), 1999.
 - [FS15] H. Furusawa, G. Struth. Taming multirelations. arXiv 1501.05147, 2015.
+- [H22] N. Heidler. Mechanization of LAGC semantics in Isabelle. arXiv 2202.08017, 2022.
 - [HIT25] HITrees: higher-order interaction trees. arXiv 2510.14558, 2025.
 - [K19] E. Kamburjan. Behavioral program logic and LAGC semantics without continuations
   (technical report). arXiv 1904.13338, 2019.
