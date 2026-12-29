@@ -6,9 +6,9 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 [../state/glossary.md](../state/glossary.md). The section "Terms of the plan" adds some. The
 references are at the end.
 
-Steps 1, 2 and 4 to 11 are done. The author decided to skip step 3, because it adds
-nothing fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each
-method has an instance in Rocq. The section "Decisions for the author" has the open questions.
+Steps 1, 2 and 4 to 11 are done. The author decided to skip step 3, because it adds nothing
+fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each method
+has an instance in Rocq. The section "Decisions of the author" has the answers to 3 questions.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -186,14 +186,14 @@ these gaps:
 | A demand leaves no mark. | A term with no value gets a result when it does not use the answer. | A guard for each demand that can fail. |
 | The read of a heap `([y],t) :: m` at `[x]` continues with a read at `[y]`. | It must continue with a read at `[x]`. | `split` |
 
-### Open points
+### 2 points about traces
 
 - **Size.** A leaf holds `c.v` and `c.m`, and each of them holds the computation `c`. So the size of
   a leaf doubles with each nested unknown call. The first paper writes `c` 1 time and gives it a
   name. A trace can bind a name for `c`, and linking then runs each call 1 time. This is near to
-  the interaction trees of [XZH+20]. Adequacy does not need it.
-- **Traces with no result.** `Bot` holds no state. Steps 3 and 10 need the calls and the states of
-  a run that is not finished. Decide if `Bot` holds the state.
+  the interaction trees of [XZH+20]. Adequacy does not need it, so the semantics keeps the copies.
+- **Traces with no result.** `Bot` holds no state. The section "Decisions of the author" gives the
+  reason.
 
 ## Step 2. A store (done)
 
@@ -796,12 +796,21 @@ no domain for numbers, and there is no experiment with real programs.
 The steps are in the order of the work, with 1 exception. Step 7 needs step 3 only for the
 analyses of control flow.
 
-## Decisions for the author
+## Decisions of the author
 
-- The size of a leaf: keep the copies of an unknown computation, or bind a name for it in the trace.
-- The state of a trace with no result: `Bot` alone, or `Bot` with a state.
-- The form of a call record, if step 7 needs it: an operation of the history, or a node of the
-  trace.
+- **The size of a leaf.** The semantics keeps the copies of an unknown computation, and a trace
+  binds no name for it.
+  - Adequacy does not need a name. A computation has 1 result for each input, so its copies agree.
+  - The copies are only in the semantics. The operations of an analysis compute an abstract trace
+    without the exact trace, so an analysis can select a domain with no copies.
+  - An example is the term `f (f (... A))` with 6 calls. Its value has 63 copies of a call. The
+    table of the closure analysis has 47 facts, and each more call adds 7 facts.
+  - The bound `k` on the rank limits the nesting of the calls, so a call above `k` adds no copy.
+    With no bound, an analysis on this domain keeps all copies.
+- **The state of a trace with no result.** `Bot` holds no state. A thread that stops has its state
+  in a guard. The chain of the finite schedules gives the states of an infinite run.
+- **The form of a call record.** No analysis needs a call record. The theorem about subterms
+  covers each call of a run, also for an infinite schedule (`chain_points`).
 
 ## References
 
