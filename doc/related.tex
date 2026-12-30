@@ -141,6 +141,7 @@ After a suspension, the rest of the method runs in a fresh symbolic heap.
 So the idea of an unknown store after a yield is not from this text.
 The global level there is an operational semantics, and the language has no functions as values.
 Section~\ref{sec:lagc} compares the shadow semantics with LAGC semantics \citep{Din24}.
+For a statement without a parallel composition, the local level of LAGC and its concretisation are 2 linkings of 1 denotation (Theorem~\ref{thm:local}).
 
 \paragraph{Cooperative threads.}
 \citet{Abadi10} give a denotational semantics to threads with $\synyield$, for a language without functions as values and without references.
@@ -186,6 +187,7 @@ Their language is a simple imperative language.
 Theorem~\ref{thm:operations} has the form of the last group.
 Its second instance is the free instance, and this idea is from \citet{Lesbre24}.
 Their free algebra gives a program as the result of an analysis.
+Section~\ref{sec:principle} compares their terms with shadows and with the terms of LAGC.
 Their language has no function calls and no memory.
 The framework here adds a condition for the linking of 2 open parts.
 
@@ -235,6 +237,7 @@ The additions are:
 \begin{itemize}
   \item an exact linking for 1 language with functions as values, recursive modules, a store and threads,
   \item the proof that linking is adequate, and that 2 linkings agree with 1 linking,
+  \item the proof that the local level of LAGC and its concretisation are linkings, for a statement without a parallel composition,
   \item 1 soundness condition for linking, and an instance for each of the 4 methods from this condition,
   \item an analysis of threads that are open terms, with a proof for each finite schedule.
 \end{itemize}

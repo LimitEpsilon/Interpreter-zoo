@@ -41,3 +41,23 @@ branch ends.
 
 **agree**: a configuration agrees with a state when 2 facts are true (`agrees`). The cells have the
 values of the source state. The program is over exactly when each thread is done.
+
+**symbolic variable**: an unknown number (`Symbolic.v`).
+
+**symbolic state**: a function that gives an arithmetic term on the symbolic variables to some
+variables (`sstate`).
+
+**path condition**: the list of the conditions on the symbolic variables that a symbolic trace needs
+(`pc` in `slocal`).
+
+**concretisation**: the source state or the trace that a symbolic state or trace gives for 1 choice
+of the symbolic variables (`conc`, `same_tr`).
+
+**symbolic run**: the steps of a statement and of its rests, with 1 symbolic state for each step
+(`srun`).
+
+**represent**: a value represents an arithmetic term when it stands for the value of the term, for
+each choice of the symbolic variables (`rep`).
+
+**test**: a computation of all results of a program on the 2 sides (`Features.v`). It is not a
+proof.

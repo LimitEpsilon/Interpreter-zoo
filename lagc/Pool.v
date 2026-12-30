@@ -104,7 +104,7 @@ Section pool.
       { intros j' Hj'. apply (ef_out _ _ _ _ _ _ _ _ F2). intros x. apply Ds, Hj'. }
       pose proof (ef_len _ _ _ _ _ _ _ _ F2) as Ll.
       destruct k as [r'|]; cbn [olist List.app].
-      + destruct F3 as (w & L & J1 & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
+      + destruct F3 as (w & L & J1 & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & _ & G9).
         exists w, L, (J1 ++ J'), μ'. do 5 (split; [assumption|]). split.
         { intros a La Na. apply G6; auto. intros Ha. apply Na, in_or_app. auto. }
         split.
@@ -209,7 +209,7 @@ Section pool.
         apply Hθ in F2. congruence. }
     destruct (goes_tr M vM (x :: G) (rn x y) θ' ρ2 (unit_, ρ1) μ1 i s _ K Env eq_refl C1
       A')
-      as (w & L & J1 & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
+      as (w & L & J1 & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & _ & G9).
     exists w, L, (J ++ J1), μ'.
     split.
     { eapply red_fin; [|exact G1]. rewrite E1.

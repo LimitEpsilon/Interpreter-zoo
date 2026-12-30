@@ -2,8 +2,12 @@
 
 LAGC semantics is a framework for languages with threads. Its local level runs 1 statement up to the
 next marker. Its global level puts the traces of the local level together. This directory translates
-its shared-memory language into the language of [../state/](../state/). It proves that the 2
-semantics have the same runs, also when a run is infinite. The proofs use no axiom.
+its shared-memory language into the language of [../state/](../state/). The proofs use no axiom.
+They give 2 results:
+
+- The local level of LAGC in a symbolic state is a linking of a denotation, and the concretisation
+  is a second linking. The statement has no parallel composition.
+- The 2 semantics have the same runs, also when a run is infinite.
 
 ## Build
 
@@ -26,6 +30,10 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Start.v` | the first turn |
 | `Compare.v` | the theorems |
 | `Examples.v` | the results of 5 programs on the 2 sides, and an infinite run |
+| `Symbolic.v` | the local level in a symbolic state, and its concretisation |
+| `Link.v` | the theorem that the local level is a linking |
+| `LinkExamples.v` | the paths of 1 program in a symbolic state on the 2 sides |
+| `Features.v` | a test for features that the theorems exclude |
 
 [glossary.md](glossary.md) gives the terms.
 
@@ -60,6 +68,25 @@ The theorems have these conditions on a program (`okP`):
 
 ## The theorems
 
+### The local level
+
+A symbolic state gives an arithmetic term to each variable. The local level then gives traces with a
+path condition. The concretisation gives numbers to the symbolic variables.
+
+- `slocal_conc`, `conc_slocal`: the traces in a concrete state are the concretisations of the
+  symbolic traces with a true path condition.
+- `srun_total`: for each concretisation, a run in a list of symbolic states has a true path
+  condition.
+- `local_link`: link the denotation of a statement with a list of symbolic states. Then link the
+  result with the values of the symbolic variables. The outcome shows the last state and the calls
+  of the symbolic run with a true path condition.
+
+The denotation does not depend on the states. So 1 denotation gives the steps of the statement and
+of all its rests, and the code in a marker is not necessary. The statement has no parallel
+composition, because the 2 branches are 2 threads.
+
+### The runs
+
 A label is the choice of 1 step. A run of the source program is a sequence of labels, and a run of
 the translation is a schedule.
 
@@ -77,12 +104,15 @@ infinite runs. A configuration agrees with a state when 2 facts are true:
 
 ## Limits
 
+- The theorems are about 2 languages. They do not show that the shadow semantics is more general
+  than the framework of LAGC.
+- `local_link` is for a statement without a parallel composition.
+- `local_link` compares the 2 sides after the second linking. Before it, LAGC has a condition on
+  arithmetic terms, and the denotation has a match on a constructor.
 - The theorems compare the states at the markers. The trace also has the states inside an atomic
-  statement, and a schedule does not show them.
-- The theorems do not compare the events. A call is visible as a thread.
-- LAGC permits a parallel composition and a guard in the body of an atomic statement. The conditions
-  exclude them.
-- Local memory, input, messages, futures and objects have no translation.
+  statement, and an outcome does not show them.
+- `lagc_den` and `den_lagc` do not compare the events. A call is visible as a thread.
+- The theorems exclude a parallel composition and a guard in the body of an atomic statement, local
+  memory, input and messages. `Features.v` has only a test for them.
+- Futures and objects have no translation and no test.
 - The values are natural numbers.
-- The local level of LAGC can also run in a symbolic state. `Rules.v` has only concrete states,
-  because the global level uses only concrete states.

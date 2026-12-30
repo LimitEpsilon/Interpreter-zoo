@@ -134,7 +134,7 @@ Proof.
   destruct (goes_tr (methods P) vM (vars P) (fun x => x) (index (vars P)) ρ3 (unit_, ρ2)
     μ1 0
     (main P) _ Km Env eq_refl D1 A)
-      as (w & L & J & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
+      as (w & L & J & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & _ & G9).
   rewrite ren_id in G9. simpl in G9. rewrite app_nil_r in G9.
   assert (forks μ1 = [clo (trp P, rnil)]) as Fk by (rewrite E2; reflexivity).
   exists μ', (upd [Some (trp P, rnil)] 0 w ++ map Some L), w, L.

@@ -698,8 +698,8 @@ analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `
 
 ## Step 10. LAGC semantics
 
-Status: done. [../lagc/](../lagc/) has the proofs, and section 9 of the document has the table, the
-translation and a written proof.
+Status: done. [../lagc/](../lagc/) has the proofs, and section 9 of the document has the shared
+principle, the translation and the written proofs.
 
 LAGC semantics [DHH+24] is the nearest framework. It also separates an abstract local level from
 a concrete global level. The facts in this step come from the TOPLAS text.
@@ -714,24 +714,36 @@ a concrete global level. The facts in this step come from the TOPLAS text.
 | a run with no end | A trace is finite by definition (definition 2.12). An infinite trace is the limit of finite traces (definitions 3.3 and 5.8). | The chain of the states after each turn (`chain_adequate`). |
 | a part without a switch that has no end | Not defined. So an atomic block has no loop (section 5.2). | No result. |
 | the states during a run | The trace has each state. A step without an effect adds no state (example 3.6). | A run of a schedule has the state after each turn. |
-| messages and futures | Events, with a condition on the trace. | None. |
+| messages and futures | Events, with a condition on the trace. | No special form. A program can use a cell. |
 
-The paper makes 3 statements from this table:
+LAGC semantics, [LL24] and the shadow semantics have 1 principle. An operation with an unknown
+operand stays as a term, and a later step interprets the terms. The 3 works keep different
+operations, and they permit different interpretations. The paper makes these claims:
 
-1. **Linking.** The shadow semantics links an open denotation with an open environment, and 2
-   linkings agree with 1. [DHH+24] has no counterpart of this fact. Its nearest fact is lemma 4.5,
-   that is about contexts of the sequential language.
-2. **Transition traces with an unknown store.** [DHH+24] considered the transition traces of [B96]
-   and decided against them, because they are infinitely large objects (section 9). It keeps the
-   code in their place. A shadow for the state after a yield stands for each possible store. So 1
-   trace is sufficient for all stores, and it holds no code.
-3. **The language.** Functions and modules are values, and 2 functions can share a cell.
+1. **The local level is an instance.** For a statement without a parallel composition, the local
+   level of LAGC and its concretisation are 2 linkings of 1 denotation (`local_link`).
+2. **Linking applies to more unknowns.** A concretisation gives concrete values to symbolic
+   variables. Linking also gives functions, modules, addresses and states, and the result can stay
+   open. 2 linkings agree with 1. [DHH+24] has no counterpart of this fact. Its nearest fact is
+   lemma 4.5, that is about contexts of the sequential language.
+3. **A denotation has no source code.** [DHH+24] considered the transition traces of [B96] and
+   decided against them, because they are infinitely large objects (section 9). It keeps the code in
+   their place. A shadow for the state after a yield stands for each possible store. So 1 trace is
+   sufficient for all stores.
+4. **The shared-memory language has the same runs** (`lagc_den`, `den_lagc`).
 
-The paper does not claim messages or futures. It says "more expressive" only for the part of LAGC
-that it translates. That is section 5 without local memory and input.
+The paper does not claim that the shadow semantics is more general than LAGC semantics:
+
+- The translation compares 2 languages and not 2 frameworks. A language with functions, cells and a
+  choice can encode most features.
+- LAGC gives the order of messages with a condition on the trace. Here a program must implement it.
+- The unknown store after a yield is an idea of [K19].
 
 What the work gives:
 
+- The local level in a symbolic state, and the proof that the concretisation agrees with it
+  (`slocal_conc`, `conc_slocal`).
+- The theorem that the local level is a linking (`local_link`).
 - The translation of a program (`trp`). 1 step of LAGC is 1 turn. The rest of a program is a
   function, a parallel composition has a join cell, and a call is a `fork`.
 - The theorem in 2 directions (`lagc_den`, `den_lagc`). For each sequence of choices there is 1
@@ -746,8 +758,12 @@ the block. The theorem is about the state at each continuation marker.
 
 Limits:
 
-- An atomic block cannot have a parallel composition or a guard. LAGC permits them.
-- The theorem does not compare events, path conditions or symbolic states.
+- `local_link` is for a statement without a parallel composition. It compares the 2 sides after the
+  second linking.
+- The theorems exclude a parallel composition and a guard in an atomic block, local memory, input
+  and messages. `Features.v` has a test for them, and it is not a proof.
+- Futures and objects have no translation and no test.
+- `lagc_den` and `den_lagc` do not compare events.
 - An infinite run is a sequence of choices. The selection of these choices from a run of the rules
   needs an axiom of choice.
 
