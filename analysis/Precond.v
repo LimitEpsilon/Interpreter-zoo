@@ -36,6 +36,8 @@
       compare, or about a shadow.
     - The theorems hold for a list of cases from linking, because linking gives a sound
       list of cases. So the proofs need no separate argument about the caller.
+    - The lemmas hold for the 2 views of a condition. The analysis of 1 term uses the view
+      [weak], and the analysis of a run uses the view [exact].
     - The preconditions are about the runs with a result. They do not say that the term
       has a result. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
@@ -49,29 +51,30 @@ Local Open Scope list_scope.
 (** ** Facts about cells *)
 
 Section world.
+  Context (G : view).
   Context (J : nat) (W : option (renv * rst)) (HW : wfw W) (HE : W = None ∨ EvL J).
-  Notation holds K := (Forall (tr (seen J W)) K).
+  Notation holds K := (Forall (tr_in G (seen J W)) K).
   (** The address [a] stands for the cell [i]. *)
   Definition at_ad (a : vl) (i : nat) : Prop :=
-    ∃ a0, co_vl none eq a0 a ∧ Rv J W a0 (r_ad i).
+    ∃ a0, vw_v G a0 a ∧ Rv J W a0 (r_ad i).
   (** Equal addresses stand for 1 cell. *)
   Lemma at_same a b i j : same_vl a b = true → at_ad a i → at_ad b j → i = j.
   Proof.
     intros Q (a0 & A & Ra) (b0 & B & Rb).
-    rewrite (proj1 none_same _ _ _ _ A B Q) in Ra. eapply R_ad; eauto.
+    rewrite (vw_same_v G _ _ _ _ A B Q) in Ra. eapply R_ad; eauto.
   Qed.
   (** The meaning of the 2 kinds of conditions. *)
-  Lemma tr_cmp a b r : tr (seen J W) (Cmp a b r) →
+  Lemma tr_cmp a b r : tr_in G (seen J W) (Cmp a b r) →
     ∃ i j, at_ad a i ∧ at_ad b j ∧ r = Nat.eqb i j.
   Proof.
     intros (a0 & b0 & A & B & [(i & j & Ra & Rb & E)|E] & E'); [|congruence].
     exists i, j. unfold at_ad. eauto 10.
   Qed.
-  Lemma tr_con m a c n : tr (seen J W) (Con (Deref m a) c n) → ∃ i m0 μ1 vs, at_ad a i ∧
-    co_st none eq m0 m ∧ Rm J W m0 μ1 ∧ nth_error (cells μ1) i = Some (r_cstr c vs) ∧
+  Lemma tr_con m a c n : tr_in G (seen J W) (Con (Deref m a) c n) → ∃ i m0 μ1 vs,
+    at_ad a i ∧ vw_m G m0 m ∧ Rm J W m0 μ1 ∧ nth_error (cells μ1) i = Some (r_cstr c vs) ∧
     rlen vs = n ∧ W ≠ None.
   Proof.
-    intros (s0 & A & vs & R & E). inversion A as [| | |m0 ? a0 ? A1 A2| |]; subst.
+    intros (s0 & A & vs & R & E). apply vw_deref in A as (m0 & a0 & -> & A1 & A2).
     inversion R as [| | |? ? μ1 i ? Nw R1 R2 N| |]; subst.
     exists i, m0, μ1, vs. unfold at_ad. eauto 10.
   Qed.
@@ -131,7 +134,7 @@ Section world.
       apply tr_con in T as (i & m0 & μ1 & vs & A & Hm & R & N & <- & Nw).
       apply tr_con in T' as (i' & m1 & μ2 & vs' & A' & Hm' & R' & N' & <- & _).
       rewrite <- (alias_ok _ _ _ _ _ _ HK Q2 A A') in N'.
-      rewrite <- (proj2 (proj2 none_same) _ _ _ _ Hm Hm' Q1) in R'.
+      rewrite <- (vw_same_m G _ _ _ _ Hm Hm' Q1) in R'.
       destruct A as (a0 & A & Ra).
       pose proof (Rs_deref J W _ _ _ _ _ Nw R Ra N) as S1.
       pose proof (Rs_deref J W _ _ _ _ _ Nw R' Ra N') as S2.
@@ -142,7 +145,7 @@ Section world.
 End world.
 
 (** More fuel for the calls keeps a true condition. *)
-Lemma tr_mono J J' W q : J ≤ J' → tr (seen J W) q → tr (seen J' W) q.
+Lemma tr_mono G J J' W q : J ≤ J' → tr_in G (seen J W) q → tr_in G (seen J' W) q.
 Proof.
   intros L. pose proof (R_mono J J' W L) as (_ & Ms & _ & _ & Mv & _).
   destruct q as [a b r|s c n]; simpl.
@@ -156,17 +159,18 @@ Qed.
 Section pre.
   Context {A : Type}.
   (** The conditions [K] are true in the world [W]. *)
-  Definition given (W : option (renv * rst)) (K : list cnd) : Prop :=
-    ∃ J, Forall (tr (seen J W)) K.
+  Definition given_in (G : view) (W : option (renv * rst)) (K : list cnd) : Prop :=
+    ∃ J, Forall (tr_in G (seen J W)) K.
+  Notation given := (given_in weak).
   (** The cases of [C] that are possible when the conditions [K] are true. *)
   Definition spec (K : list cnd) (C : cs A) : cs A :=
     filter (fun p => negb (never (K ++ fst p))) C.
-  Lemma spec_in W J K C K' (p : A) : wfw W → given W K → In (K', p) C →
-    Forall (tr (seen J W)) K' → In (K', p) (spec K C).
+  Lemma spec_in G W J K C K' (p : A) : wfw W → given_in G W K → In (K', p) C →
+    Forall (tr_in G (seen J W)) K' → In (K', p) (spec K C).
   Proof.
     intros HW (J0 & HK) I F. apply filter_In. split; auto. cbn [fst].
     destruct (never _) eqn:Q; auto. exfalso. set (J1 := Nat.max J J0).
-    apply (never_ok J1 W HW (or_intror (ev_lift J1)) (K ++ K')); auto. apply Forall_app.
+    apply (never_ok G J1 W HW (or_intror (ev_lift J1)) (K ++ K')); auto. apply Forall_app.
     split; (eapply Forall_impl; [|eassumption]); intros q; apply tr_mono; lia.
   Qed.
   Context (ok : A → bool) (C : cs A).
@@ -209,8 +213,8 @@ Section pre.
       [left; now apply in_rev|]. destruct (IH _ _ I) as [H|H]; [|simpl; auto].
     destruct (existsb _ Ks1); [auto|]. destruct H; simpl; auto.
   Qed.
-  Lemma weakest_all δ Ks : good δ → ∀ Ks1, some_of δ Ks1 ∨ some_of δ Ks →
-    some_of δ (weakest Ks1 Ks).
+  Lemma weakest_all G δ Ks : good δ → ∀ Ks1, some_in G δ Ks1 ∨ some_in G δ Ks →
+    some_in G δ (weakest Ks1 Ks).
   Proof.
     intros H. induction Ks as [|K Ks IH]; intros Ks1 T; cbn [weakest].
     - destruct T as [(K & I & F)|(K & [] & _)]. exists K. split; auto.
@@ -220,7 +224,7 @@ Section pre.
         left. apply existsb_exists in E as (K' & I & E). exists K'. split; auto.
         rewrite Forall_forall in *. intros q Iq. rewrite forallb_forall in E.
         apply E, existsb_exists in Iq as (q' & Iq' & Q).
-        exact (dup_ok δ H q q' Q (F _ Iq')).
+        exact (dup_ok δ H G q q' Q (F _ Iq')).
       + destruct T as [(K0 & I & F)|(K0 & [<-|I] & F)];
           [left; exists K0|left; exists K|right; exists K0]; simpl; auto.
   Qed.
@@ -236,15 +240,35 @@ Section pre.
   (** The conditions of each case with the property [ok] suffice for the property. *)
   Definition decided : bool :=
     forallb (fun p => negb (ok (snd p)) || suffices (fst p)) C.
+  (** A case has the property [ok] when its conditions and a precondition are true. *)
+  Lemma pre_case G W J K K' p : wfw W → In K pre → given_in G W K → In (K', p) C →
+    Forall (tr_in G (seen J W)) K' → ok p = true.
+  Proof.
+    intros HW I HK Ip F. apply pre_in, andb_prop in I as [_ I].
+    rewrite forallb_forall in I. exact (I _ (spec_in G W J K C K' p HW HK Ip F)).
+  Qed.
+  (** A precondition is true when the conditions of a case with the property [ok] are
+      true. *)
+  Lemma pre_miss G W J K p : wfw W → decided = true → In (K, p) C → ok p = true →
+    Forall (tr_in G (seen J W)) K → ∃ K, In K pre ∧ given_in G W K.
+  Proof.
+    intros HW D I O F. unfold decided in D. rewrite forallb_forall in D.
+    specialize (D _ I). cbn [fst snd] in D. rewrite O in D. cbn [negb orb] in D.
+    destruct (weakest_all G (seen J W) (map (shrink []) (filter suffices (map fst C)))
+      (good_seen J W HW (or_intror (ev_lift J))) []) as (K' & I' & F').
+    - right. exists (shrink [] K). split.
+      + apply in_map, filter_In. split; auto. now apply (in_map fst) in I.
+      + rewrite Forall_forall in *. intros q Iq. apply shrink_sub in Iq as [[]|Iq]. auto.
+    - exists K'. split; auto. now exists J.
+  Qed.
 End pre.
+Notation given := (given_in weak).
 (** Each condition list of [pre] is a sufficient precondition. *)
 Theorem pre_ok W r μ' C ok K : wfw W → shows gcs W (Done r μ') C → In K (pre ok C) →
   given W K → ∃ p, ok p = true ∧ tells W r μ' p.
 Proof.
-  intros HW S I HK. apply pre_in, andb_prop in I as [_ I].
-  destruct (shows_case W r μ' C HW S) as (J & K' & p & Ip & F & T).
-  exists p. split; auto. rewrite forallb_forall in I.
-  exact (I _ (spec_in W J K C K' p HW HK Ip F)).
+  intros HW S I HK. destruct (shows_case W r μ' C HW S) as (J & K' & p & Ip & F & T).
+  exists p. split; auto. eapply pre_case; eauto.
 Qed.
 (** No precondition is missing. If all conditions in [pre] are false for a run, then a
     case without the property [ok] tells its result. *)
@@ -253,17 +277,7 @@ Theorem pre_all W r μ' C ok : wfw W → shows gcs W (Done r μ') C → decided 
   ∃ K p, In (K, p) C ∧ ok p = false ∧ tells W r μ' p.
 Proof.
   intros HW S D. destruct (shows_case W r μ' C HW S) as (J & K & p & I & F & T).
-  destruct (ok p) eqn:O; [left|right; exists K, p; auto].
-  unfold decided in D. rewrite forallb_forall in D. specialize (D _ I).
-  cbn [fst snd] in D.
-  rewrite O in D. cbn [negb orb] in D.
-  destruct (weakest_all (seen J W)
-    (map (shrink ok C []) (filter (suffices ok C) (map fst C)))
-    (good_seen J W HW (or_intror (ev_lift J))) []) as (K' & I' & F').
-  - right. exists (shrink ok C [] K). split.
-    + apply in_map, filter_In. split; auto. now apply (in_map fst) in I.
-    + rewrite Forall_forall in *. intros q Iq. apply shrink_sub in Iq as [[]|Iq]. auto.
-  - exists K'. split; auto. now exists J.
+  destruct (ok p) eqn:O; [left; eapply pre_miss; eauto|right; exists K, p; auto].
 Qed.
 (** The result is the constructor [c]. *)
 Definition ends (c : cstr) (p : vl * st) : bool :=
@@ -350,7 +364,7 @@ Definition apart_of (K : list cnd) (a : vl) (m : st) : bool :=
   end.
 (** A cell that is apart from each write keeps its value. *)
 Theorem frame_ok J ρ μ K a i m0 m μ' : wfw (Some (ρ, μ)) →
-  Forall (tr (seen J (Some (ρ, μ)))) K → at_ad J (Some (ρ, μ)) a i →
+  Forall (tr (seen J (Some (ρ, μ)))) K → at_ad weak J (Some (ρ, μ)) a i →
   co_st is_top eq m0 m → Rm J (Some (ρ, μ)) m0 μ' → apart_of K a m = true →
   i < List.length (cells μ) → nth_error (cells μ') i = nth_error (cells μ) i.
 Proof.
@@ -366,7 +380,7 @@ Proof.
     intros m0 μ' l G R E Q; cbn [wrs] in E; try discriminate.
   - destruct c; try discriminate. inversion G as [? ? X| |c ? Y| | | | |]; subst;
       [discriminate X|]. inversion Y; subst. inversion R as [|? r1 ? R3| | | | |]; subst.
-    inversion R3 as [? ? E3| |]; subst. injection E3 as <- <-. auto.
+    inversion R3 as [? ? E3| | | |]; subst. injection E3 as <- <-. auto.
   - inversion G as [| | |m2 ? v0 ? G1 _| | | |]; subst.
     inversion R as [| |? ? μ2 r R1 _| | | |]; subst.
     destruct (IH _ _ _ G1 R1 E Q) as [L1 E1]. simpl. rewrite length_app. split; [lia|].
@@ -380,13 +394,13 @@ Proof.
     apply existsb_exists in Q1 as (q & Iq & Q1). rewrite Forall_forall in HK.
     specialize (HK q Iq). destruct q as [x y [|]|]; try discriminate. cbn [dup eqb] in Q1.
     apply tr_cmp in HK as (i1 & j1 & X & Y & Eij).
-    assert (∀ z, same_vl b z = true → at_ad J W b i) as Ab.
+    assert (∀ z, same_vl b z = true → at_ad weak J W b i) as Ab.
     { intros z Qz. exists b0. split; [|exact R2]. apply (strict_all none);
         [now apply up_all|]. destruct same_rank_l as (_ & _ & _ & _ & Lv & _).
       exact (Lv _ _ Qz). }
     apply orb_prop in Q1 as [Q1|Q1]; apply andb_prop in Q1 as [Q3 Q4];
-      pose proof (fun j => at_same J W HW HE _ _ i j Q3 HA) as Xa;
-      pose proof (fun j => at_same J W HW HE _ _ i j Q4 (Ab _ Q4)) as Xb.
+      pose proof (fun j => at_same weak J W HW HE _ _ i j Q3 HA) as Xa;
+      pose proof (fun j => at_same weak J W HW HE _ _ i j Q4 (Ab _ Q4)) as Xb.
     + rewrite <- (Xa _ X), <- (Xb _ Y), Nat.eqb_refl in Eij. discriminate.
     + rewrite <- (Xa _ Y), <- (Xb _ X), Nat.eqb_refl in Eij. discriminate.
   - inversion G; subst. inversion R as [| | | |? μ2 R1| |]; subst. simpl. eauto.

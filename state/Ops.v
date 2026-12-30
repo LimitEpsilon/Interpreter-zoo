@@ -60,9 +60,10 @@ Section ops.
 
   (** Replace the anchor [ℓ] in both. *)
   Section one.
-    Context (ℓ : loc) (Hℓ : frw ℓ W) (w : wvl) (w' : rwvl) (Hw : Rw w w').
+    Context (ℓ : loc) (Hℓ : frw ℓ W) (Nℓ : ℓ ≠ 0) (w : wvl) (w' : rwvl) (Hw : Rw w w').
     Let Hgh x : Rw (sub ℓ w x) (rsub ℓ w' x).
     Proof. unfold sub, rsub. beq; auto. constructor. Qed.
+    Let H0 : rsub ℓ w' 0 = rw_an (F 0). Proof. unfold rsub. beq; auto. lia. Qed.
     Let Hg x : S ℓ ≤ x → sub ℓ w x = wvl_an (F x). Proof. unfold sub. beq; auto. lia. Qed.
     Let Hh x : S ℓ ≤ x → rsub ℓ w' x = rw_an (F x).
     Proof. unfold rsub. beq; auto. lia. Qed.
@@ -71,7 +72,7 @@ Section ops.
     Qed.
 
     (** The replacement of 1 anchor keeps the relation. *)
-    Definition R1 := R_su J W HW (sub ℓ w) (rsub ℓ w') (S ℓ) Hgh Hg Hh Hx.
+    Definition R1 := R_su J W HW (sub ℓ w) (rsub ℓ w') (S ℓ) Hgh H0 Hg Hh Hx.
   End one.
 
   (** The replacement of a name is a close and then a replacement of the index. *)
@@ -95,10 +96,10 @@ Section ops.
   Qed.
 
   (** Close an anchor on the 2 sides. The 2 recursive values are related. *)
-  Lemma R_close ℓ v r : frw ℓ W → Rv v r →
+  Lemma R_close ℓ v r : frw ℓ W → ℓ ≠ 0 → Rv v r →
     Rw (wvl_mu (su_vl (cl ℓ) 0 v)) (rw_mu (rsu (rcl ℓ) 0 r)).
   Proof.
-    intros Hℓ H. destruct (Rv_wf _ _ H). apply (Rw_mu _ _ 0). intros ℓ' _.
+    intros Hℓ N H. destruct (Rv_wf _ _ H). apply (Rw_mu _ _ 0). intros ℓ' _.
     change (su_vl (op ℓ') 0 (su_vl (cl ℓ) 0 v))
       with (su_vl (fun k a => match a with B i => if Nat.eqb i k then wvl_an (F ℓ')
       else wvl_an a | F _ => wvl_an a end) 0 (su_vl (cl ℓ) 0 v)).
@@ -129,17 +130,18 @@ Section ops.
     { eapply rwf_mono; [apply (rwf_lt anyl 1 r ℓ H2); unfold ℓ; lia|]. simpl. intros x [].
     lia. }
     specialize (HN ℓ ltac:(unfold ℓ; lia)). destruct (Rv_wf _ _ HN) as [H3 H4].
-    pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (R1 ℓ Hℓ _ _ H))))) _ _ HN) as E.
+    destruct (R1 ℓ Hℓ ltac:(discriminate) _ _ H) as (_ & _ & _ & _ & Fv & _).
+    pose proof (Fv _ _ HN) as E.
     rewrite sub_open, rsub_open, cl_op, rcl_op in E by auto. exact E.
   Qed.
 
   (** The recursive value and the state of a binding are related to the
       recursive value and the state of the interpreter. *)
-  Lemma R_tie ℓ v m r μ : frw ℓ W → Rv v r → Rm m μ →
+  Lemma R_tie ℓ v m r μ : frw ℓ W → ℓ ≠ 0 → Rv v r → Rm m μ →
     Rw (fst (tie ℓ (v, m))) (rw_mu (rsu (rcl ℓ) 0 r)) ∧
       Rm (snd (tie ℓ (v, m))) (rsu_st (rnm (rsub ℓ (rw_mu (rsu (rcl ℓ) 0 r)))) μ).
   Proof.
-    intros Hℓ H1 H2. pose proof (R_close ℓ v r Hℓ H1) as H. split; [exact H|].
+    intros Hℓ N H1 H2. pose proof (R_close ℓ v r Hℓ N H1) as H. split; [exact H|].
     apply R1; auto.
   Qed.
 
@@ -147,6 +149,7 @@ Section ops.
   Section kap.
     Context (ℓ : loc) (Hℓ : frw ℓ W).
     Let Hgh x : Rw (rn (kap ℓ) x) (rrn (kap ℓ) x). Proof. constructor. Qed.
+    Let H0 : rrn (kap ℓ) 0 = rw_an (F 0). Proof. unfold rrn, kap. beq; auto. Qed.
     Let Hg x : S ℓ ≤ x → rn (kap ℓ) x = wvl_an (F x).
     Proof. unfold rn, kap. beq; auto. lia. Qed.
     Let Hh x : S ℓ ≤ x → rrn (kap ℓ) x = rw_an (F x).
@@ -156,12 +159,7 @@ Section ops.
     contradiction. Qed.
 
     (** Kill a fresh anchor on the 2 sides. *)
-    Definition R_kap := R_su J W HW (rn (kap ℓ)) (rrn (kap ℓ)) (S ℓ) Hgh Hg Hh Hx.
-    Lemma Rz_kap c μ : ℓ ≠ 0 → Rz J W c μ →
-      Rz J W (su_comp (nm (rn (kap ℓ))) 0 c) (rsu_st (rnm (rrn (kap ℓ))) μ).
-    Proof.
-      intros N. apply (Rz_su J W HW _ _ (S ℓ) Hgh Hg Hh Hx). unfold rrn, kap. beq; auto.
-    Qed.
+    Definition R_kap := R_su J W HW (rn (kap ℓ)) (rrn (kap ℓ)) (S ℓ) Hgh H0 Hg Hh Hx.
   End kap.
 
   (** ** Reads *)

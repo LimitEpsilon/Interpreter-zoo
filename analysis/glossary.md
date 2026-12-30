@@ -157,6 +157,15 @@ inputs, and the caller has other inputs.
 
 **solution**: the missing conditions and the environment that abduction finds.
 
+**view of the conditions**: it says when a value of the semantics agrees with a value in a condition
+(`view`). The view `weak` permits the top value, and the view `exact` does not permit it.
+
+**case of a run**: a path of the run of a group, with its conditions and its leaf (`paths`). The
+leaf is not known when the path ends without a leaf.
+
+**need**: a precondition of a group (`needs`). It is a list of conditions on the unknown functions
+that suffices for a property of the last configuration.
+
 **apart**: the conditions of a case show that a cell has a different address than each write
 (`apart_of`). The term does not change such a cell.
 
@@ -174,10 +183,42 @@ demands at this place.
 **action**: a change that a turn of a thread makes (`act`). It has the abstract store at the start
 of the turn and the writes of the turn.
 
-**history of a thread**: the abstract stores at the start of each turn.
+**segment**: 1 step of a contract (`seg`). It has a state of the automaton, the abstract store at
+the start of the turn, the writes, and the end. The end is a result, the next state, or no outcome.
 
-**possible condition**: a condition that the history of a thread permits (`may`).
+**contract**: a finite list of segments for the calls of 1 function (`list seg`). It is an automaton
+that starts in the state 0.
 
-**safe thread**: a thread with an action for each of its next turns, for a number of turns (`safe`).
+**speak**: a contract speaks about a state of the store when a segment has a start that describes
+this state (`speaks`).
 
-**check**: the test that each thread is safe with the actions of the other threads (`check`).
+**keep a contract**: a run keeps a contract when a segment describes each of its turns (`good`). A
+function keeps its contracts when each call keeps them (`offers`).
+
+**interface**: the kinds of the shared cells and the contracts of the functions of a library
+(`iface`). A library gives an interface when its module and its state have these properties
+(`gives_lib`).
+
+**client**: the part of a program that starts the threads. It uses the interface of the last
+library.
+
+**outcome of a computation**: the kind of its value and the abstract store after it (`outs`).
+
+**point**: a place where a function waits (`node`). It has the number of a demand, the outcomes
+before this demand, and the state of the contract of the function that yields.
+
+**simulation**: a finite relation between the states of a contract and the points of a function
+(`sim`). Each turn from a point has a segment in the contract.
+
+**possible condition**: a condition that agrees with the outcomes of a path (`may`).
+
+**comparable name**: a shadow or a computation without a closure (`same_comp`). It stands for at
+most 1 value.
+
+**static name**: a name that is a part of the module of a library or of the first function
+(`stat_vl`). Its value does not depend on the state.
+
+**table of a thread**: the abstract stores for each state of its contract (`tab_of`).
+
+**check of a group**: the test that the contracts of the threads agree with each other
+(`group_chk`).

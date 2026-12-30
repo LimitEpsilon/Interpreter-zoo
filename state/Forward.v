@@ -6,7 +6,6 @@
 
     ** Main definitions
 
-    - [leaf J W r μ]: a leaf that stands for the value [r] and the state [μ].
     - [leafo J W o]: a leaf that stands for the outcome [o].
     - [Fwd k], [Den k]: the statements for linking and for a denotation, at
       the fuel [k] of the interpreter.
@@ -14,8 +13,7 @@
     ** Main results
 
     - [transfer]: linking carries the relation from the inner world to the
-      outer world.
-    - [transfer_z]: linking carries a computation that stops.
+      outer world. It also carries a computation that stops.
     - [transfer_tree], [transfer_chain]: the same fact for a trace, and for a chain of
       traces. The leaves can have each type.
     - [forward]: the 2 statements hold at each fuel.
@@ -33,10 +31,6 @@ From State Require Import Syntax Domain Semantics Reference Names Interp Wf Orde
   StandsFor Ops Unique Observer.
 Import ListNotations.
 
-(** A leaf that stands for the value [r] and the state [μ]. *)
-Definition leaf (J : nat) (W : option (renv * rst)) (r : rvl) (μ : rst) (p : vl * st) :
-  Prop := Rv J W (fst p) r ∧ Rm J W (snd p) μ.
-
 (** A leaf that stands for the outcome [o]. A run that stops has no leaf. *)
 Definition leafo (J : nat) (W : option (renv * rst)) (o : out rvl) (p : vl * st) : Prop :=
   match o with Done r μ => leaf J W r μ p | Stop _ => False end.
@@ -52,9 +46,6 @@ Definition Fwd (k : nat) : Prop := ∀ J W σ m ρ μ e o, wfw W → W = None �
 Definition Den (k : nat) : Prop := ∀ J ρ μ e o, wfw (Some (ρ, μ)) → EvL J → k ≤ S J →
   ev k e ρ μ = Some o →
     from (world J (Some (ρ, μ)) (ends o)) (leafo J (Some (ρ, μ)) o) (fun n => denote n e).
-
-(** No state. An observer with this set never stops. *)
-Definition none (_ : rst) : Prop := False.
 
 (** A run that is done also has its leaf for an observer with more stops. *)
 Lemma from_none {A} J W Z (P : A → Prop) t : from (world J W none) P t →
@@ -121,13 +112,11 @@ Section ops.
   Qed.
 
   (** The application of a function that stops. When the function is a shadow,
-      the result is the value of a computation that stops. *)
-  Definition halts (μ : rst) (p : vl * st) : Prop :=
-    ∃ c, fst p = vl_sh (Ans c) ∧ Rz J W c μ.
+      the result is the answer of a computation that stops. *)
   Lemma ap_halt k (IH : Fwd k) (L : k ≤ J) f a m x e ρ ra μ μ' : Rv J W f
     (r_clos x e ρ) → Rv J W a ra → Rm J W m μ → Z μ' →
     ev k e (rcons x (rw_v ra) ρ) μ = Some (Stop μ') →
-      from O (halts μ') (fun n => ap (linkb n) f a m).
+      from O (halts J W μ') (fun n => ap (linkb n) f a m).
   Proof.
     intros Hf Ha Hm HZ E. inversion Hf; subst; simpl.
     - apply from_ret. exists (Call s a m). split; auto.
@@ -173,6 +162,10 @@ Section ops.
 End ops.
 
 (** ** Linking carries "stands for" from the inner world to the outer world *)
+
+(** Use the fact [F] that related values are well formed. A computation with a value and
+    a computation that stops are the first and the last part of [F]. *)
+Ltac wf_by F := first [eapply (proj1 F); eassumption|eapply (proj2 F); eassumption].
 Section transfer.
   Context (K J : nat) (W : option (renv * rst)) (HW : wfw W) (HE : W = None ∨ EvL J)
     (L : K ≤ J) (IH : Fwd K).
@@ -202,15 +195,23 @@ Section transfer.
     (∀ vs r, Rl K Wi vs r →
       from O (fun v => Rl J W v r) (fun n => link_vls (linkb n) (linkv n) σ m vs)) ∧
     (∀ m' μ', Rm K Wi m' μ' →
-      from O (fun v => Rm J W v μ') (fun n => link_st (linkb n) (linkv n) σ m m')).
+      from O (fun v => Rm J W v μ') (fun n => link_st (linkb n) (linkv n) σ m m')) ∧
+    (∀ c μ', Rz K Wi c μ' → ∀ Z : rst → Prop, Z μ' →
+      from (world J W Z) (halts J W μ') (fun n => link_comp (linkb n) (linkv n) σ m c)).
   Proof.
     (** Use [from_bind] with the induction hypothesis for 1 part of a value. *)
     Ltac fb C Fi := eapply from_bind;
-      [apply C; eapply Fi; eassumption|eassumption|cbv beta; intros].
+      [apply C; wf_by Fi|eassumption|cbv beta; intros].
+    (** The same rule for an observer that stops. *)
+    Ltac fz C Fi := eapply from_bind;
+      [apply C; wf_by Fi|apply from_none; eassumption|cbv beta; intros].
     apply R_mutind; simpl; intros.
     - injection H as <- <-. apply from_ret. split; simpl; eauto with real.
     - fb C Fi. fb C Fi. fb C Fi. eapply ap_fwd; eauto.
     - fb C Fi. apply from_ret. eapply R_resume; eauto.
+    - eapply from_cut; [| |exact H0]; [|intros ? ? []]. intros p. apply leaf_of_done.
+    - eapply from_cut; [| |exact (H1 (eq μ0) eq_refl)]; [intros p; apply leaf_of_stop|].
+      intros m' ? <- Hm'. split; simpl; auto. repeat constructor.
     - fb C Fi. destruct a as [v m']. destruct H1. apply from_ret. auto.
     - fb C Fi. eapply rd_fwd; eauto.
     - fb C Fi. eapply ds_fwd; eauto.
@@ -257,7 +258,7 @@ Section transfer.
       + intros s c k (vs & H1 & H2). exists (rsu_vls (rnm (rrn (kap ℓ))) 0 vs).
         split; [|rewrite rlen_su; auto].
         apply (proj1 (proj2 (R_kap J W HW ℓ Hℓ)) _ _ H1).
-      + intros v' H1. pose proof (R_close J W HW ℓ _ _ Hℓ H1) as H2.
+      + intros v' H1. pose proof (R_close J W HW ℓ _ _ Hℓ ltac:(discriminate) H1) as H2.
         rewrite rcl_op in H2; auto.
         eapply rwf_mono; [apply (rwf_lt anyl 1 r ℓ V2); unfold ℓ; lia|]. simpl.
         intros x []. lia.
@@ -276,25 +277,9 @@ Section transfer.
     - fb C Fi. apply from_ret. eauto with real.
     - fb C Fi. fb C Fi. apply from_ret. eauto with real.
     - fb C Fi. fb C Fi. apply from_ret. eauto with real.
-  Qed.
-
-  (** Linking into a computation that stops also stops, or it gives a
-      computation that stops in the same state. *)
-  Lemma transfer_z (Z : rst → Prop) c μ' : Rz K Wi c μ' → Z μ' →
-    from (world J W Z) (halts J W μ') (fun n => link_comp (linkb n) (linkv n) σ m c).
-  Proof.
-    pose proof transfer as (_ & Ts & _ & _ & Tv & _ & Tm). intros H HZ.
-    destruct H as [s v m1 x e ρ1 a μ1 μ' Hs Hv Hm1 E|m1 μ' Hm1 E]; simpl.
-    - eapply from_bind; [apply C; eapply Fi; eassumption|apply from_none, Ts;
-        eassumption|cbv beta; intros f Hf].
-      eapply from_bind; [apply C; eapply Fi; eassumption|apply from_none, Tv;
-        eassumption|cbv beta; intros a' Ha].
-      eapply from_bind; [apply C; eapply Fi; eassumption|apply from_none, Tm;
-        eassumption|cbv beta; intros m' Hm']. eapply ap_halt; eauto.
-    - eapply from_bind; [apply C; eapply Fi; eassumption|apply from_none, Tm;
-        eassumption|cbv beta; intros m' Hm']. apply from_ret.
-      rewrite (R_resume_none J W m' μ') by auto. exists (Others m'). split; auto.
-      constructor; auto.
+    - fz C Fi. fz C Fi. fz C Fi. eapply ap_halt; eauto.
+    - fz C Fi. apply from_ret. rewrite (R_resume_none J W a μ0) by auto.
+      exists (Others a). split; auto. constructor; auto.
   Qed.
 End transfer.
 
@@ -324,25 +309,24 @@ Section trace.
       as WWi by (split; [apply (Re_wf J W HW _ _ Hσ)|apply (Rm_wf J W HW _ _ Hm)]).
     pose proof (chain_link σ m Wσ Wm) as C. pose proof (R_wf K Wi WWi) as Fi.
     pose proof (transfer K J W HW HE L IH σ m ρ μ Hσ Hm)
-      as (_ & Ts & _ & _ & Tv & _ & Tm).
-    pose proof (transfer_z K J W HW HE L IH σ m ρ μ Hσ Hm Z) as Tz.
+      as (_ & Ts & _ & _ & Tv & _ & Tm & Tz).
     apply tree_mutind; simpl; auto; try tauto.
     - intros u t IHt [(c & μ1 & -> & H1 & H2)|[[Ho (r1 & H1)] H2]].
       + assert (wf_comp anyl 0 c) as Wc.
         { destruct H1 as [? ? ? ? ? ? ? ? ? A1 A2 A3|? ? A1]; simpl;
-            repeat split; eapply Fi; eassumption. }
+            repeat split; wf_by Fi. }
         eapply (from_bind _ (fun v => ∃ c', v = vl_sh (Ans c') ∧ Rz J W c' μ1));
           [apply (proj1 (proj2 C) (Ans c)); exact Wc| |].
-        * eapply from_bind; [apply C; exact Wc|apply Tz; eauto|cbv beta].
-          intros [v m'] Hv. apply from_ret. exact Hv.
+        * eapply from_bind; [apply C; exact Wc|apply (Tz _ _ H1 Z H2)|cbv beta].
+          intros ? (c' & -> & Hc). apply from_ret. eauto.
         * intros v (c' & -> & Hc). apply from_halt; auto.
           exists c', μ1. auto.
-      + eapply from_bind; [apply C; eapply Fi; eassumption|apply from_none, Tv;
+      + eapply from_bind; [apply C; wf_by Fi|apply from_none, Tv;
           eassumption|cbv beta; intros u' Hu'].
         apply from_demand; auto. simpl. eauto.
     - intros s bs IHb H. change (wp (world K Wi Z) P (Match s bs)) in H.
       apply wp_match in H as [[]|(c & k & (vs & H1 & H2) & H)].
-      eapply from_bind; [apply C; eapply Fi; eassumption|apply from_none, Ts;
+      eapply from_bind; [apply C; wf_by Fi|apply from_none, Ts;
         eassumption|cbv beta; intros v Hv]. destruct (IHb _ _ H) as (n0 & E). exists n0.
           intros n Ln.
       specialize (E n Ln).
@@ -380,12 +364,12 @@ Section trace.
       as WWi by (split; [apply (Re_wf J W HW _ _ Hσ)|apply (Rm_wf J W HW _ _ Hm)]).
     pose proof (chain_link σ m Wσ Wm) as C. pose proof (R_wf K Wi WWi) as Fi.
     pose proof (transfer K J W HW HE L IH σ m ρ μ Hσ Hm)
-      as (_ & _ & _ & _ & Tv & _ & Tm).
+      as (_ & _ & _ & _ & Tv & _ & Tm & _).
     apply (transfer_chain _ (pw anyl)). intros [v m'] H.
     destruct o as [r μ'|]; [|contradiction]. destruct H as [H1 H2]. simpl in *.
-    eapply from_bind; [apply C; eapply Fi; eassumption|apply Tv; eassumption|cbv beta;
+    eapply from_bind; [apply C; wf_by Fi|apply Tv; eassumption|cbv beta;
       intros v' Hv'].
-    eapply from_bind; [apply C; eapply Fi; eassumption|apply Tm; eassumption|cbv beta;
+    eapply from_bind; [apply C; wf_by Fi|apply Tm; eassumption|cbv beta;
       intros m'' Hm'']. apply from_ret. split; auto.
   Qed.
 End trace.
@@ -479,10 +463,10 @@ Section den.
       apply (proj1 (proj2 (R_kap J W HW ℓ Hℓ)) _ _ H1).
     - intros u (c & μ1 & -> & H1 & H2). exists (su_comp (Rn (kap ℓ)) 0 c),
         (rsu_st (rnm (rrn (kap ℓ))) μ1).
-      split; [reflexivity|]. split; [apply (Rz_kap J W HW ℓ Hℓ); eauto; discriminate|].
+      split; [reflexivity|]. split; [apply (R_kap J W HW ℓ Hℓ); eauto|].
       destruct o; simpl in *; [auto|]. subst. reflexivity.
     - destruct o as [r μ1|]; simpl; [|tauto].
-      intros [v m] [H1 H2]. apply (R_tie J W HW ℓ v m r μ1 Hℓ H1 H2).
+      intros [v m] [H1 H2]. apply (R_tie J W HW ℓ v m r μ1 Hℓ ltac:(discriminate) H1 H2).
   Qed.
   Lemma chain_right x e : chain (fun n => right_side n 1 x e).
   Proof.
@@ -793,7 +777,7 @@ Proof.
   specialize (F (Nat.max n n') ltac:(lia)). specialize (F' (Nat.max n n') ltac:(lia)).
   rewrite <- Ed, <- Eρ, <- (meq_lift _ _ Eμ) in F'.
   destruct (R_empty K) as (_ & _ & _ & _ & Rve & _).
-  destruct (R_det K None I (or_introl eq_refl)) as (_ & _ & _ & _ & _ & _ & Dm).
+  destruct (R_det K None I (or_introl eq_refl)) as (_ & _ & _ & _ & _ & _ & Dm & _).
   apply wp_empty in F as [(p & E1 & A)|(m & μ1 & t & E1 & A1 & _ & A2)];
     apply wp_empty in F' as [(p' & E2 & B)|(m' & μ1' & t' & E2 & B1 & _ & B2)];
     rewrite E1 in E2; try discriminate.

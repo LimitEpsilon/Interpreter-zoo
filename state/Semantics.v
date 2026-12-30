@@ -90,6 +90,7 @@ Section link.
     | Call s v m =>
       let* f := link_shdw s in let* a := link_vl v in let* m' := link_st m in ap f a m'
     | Others m => let* m' := link_st m in Ret (resume m')
+    | Turn c => cut leaf_of (fun m => (vstop, m)) (link_comp c)
     end
   with link_shdw (s : shdw) : trace vl :=
     match s with

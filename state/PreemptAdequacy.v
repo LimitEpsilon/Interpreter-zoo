@@ -40,14 +40,6 @@ Lemma rexec_app N π1 π2 : ∀ c, rexec N (π1 ++ π2)%list c = let? c := rexec
   rexec N π2 c.
 Proof. induction π1; intros c; simpl; auto. destruct (rstep _ _ _); auto. Qed.
 
-(** The threads after a change of 1 thread. *)
-Lemma nth_put {A} (d : A) i a : ∀ l j, nth j (put_th d l i a) d = if Nat.eqb j i then a
-  else nth j l d.
-Proof.
-  induction i as [|i IH]; intros [|b l] [|j]; simpl; auto; try (rewrite IH; auto).
-  - destruct j; auto. - destruct j; auto.
-Qed.
-
 (** The state and the thread after a turn. *)
 Definition out_of (t : res rvl) : option (rst * rthread) :=
   match t with

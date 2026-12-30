@@ -91,7 +91,7 @@ Example use_2_ok : only "closed" (show (sum 8 use_2)) =
 Proof. now vm_compute. Qed.
 
 (** A part of a condition without the top value has only itself below it. *)
-Ltac exact_part := repeat match goal with
+Ltac exact_part := simpl vw_s in *; simpl vw_v in *; repeat match goal with
   | H : none _ |- _ => destruct H
   | H : co_vl _ _ _ _ |- _ => inversion H; clear H; subst
   | H : co_shdw _ _ _ _ |- _ => inversion H; clear H; subst

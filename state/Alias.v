@@ -182,11 +182,11 @@ Proof. vm_compute. auto. Qed.
 (** ** The allocations of a term *)
 
 (** The addresses of the allocations in the history [m]. The history of an
-    unknown computation includes the history before it. *)
+    unknown computation that is done includes the history before it. *)
 Fixpoint own (m : st) : list vl :=
   match m with
   | st_mt _ => []
-  | st_ans c => match c with Init => [] | Call _ _ m | Others m => own m end
+  | st_ans c => match c with Init | Turn _ => [] | Call _ _ m | Others m => own m end
   | st_ref m _ => new_at m 0 :: own m
   | st_put m _ _ | st_flip m | st_fork m _ | st_next m _ => own m
   end.
@@ -197,7 +197,7 @@ Fixpoint grows (J : nat) (W : option (renv * rst)) (m : st) : Prop :=
   | st_mt _ => True
   | st_ans c =>
     match c with
-    | Init => True
+    | Init | Turn _ => True
     | Call _ _ m | Others m => grows J W m ∧ ∀ r μ μ', Rm J W m μ → Rc J W c r μ' →
         List.length (cells μ) ≤ List.length (cells μ')
     end
@@ -237,6 +237,7 @@ Proof.
   - intros m IH μ [G1 G2] H. inversion H as [|? r ? Hc| | | | |]; subst.
     inversion Hc; subst. eapply apart_grow; [|apply IH; [exact G1|eassumption]].
     eapply G2; eauto.
+  - intros c _ μ _ _. split; constructor.
   - intros ω μ _ _. split; constructor.
   - intros m IH v _ μ G H. inversion H as [| |? ? μ1 r H1 H2| | | |]; subst.
     pose proof (R_new_at J W m μ1 0 H1) as Hn. rewrite Nat.add_0_r in Hn.
@@ -317,7 +318,8 @@ Qed.
 Fixpoint plain (m : st) : Prop :=
   match m with
   | st_mt _ => True
-  | st_ans c => match c with Init => True | Call _ _ m | Others m => plain m end
+  | st_ans c =>
+    match c with Init => True | Call _ _ m | Others m => plain m | Turn _ => False end
   | st_ref m _ | st_put m _ _ | st_flip m | st_fork m _ => plain m
   | st_next _ _ => False
   end.
@@ -327,7 +329,7 @@ Lemma same_cells J W m μ μ' : wfw W → Rm J W m μ → Rm J W m μ' →
   List.length (cells μ) = List.length (cells μ').
 Proof.
   intros HW H H'.
-  destruct (R_det J W HW (or_intror (ev_lift J))) as (_ & _ & _ & _ & _ & _ & D).
+  destruct (R_det J W HW (or_intror (ev_lift J))) as (_ & _ & _ & _ & _ & _ & D & _).
   pose proof (D _ _ H _ H') as (E & _)%meq_parts.
   apply (f_equal (@List.length _)) in E. rewrite !length_map in E. exact E.
 Qed.
@@ -346,14 +348,16 @@ Proof.
   - intros _ μ H. inversion H as [|? r ? Hc| | | | |]; subst. inversion Hc; subst.
     split; [exact I|]. unfold W in *. congruence.
   - intros s _ v _ m IH Hp μ H. inversion H as [|? r ? Hc| | | | |]; subst.
-    inversion Hc as [|? ? ? ? ? ? ? μ1 ? ? ? ? Hm E|]; subst.
+    inversion Hc as [|? ? ? ? ? ? ? μ1 ? ? ? ? Hm E| | |]; subst.
     destruct (IH Hp μ1 Hm) as [G N]. split; [split; [exact G|]|eapply ev_grow; eauto].
     intros r1 μ2 μ' Hm2 Hc'.
-    inversion Hc' as [|? ? ? ? ? ? ? μ3 ? ? ? ? Hm3 E3|]; subst.
+    inversion Hc' as [|? ? ? ? ? ? ? μ3 ? ? ? ? Hm3 E3| | |]; subst.
     destruct (IH Hp μ3 Hm3) as [_ N3]. apply ev_grow in E3 as [_ L]; auto.
     pose proof (same_cells J W m μ2 μ3 HW Hm2 Hm3). lia.
   - intros m IH Hp μ H. inversion H as [|? r ? Hc| | | | |]; subst.
-    inversion Hc as [| |? ? ? ? Hm E]; subst. destruct (IH Hp _ Hm) as [_ N]. congruence.
+    inversion Hc as [| |? ? ? ? Hm E| |]; subst. destruct (IH Hp _ Hm) as [_ N].
+    congruence.
+  - intros c _ [].
   - intros ω _ μ H. inversion H; subst. simpl. auto.
   - intros m IH v _ Hp μ H. inversion H; subst. simpl. eapply IH; eauto.
   - intros m IH a _ v _ Hp μ H. inversion H; subst. simpl. eapply IH; eauto.

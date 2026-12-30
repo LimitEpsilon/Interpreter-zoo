@@ -93,6 +93,25 @@ Proof.
     auto.
 Qed.
 
+(** [cut] keeps the order. *)
+Lemma tle_cut_all {B} (fd : vl * st → B) (fs : st → B) :
+  (∀ t t', tle t t' → tle (cut fd fs t) (cut fd fs t')) ∧
+  (∀ bs bs', all2 tle bs bs' → all2 tle (map (fun b => (fst b, cut fd fs (snd b))) bs)
+    (map (fun b => (fst b, cut fd fs (snd b))) bs')).
+Proof.
+  apply tree_mutind.
+  - simpl. auto.
+  - intros a t' ->. reflexivity.
+  - intros u t IH t' (t1 & -> & H). specialize (IH _ H). cbn [cut].
+    destruct u as [|[c| | | | |]| | |]; try (eexists; eauto; fail).
+    destruct (at_stop c); [reflexivity|]. eexists. split; [reflexivity|]. simpl. auto.
+  - intros s bs IH t' (bs' & -> & H). eexists. split; [reflexivity|]. apply IH, H.
+  - intros [|b' bs']; simpl; auto.
+  - intros c n t bs IH1 IH2 [|b bs']; simpl; auto. intros (E & H1 & H2). auto.
+Qed.
+Lemma tle_cut {B} (fd : vl * st → B) (fs : st → B) t t' : tle t t' →
+  tle (cut fd fs t) (cut fd fs t').
+Proof. apply tle_cut_all. Qed.
 (** [killg] keeps the order. *)
 Lemma tle_killg {A} ℓ (t t' : trace A) : tle t t' → tle (killg ℓ t) (killg ℓ t').
 Proof. apply tle_tmap_all. Qed.
@@ -141,6 +160,7 @@ Section link.
     Ltac lb := repeat lb1.
     apply dom_mutind; simpl; intros; sp; auto; try (lb; auto; fail).
     - lb. apply tle_ap; auto.
+    - apply tle_cut. auto.
     - eapply tle_bind; [apply tle_killg, Hlk; auto| |auto].
       + eapply wf_mono_vl; [apply (wf_open anyl); eassumption|]. auto.
       + apply wft_killg with (Q := anyl); auto. apply Wlk; auto.

@@ -46,6 +46,8 @@ The call of an unknown function and the read of an unknown cell have the rank 2.
 A state can hold a chain of unknown calls.
 The state after $n$ such calls has at least the rank $n$, because each call holds the state before it.
 
+The denotation of a term does not have the form $\TurnE(c)$, so this section does not use it.
+
 The analysis needs a value $\top$ that is above each value.
 The domain already has a shadow with the necessary properties:
 \[\top\triangleq\selval[.]{c}\quad\text{and}\quad m_\top\triangleq\selmem[.]{c}\quad\text{where }c=\OthersE(\mempty{\omega})\]

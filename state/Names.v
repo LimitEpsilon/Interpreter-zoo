@@ -47,7 +47,7 @@ Definition ok (Q : loc → Prop) (k : nat) (a : anc) : Prop :=
 Fixpoint wf_comp (Q : loc → Prop) (k : nat) (c : comp) : Prop :=
   match c with
   | Init => True | Call s v m => wf_shdw Q k s ∧ wf_vl Q k v ∧ wf_st Q k m
-  | Others m => wf_st Q k m
+  | Others m => wf_st Q k m | Turn c => wf_comp Q k c
   end
 with wf_shdw Q k s :=
   match s with

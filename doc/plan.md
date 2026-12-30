@@ -7,8 +7,9 @@ choice and threads. The terms are the terms of [../denot/glossary.md](../denot/g
 references are at the end.
 
 Steps 1, 2 and 4 to 11 are done. The author decided to skip step 3, because it adds nothing
-fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each method
-has an instance in Rocq. The section "Decisions of the author" has the answers to 3 questions.
+fundamental to the semantics. Step 7 has a derivation for each of the 4 methods, and each
+method has an instance in Rocq. The section "Decisions of the author" has the answers to 3
+questions.
 
 2 earlier texts of the author are the source of many parts:
 
@@ -18,11 +19,12 @@ has an instance in Rocq. The section "Decisions of the author" has the answers t
 - The **type-state sketch** is in the repository `snt`, in `type-state-analysis/main.tex`. It has
   a bottom-up analysis for commands with a heap and no functions.
 
-The plan has 3 parts:
+The plan has 4 parts:
 
 - Part A adds a store and threads to the shadow semantics (steps 1 to 4).
 - Part B shows that modular analyses are abstractions of the shadow semantics (steps 5 to 9).
 - Part C compares the shadow semantics with LAGC semantics and with other work (steps 10 and 11).
+- Part D analyzes a group of threads before the linking of its library (step 12).
 
 ## The claim
 
@@ -67,6 +69,7 @@ of this analysis. It is not a part of the semantics.
 | The denotation of a term has a result in a world exactly when the interpreter has a result there. | `denote_adequate` in `state/` | An analysis can be sound for each environment and each state, before linking. |
 | A program with threads has the final states of the interpreter, for each finite schedule. | `schedule_adequate` in `state/` | An analysis of 1 thread is sound for each run of the other threads. |
 | Linking into the run of a group of threads gives the same result as the run after the linking. | `group_link`, `group_commutes` in `state/` | A part of a program with threads is open code, and the claims about linking apply to it. |
+| The run of a group with unknown functions does all moves of its threads. It has the outcome of the interpreter in each world. | `run_open` in `state/` | An analysis can combine the threads before the linking of their library. |
 | For an infinite schedule, the program has the states of the interpreter after each number of turns. | `chain_adequate` in `state/` | An analysis is sound for a program that runs forever. |
 | A switch before each memory operation is a translation of terms. The translation keeps each result of a program. | `preempt_adequate` in `state/` | The analysis of a translated program is sound for this model of threads. |
 | 2 linkings have the same result as 1 linking. | `link_link` in `state/`, `call_a` and `call_b` in `denot/` | The order of the linkings does not change what an analysis is sound for. |
@@ -292,6 +295,7 @@ So a multirelation can be the domain of an analysis.
 | Form | Kind | Meaning |
 |---|---|---|
 | `Others m` | computation | the run of the other threads from the state `m` |
+| `Turn c` | computation | the run of `c` up to its end or its next yield (step 12) |
 | `st_fork m v` | state | the state `m` after the start of a thread with the function `v` |
 | `st_next m m1` | state | the state `m`, with the state `m1` for the next yield |
 
@@ -307,11 +311,10 @@ So a multirelation can be the domain of an analysis.
 - **How a thread continues.** A turn runs the thread again from its start, with 1 more state in its
   script. A script is the list of stores of a transition trace. So the semantics needs no function
   that continues a thread.
-- **A group of threads.** The run of a schedule also applies to a group with unknowns (`run`). A
-  turn runs when its end is known. The call of an unknown function can yield, so such a turn waits
-  as a residual. Linking continues the run (`Group.v`). The domain names
-  the value and the state of a call that is done, and not the state of a call that stops. The
-  theorems do not need this name, but an analysis of a group before the linking needs it.
+- **A group of threads.** The run of a schedule also applies to a group with unknowns (`run`). An
+  unknown function can yield, and `Turn c` names the outcome of its call. So the run does all moves
+  of the threads that the group has. Unknown code can start other threads. A move of such a thread
+  waits as a residual, and linking continues the run (`Group.v`).
 - **Recursive bindings.** The author decided to accept `x = f (λ_. x)` for an unknown `f`. The
   semantics needs no change for this. Linking completes the binding when `f` does not yield. When
   `f` shows `x` to other threads at a yield, the use of this copy fails.
@@ -666,7 +669,7 @@ analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `
 - Abduction is a match of `Σ` with `Σ₁`, and it needs no search for a frame (`abduce_ok`). `Σ₀` can
   have a library and the fields of a cell.
 - The analysis of threads has a theorem about each finite schedule of the interpreter
-  (`analyze_ok`).
+  (`analyze_ok`). Step 12 gives the form of this analysis for an unknown library.
 - The summary of a thread needs 1 analysis. The search for the actions only decides the conditions
   of the summaries. The analysis of [M14] analyzes a thread again in each iteration.
 - A thread is an open term. In `ThreadExamples.v`, 2 threads use a lock from a library. The summary
@@ -687,14 +690,14 @@ analyses. The files are in [../analysis/](../analysis/), from `Valuation.v` to `
   with an unknown demand. The analysis of step 8 needed this change.
 - A set of the possible writes of each thread is not sufficient for a lock. An action also holds the
   kinds of the shared cells at the start of the turn.
-- The proof uses a number of turns, and not an invariant of the full program. A thread is safe for
-  `d` more turns, for each `d`.
+- The first version had a check with a bound on the number of turns. A contract with a loop removes
+  the bound (step 12).
 
 #### Open points
 
 - A fixed point for loops. The type-state sketch has an iteration and no abstraction for it.
-- Threads with loops, for example a thread that waits for a lock. The rule for a safe thread permits
-  them, but the check needs a finite summary.
+- A check for functions that call themselves. A contract can describe such a function (step 12),
+  but the proof is by hand.
 - Shared cells that hold addresses or functions. The analysis keeps only the kind of a constructor.
 - Threads that start threads.
 - Preconditions with inductive predicates, as in [CDOY09].
@@ -754,10 +757,9 @@ What the work gives:
   branches. Each symbolic run has a schedule that does not depend on the values of the symbolic
   variables (`local_codes`).
 - The run of a group of threads in a state with unknowns, in [../state/](../state/) (`run`,
-  `link_run`). A turn runs when its end is known. A turn that calls an unknown function waits as a
-  residual, and a later linking continues the run. Linking commutes with this run for each group,
-  each schedule and each world (`group_link`, `group_commutes`). `local_link` and
-  `schedule_adequate` are instances.
+  `link_run`). A turn that calls an unknown function has 1 branch for each outcome of the call.
+  Linking commutes with this run for each group, each schedule and each world (`group_link`,
+  `group_commutes`). `local_link` and `schedule_adequate` are instances.
 - The translation of a program (`trp`). 1 step of LAGC is 1 turn. The rest of a program is a
   function, a parallel composition has a join cell, and a call is a `fork`.
 - The theorem in 2 directions (`lagc_den`, `den_lagc`). For each sequence of choices there is 1
@@ -825,6 +827,104 @@ The section also gives a position for the works that this plan named before:
 3 limits are important for a reader. The analyses have no implementation outside Rocq, they have
 no domain for numbers, and there is no experiment with real programs.
 
+## Step 12. A group of threads before linking (done)
+
+The first analysis of threads in step 9 combined the threads only after the linking of the library.
+This step combines the threads first. It has 2 analyses. The first analysis tells what the group
+needs from the library, for 1 schedule. The second analysis has 1 result for all schedules, and it
+uses contracts of the library.
+
+### The form (done)
+
+The outcome of a computation is done or stopped. `Ans c` and `st_ans c` name the parts of an outcome
+that is done. The state of a stop had no name, so a run stopped at the first unknown call. `Turn c`
+gives this name.
+
+The author gave the criterion for a constructor. A constructor marks 1 semantic operation. An
+operation needs its own constructor when a case analysis on the other shadows cannot express it.
+
+- The operation of `Turn` is `cut`, that is the run up to the next yield.
+- 2 functions can have the same outcome when they are done, and different states when they stop. So
+  the other shadows cannot express `cut`.
+- `Others m` names what a thread gets from the other threads. `Turn c` names what unknown code gives
+  to them. In the terms of rely and guarantee, the first is the rely part and the second is the
+  guarantee part.
+
+`denote` does not change, and `group_link` keeps its statement. `run_open` says that the run of a
+group with unknown functions does all moves, and that it has the outcome of the interpreter.
+
+### The cases of a run (done)
+
+`Explore.v` analyzes a group for 1 finite schedule. The cases of its run have the conditions of step
+9, and the preconditions of the good cases are the needs of the group.
+
+2 parts of the design for this step were not correct:
+
+- **The observer.** The design had no change in the definition of a sound observer. But a branch on
+  `Ans (Turn (Call s v m))` is a demand without a guard before it. So `sound` has 1 more field
+  (`so_turn`).
+- **The top value.** The design used the abstract linking of step 8 for `Turn c`. An unknown demand
+  can hide a yield, and `cut` must show each stop with its state. So the abstract linking has no
+  rule for `Turn c`. The summary of a group is the exact run at a fixed fuel. A path without a leaf
+  is a case that the analysis does not know.
+
+### The check for all schedules (done)
+
+A contract describes the turns of 1 function. It is a finite automaton, and a segment is a turn with
+its start store, its writes and its end. The end is `done` with a kind, or `stop` with the next
+state. So a contract is an abstraction of `Turn c`, and it can have a loop.
+
+There are 3 checks, and each check reads 1 part of the program:
+
+1. The summary of a function has a simulation in its contract (`Simulate.v`). The function can call
+   unknown functions with contracts.
+2. The contracts of the threads agree with each other (`Contract.v`). This check reads no code.
+3. A library has the contracts of its interface (`Interface.v`).
+
+`analyze_ok` is about each list of libraries with their interfaces, and about each finite schedule.
+The analysis of the client occurs 1 time. In `ThreadExamples.v`, 1 client is correct with 3
+different libraries for a lock, and the check of 2 wrong libraries fails. A second library uses the
+first library and hides the lock.
+
+The design had 2 other forms, and both were not general:
+
+- **A history for each turn.** The check of step 9 followed the stores at each turn. With an unknown
+  function that yields in a loop, the number of histories is not finite.
+- **A set of waits.** This check keeps only the numbers of the demands. It loses the relation
+  between the answer of a call and the later conditions.
+
+A point has the demand, the outcomes before it, and the state of the contract. The number of points
+is finite, and the names of an earlier turn keep their values (`R_snoc`). So the check needs no
+bound on the number of turns.
+
+`SpinLock.v` has a function that waits for the lock. Each summary of its body has an unknown demand,
+so the check does not hold. For larger bounds, the check did not end in 25 seconds. But its contract
+has a proof by hand, and the analysis of the client does not change. The result is then that no
+thread gives `busy`.
+
+A check that is modular in the threads and in the procedures is not an idea of this work. [FFQ02]
+checks 1 thread at a time, with an assumption of the programmer about the other threads. [FFQS05]
+also uses specifications of the procedures.
+
+Limits of the check for all schedules:
+
+- The analyst writes the contracts of a library. The search finds the contracts of the threads.
+- A function that calls itself needs a proof by hand.
+- A thread cannot start a thread, and the first turn has 1 case.
+- When an unknown function yields, its argument cannot be a function.
+- A thread that fails has no final state, so the theorem does not speak about it. The theorem also
+  does not say that a thread that waits becomes done.
+
+Limits of the cases of a run:
+
+- Each schedule has its own run, and the number of cases can be exponential.
+- A turn runs a thread again from its start. The names of the calls in 2 turns do not show their
+  relation, so the analysis keeps cases that cannot occur.
+- After an unknown call, each cell has an unknown content, also a cell that the function cannot
+  reach.
+- For a group that starts from the empty store, the analysis can miss each precondition before the
+  linking. The test for a contradiction does not compare 2 oracles.
+
 ## Order of the work
 
 The steps are in the order of the work, with 1 exception. Step 7 needs step 3 only for the
@@ -851,7 +951,7 @@ analyses of control flow.
 `doc/citations.bib` has the works that the document cites. This plan uses the text of [DHH+24] and
 [K19]. It uses parts of the text of the other works, with these exceptions:
 
-- It uses only the abstracts of [CDG93], [FF99], [MRV12] and [TaJo94].
+- It uses only the abstracts of [CDG93], [FF99], [FFQS05], [MRV12] and [TaJo94].
 - It uses the slides of a talk on [MJ20].
 - [B96] comes from the descriptions in [BHN16], [DHH+24] and [DKL22].
 
@@ -876,6 +976,10 @@ analyses of control flow.
 - [DKL25] Y. Dvir, O. Kammar, O. Lahav. A Brookes-style denotational semantics for
   release/acquire concurrency. TOPLAS, 2025.
 - [FF99] C. Flanagan, M. Felleisen. Componential set-based analysis. TOPLAS 21(2), 1999.
+- [FFQ02] C. Flanagan, S. N. Freund, S. Qadeer. Thread-modular verification for shared-memory
+  programs. ESOP 2002, LNCS 2305.
+- [FFQS05] C. Flanagan, S. N. Freund, S. Qadeer, S. A. Seshia. Modular verification of
+  multithreaded programs. Theoretical Computer Science 338(1-3), 2005.
 - [FS15] H. Furusawa, G. Struth. Taming multirelations. arXiv 1501.05147, 2015.
 - [H22] N. Heidler. Mechanization of LAGC semantics in Isabelle. arXiv 2202.08017, 2022.
 - [HIT25] A. M. Fadaei Ayyam, M. Sammler. HITrees: higher-order interaction trees. arXiv 2510.14558,

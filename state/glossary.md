@@ -36,8 +36,16 @@ The start state is the empty store or the state after an unknown computation.
 
 **state for a yield**: the state at the end of the next yield of a thread (`st_next`, `nx`).
 
-**unknown computation**: a computation that waits for the unknowns (`comp`). It is `Init`, the call
-of a shadow in a state, or the run of the other threads from a state. It gives a value and a state.
+**unknown computation**: a computation that waits for the unknowns (`comp`). It gives a value and a
+state. It has 1 of these 4 forms:
+
+- `Init`,
+- the call of a shadow in a state,
+- the run of the other threads from a state,
+- 1 turn of an unknown computation.
+
+**turn of a computation**: the run of an unknown computation up to its end or its next yield without
+an answer (`Turn`). Its value tells the outcome, and its state is the state of the stop.
 
 **unknown state**: the state that a denotation does not have (`M0`).
 
@@ -87,13 +95,22 @@ unknown parts.
 **move**: 1 step of a group (`move`). It is a turn of a thread of the group, or a write by a thread
 outside the group.
 
-**known end**: a turn has a known end when its trace gets to a leaf, or to a yield in a state with a
-known start (`pause`, `known`). The end is not known at the call of an unknown function.
+**at a stop**: a yield is at a stop when its state starts with the empty store and has no state for
+this yield (`at_stop`). Then the thread stops, for each linking.
+
+**end of a turn**: the value and the state of a thread that is done, or the state in which the
+thread stops (`stop`). `cut` ends a trace at the end of its turn, and `pause` gives the end.
+
+**known thread**: a thread is known when the group has its function (`pick`). A thread that has no
+turn yet is not known when the start of the history is an unknown state (`known`).
 
 **residual**: the moves that remain after a run, with the group before these moves (`residual`).
-When no move remains, the run did all moves.
+When no move remains, the run did all moves. A move remains when its thread is not known.
 
 **script**: the states at the start of the turns of 1 thread, as 1 state (`script`).
+
+**longer script**: a script with 1 more state at its end (`snoc`). A run that is done has the same
+value with a longer script.
 
 **preemption**: a switch to a different thread immediately before a read or a write (`preempt`).
 

@@ -17,6 +17,8 @@
     - [new_at], [pick_at], [look]: the 3 questions that a term can ask about a
       state.
     - [resume]: the value and the state after a yield.
+    - [cut]: run a trace up to the end of its turn. The computation [Turn c] marks this
+      operation on an unknown computation.
 
     ** Notes
 
@@ -31,6 +33,10 @@
     - Threads. A state records the threads that start. The computation
       [Others m] is the run of the other threads from the state [m]. The state
       [st_next m m1] has the state [m1] for the next yield.
+    - Turns. The run of an unknown computation [c] has 2 possible outcomes. It is done,
+      or it stops at a yield. [Ans c] and [st_ans c] name the parts of the first outcome.
+      [Ans (Turn c)] tells which outcome occurs, and [st_ans (Turn c)] is the state of the
+      stop.
     - Anchors. A weak value [wvl_mu v] binds the index [B 0] in [v]. The name
       0 is the dead anchor. *)
 From Stdlib Require Import Utf8 String Bool Arith List.
@@ -102,7 +108,8 @@ Inductive anc := B (i : nat) | F (ℓ : loc).
 (** The semantic domain. The types are these:
 
     - [comp]: an unknown computation. It is the unknown start [Init], or the
-      call of the shadow [s] at the argument [v] in the state [m].
+      call of the shadow [s] at the argument [v] in the state [m]. [Turn c] is
+      the run of [c] up to its end or to its first yield without an answer.
     - [shdw]: a shadow, that is an unknown value. [Ans c] is the value of [c].
       [Read s x] reads [x] from the module [s]. [Dstr s c i] is field [i] of
       [s]. [Deref m a] is the value of the cell [a] in [m]. [New c k] is the
@@ -118,7 +125,7 @@ Inductive anc := B (i : nat) | F (ℓ : loc).
       [st_ans c] is the state after [c]. [st_ref m v] adds a cell with the
       value [v]. [st_put m a v] writes [v] to [a]. [st_flip m] makes 1 choice. *)
 Inductive comp :=
-  | Init | Call (s : shdw) (v : vl) (m : st) | Others (m : st)
+  | Init | Call (s : shdw) (v : vl) (m : st) | Others (m : st) | Turn (c : comp)
 with shdw :=
   | Ans (c : comp) | Read (s : shdw) (x : var) | Dstr (s : shdw) (c : cstr) (i : nat)
   | Deref (m : st) (a : vl) | New (c : comp) (k : nat) | Pick (c : comp) (k : nat)
@@ -160,7 +167,7 @@ Combined Scheme dom_mutind from comp_ind', shdw_ind', nv_ind', wvl_ind', vl_ind'
 Fixpoint su_comp (g : nat → anc → wvl) (k : nat) (c : comp) : comp :=
   match c with
   | Init => Init | Call s v m => Call (su_shdw g k s) (su_vl g k v) (su_st g k m)
-  | Others m => Others (su_st g k m)
+  | Others m => Others (su_st g k m) | Turn c => Turn (su_comp g k c)
   end
 with su_shdw g k s :=
   match s with
@@ -238,7 +245,7 @@ Definition unroll (v : vl) : vl := su_vl (un v) 0 v.
 Fixpoint sup_comp (c : comp) : nat :=
   match c with
   | Init => 0 | Call s v m => Nat.max (sup_shdw s) (Nat.max (sup_vl v) (sup_st m))
-  | Others m => sup_st m
+  | Others m => sup_st m | Turn c => sup_comp c
   end
 with sup_shdw s :=
   match s with
@@ -327,7 +334,7 @@ Fixpoint same_comp (c c' : comp) : bool :=
   match c, c' with
   | Init, Init => true
   | Call s v m, Call s' v' m' => same_shdw s s' && (same_vl v v' && same_st m m')
-  | Others m, Others m' => same_st m m'
+  | Others m, Others m' => same_st m m' | Turn c, Turn c' => same_comp c c'
   | _, _ => false
   end
 with same_shdw s s' :=
@@ -438,6 +445,52 @@ Definition answer (c : comp) : vl * st := (vl_sh (Ans c), st_ans c).
 (** The value and the state after a yield in the state [m]. *)
 Definition resume (m : st) : vl * st :=
   match next m with Some m1 => (vunit, m1) | None => answer (Others m) end.
+
+(** ** The end of a turn *)
+
+(** The start of the history [m] is known, and the history has no state for a yield. *)
+Fixpoint spent (m : st) : bool :=
+  match m with
+  | st_mt _ => true | st_ans _ | st_next _ _ => false
+  | st_ref m _ | st_put m _ _ | st_flip m | st_fork m _ => spent m
+  end.
+
+(** The value of [Turn c] when [c] is done, and when it stops. *)
+Definition vdone : vl := vl_cstr "done"%string vnil.
+Definition vstop : vl := vl_cstr "stop"%string vnil.
+(** The empty store. It is the state of [Turn c] when [c] is done, because [st_ans c]
+    is then the name of the state. *)
+Definition void : st := st_mt (fun _ => false).
+(** The computation [c] stops. It is a yield, and no answer is left. *)
+Definition at_stop (c : comp) : bool := match c with Others m => spent m | _ => false end.
+(** The state in which the computation [c] stops. *)
+Definition stop_st (c : comp) : st :=
+  match c with Others m => m | _ => st_ans (Turn c) end.
+
+Section cut.
+  Context {B : Type} (fd : vl * st → B) (fs : st → B).
+  (** Run a trace up to its end or to its first yield without an answer. The result is
+      [fd] of the leaf, or [fs] of the state of the yield. For an unknown computation, the
+      trace has 1 branch for each of the 2 cases. *)
+  Fixpoint cut (t : trace (vl * st)) : trace B :=
+    match t with
+    | Bot => Bot | Ret p => Ret (fd p)
+    | Guard u t =>
+      match u with
+      | vl_sh (Ans c) => if at_stop c then Ret (fs (stop_st c)) else Match (Ans (Turn c))
+          (("done"%string, 0, cut t) :: ("stop"%string, 0, Ret (fs (stop_st c))) :: nil)
+      | _ => Guard u (cut t)
+      end
+    | Match s bs => Match s (map (fun b => (fst b, cut (snd b))) bs)
+    end%list.
+End cut.
+(** The outcome of a leaf. The leaf can be the answer of an unknown computation. *)
+Definition leaf_of (p : vl * st) : vl * st :=
+  match p with
+  | (vl_sh (Ans c), st_ans c') => (if at_stop c then vstop else vl_sh (Ans (Turn c)),
+      if at_stop c' then stop_st c' else st_ans (Turn c'))
+  | _ => (vdone, void)
+  end.
 
 (** ** Induction on 1 type *)
 

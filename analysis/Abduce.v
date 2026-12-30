@@ -47,22 +47,25 @@ Local Open Scope list_scope.
 (** A value that is equal to itself in the test [same_vl] has no closure and no top value.
     It stands for at most 1 value of the interpreter. *)
 Lemma R_exact J W :
-  (∀ c r μ, Rc J W c r μ → same_comp c c = true → ∀ r' μ', Rc J W c r' μ' →
-    r = r' ∧ μ = μ') ∧
+  (∀ c r μ, Rc J W c r μ → same_comp c c = true →
+    (∀ r' μ', Rc J W c r' μ' → r = r' ∧ μ = μ') ∧ ∀ μ', Rz J W c μ' → False) ∧
   (∀ s r, Rs J W s r → same_shdw s s = true → ∀ r', Rs J W s r' → r = r') ∧
   (∀ σ ρ, Re J W σ ρ → same_nv σ σ = true → ∀ ρ', Re J W σ ρ' → ρ = ρ') ∧
   (∀ w r, Rw J W w r → True) ∧
   (∀ v r, Rv J W v r → same_vl v v = true → ∀ r', Rv J W v r' → r = r') ∧
   (∀ vs r, Rl J W vs r → same_vls vs vs = true → ∀ r', Rl J W vs r' → r = r') ∧
-  (∀ m μ, Rm J W m μ → same_st m m = true → ∀ μ', Rm J W m μ' → μ = μ').
+  (∀ m μ, Rm J W m μ → same_st m m = true → ∀ μ', Rm J W m μ' → μ = μ') ∧
+  (∀ c μ, Rz J W c μ → same_comp c c = true →
+    (∀ μ', Rz J W c μ' → μ = μ') ∧ ∀ r' μ', Rc J W c r' μ' → False).
 Proof.
   apply R_mutind; intros; auto; simpl in *; try discriminate;
     repeat match goal with H : (_ && _)%bool = true |- _ =>
       apply andb_prop in H as [? ?] end;
-    match goal with H : _ |- _ = _ => inversion H; subst
-      | H : Rc _ _ _ _ _ |- _ ∧ _ => inversion H; subst end;
+    try match goal with |- (∀ _, _) ∧ _ => split; intros end;
+    match goal with H : _ |- _ => inversion H; subst; clear H end;
     repeat match goal with
       | IH : ?X = true → _, K : ?X = true |- _ => specialize (IH K)
+      | IH : (∀ _, _) ∧ (∀ _, _) |- _ => destruct IH
       | IH : ∀ r, Rs J W ?s r → _ = r, K : Rs J W ?s _ |- _ =>
           pose proof (IH _ K); clear IH; subst
       | IH : ∀ r, Rv J W ?s r → _ = r, K : Rv J W ?s _ |- _ =>
@@ -73,9 +76,11 @@ Proof.
           pose proof (IH _ K); clear IH; subst
       | IH : ∀ r, Rm J W ?s r → _ = r, K : Rm J W ?s _ |- _ =>
           pose proof (IH _ K); clear IH; subst
-      | IH : ∀ r m, Rc J W ?s r m → _, K : Rc J W ?s _ _ |- _ =>
+      | IH : ∀ r, Rz J W ?s r → _ = r, K : Rz J W ?s _ |- _ =>
+          pose proof (IH _ K); clear IH; subst
+      | IH : ∀ r m, Rc J W ?s r m → _ ∧ _, K : Rc J W ?s _ _ |- _ =>
           destruct (IH _ _ K); clear IH; subst
-    end; try (split; congruence); try congruence.
+    end; try (split; congruence); try congruence; eauto; exfalso; eauto.
 Qed.
 
 (** ** The search *)
@@ -237,7 +242,7 @@ Section world.
     destruct (R_exact J W) as (_ & _ & _ & _ & X & _). exact (X _ _ R Q0 _ R').
   Qed.
   (** The 2 definitions of "stands for a cell" agree. *)
-  Lemma at_sv a i : same_vl a a = true → at_ad J W a i ↔ sv a (r_ad i).
+  Lemma at_sv a i : same_vl a a = true → at_ad weak J W a i ↔ sv a (r_ad i).
   Proof.
     intros Q. split; intros (a0 & G & R); exists a0; split; auto.
     - now apply up_none.
@@ -270,7 +275,7 @@ Section world.
     assert (same_st m0 m0 = true) as Q0
       by (rewrite (Sm _ _ G1 _ _ G1); auto; intros _; exact (Lm _ _ Q)).
     rewrite <- (proj2 (proj2 none_same) _ _ _ _ (X _ G) (X _ G') Q) in R'.
-    destruct (R_exact J W) as (_ & _ & _ & _ & _ & _ & Y). exact (Y _ _ R Q0 _ R').
+    destruct (R_exact J W) as (_ & _ & _ & _ & _ & _ & Y & _). exact (Y _ _ R Q0 _ R').
   Qed.
   (** The parts of a read with 1 meaning. *)
   Lemma sv_deref m a r : same_shdw (Deref m a) (Deref m a) = true →

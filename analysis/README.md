@@ -47,8 +47,14 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Abduce.v` | the search for the inputs to link with, for a summary with other start inputs |
 | `AbduceExamples.v` | the search for 2 objects, and for a list cell with a library |
 | `Stops.v` | the analysis with cases and demands, as an instance |
-| `Interfere.v` | the analysis of threads: actions, the check, and the theorem for each schedule |
-| `ThreadExamples.v` | threads with a lock, and the same threads with errors |
+| `Contract.v` | contracts for the turns of a function, and the check of a group of threads |
+| `Simulate.v` | the check of a function against its contract, with unknown functions in its body |
+| `Interface.v` | interfaces of libraries, and the check of a library |
+| `Interfere.v` | the search for the contracts of threads, and the theorem for each schedule |
+| `ThreadExamples.v` | threads with a lock, clients without its code, and 5 libraries for the lock |
+| `SpinLock.v` | a function that waits for the lock, with a contract that has a proof by hand |
+| `Explore.v` | the cases of the run of a group before linking, and what the group needs |
+| `ExploreExamples.v` | an unknown function between 2 threads, and 4 definitions of it |
 
 [glossary.md](glossary.md) gives the terms.
 
@@ -241,29 +247,73 @@ inputs have a closure or the result of an unknown call.
 
 ## Threads
 
-The analysis of threads is modular in the threads. It has 3 parts:
+The analysis of threads is modular in the threads and in the libraries. It has 1 result for all
+schedules, before the linking of the libraries. Each function has a contract. The contract is a
+finite automaton, and 1 step is the part of a run between 2 yields. A step has the kinds of the
+shared cells at its start, the writes, and the end. The end is a result or the next state.
 
-1. The instance `stops k N` gives a summary to each thread. The summary has the cases of the result
-   and the cases of the demands. A demand of a yield has the state in which the thread stops.
-2. An action is a change that 1 turn makes to the shared cells. It holds the kinds of the cells at
-   the start of the turn. So an action that takes a lock applies only when the lock is free.
-3. The check examines 1 thread at a time. At each yield, it uses the actions of the other threads.
+There are 3 checks:
 
-The analysis of a thread occurs 1 time, without the other threads and without its libraries. The
-search for the actions only decides the conditions of the summaries.
+1. **A body** (`keeps`). The instance `stops k N` gives a summary to the body. The summary has the
+   cases of the result and the cases of the demands. The check finds a simulation between the
+   summary and the contract. A call of an unknown function takes a step of the contract of this
+   function.
+2. **A group** (`group_chk`). The check reads the contracts of the threads, and it reads no code. An
+   action is the start and the writes of a step. So an action that takes a lock applies only when
+   the lock is free.
+3. **A library** (`lib_chk`). The first turn of the library gives its cells and its functions. Then
+   each function has a check against its contracts. A library can use the library before it.
+
+The analyst writes the contracts of a library. A search finds the contracts of the threads, and it
+has no proof. The checks examine its result.
 
 These are the main theorems:
 
 - `link_s_ok`, `stops_ops`: the 2 conditions of the framework, for the cases with demands.
 - `stops_result`: each run that stops has a demand that tells the state of the stop.
-- `schedule_ok`: when each thread is safe, each schedule keeps the invariant.
-- `check_ok`: a true check implies that each thread is safe.
-- `analyze_ok`: for each schedule, the analysis tells the states and the results of the threads in
-  the interpreter.
+- `group_ok`: when each thread keeps its contract and the check of the group is true, the check
+  describes each schedule.
+- `sim_ok`: when there is a simulation, the function keeps the contract.
+- `lib_ok`: when the check of a library is true, the library gives its interface.
+- `analyze_ok`: the analysis tells the states and the results of the threads in the interpreter.
+  This is true for each schedule and for each list of libraries with their interfaces.
 
-In `locked_states`, the analysis finds that a cell has the value of the thread with the lock. The
-theorem `locked_own` then holds for each schedule. In `unlocked`, the check fails without the lock
-and with a wrong lock function. The summaries of the threads do not have the lock functions.
+In `client_states`, the analysis finds that a cell has the value of the thread with the lock. It
+uses only the interface `lock_g`, and `client_own` then holds for each library with this interface.
+The check accepts 3 libraries and rejects 2 wrong libraries (`lock_checks`). In `user_own`, a second
+library uses the lock and hides it from the client.
+
+`SpinLock.v` has a function that waits for the lock. The check of a body does not hold for it,
+because the function calls itself. The contract has a proof by hand (`spin_lib`). The analysis of
+the client does not change, and the program has no thread with the result `busy` (`spin_own`).
+
+## The run of a group before linking
+
+The analysis of `Interfere.v` needs contracts for the unknown functions. `Explore.v` needs no
+contract, and it is about 1 schedule. The group of threads calls unknown functions, and it runs in
+the order of a finite schedule. Each path of this run is a case. Its conditions ask what the unknown
+functions do:
+
+- if a call is done or stops at a yield (`Ans (Turn c)`),
+- what a cell holds after the stop (`Deref (st_ans (Turn c)) a`),
+- the value and the cells of a call that is done.
+
+The preconditions of a property of the last configuration tell what the group needs from its library
+(`needs`). These are the main theorems:
+
+- `run_case`: each outcome of the interpreter has a case with true conditions.
+- `linked_case`: the same after linking a library into the run.
+- `run_needs`: each precondition is sufficient, for each library that satisfies it.
+- `linked_needs`: each precondition that stays after the linking is sufficient.
+
+The summary of the group is the exact run at a fixed fuel. A path without a leaf is a case that the
+analysis does not know. The analysis does not use the top value. An unknown demand can hide a yield,
+and the end of a turn must show each stop.
+
+In `group_needs`, the first thread writes 1 to `x`, calls `g`, and reads `x`. The second thread
+writes 2 to `x`. The analysis finds that `g` must not yield and must keep `x`, when the second
+thread runs last. `kept_ok` gives this fact in terms of the interpreter. In `needs_moves`, `g`
+calls an unknown function `h`, and linking changes the precondition to a condition on `h`.
 
 ## The closure analysis
 
@@ -416,9 +466,17 @@ of `slink_solved`.
   trace of a function that calls itself can grow exponentially with the fuel.
 - **Cases.** The analysis has no fixed point for a loop, so a function that calls itself uses the
   fuel. The number of cases can grow exponentially. The preconditions have no inductive predicate.
-- **Threads.** The check fails for a thread with a loop, for example a thread that waits for a lock.
-  Only the first thread can start threads, and it must be done in its first turn. A shared cell has
-  only the kind of its value. So the analysis knows nothing about an address or a function in it.
+- **Threads.** The check of a body does not hold for a function that calls itself. Such a function
+  needs a proof by hand for its contract. The analyst writes the contracts of a library. Only the
+  first thread can start threads, and its first turn must have 1 case. A shared cell has only the
+  kind of its value. So the analysis knows nothing about an address or a function in it.
+- **Arguments of unknown functions.** The check fails when an unknown function yields and has a
+  function as its argument. The names of 2 turns are comparable only when they have no closure.
+- **The run of a group.** `Explore.v` is about 1 finite schedule. The number of cases can grow
+  exponentially with the number of the unknown calls. It keeps cases that cannot occur, because the
+  names of 2 turns of 1 thread do not show their relation. It does not separate a run that fails
+  from a run that needs more fuel. For a group that starts from the empty store, it can miss each
+  precondition before the linking.
 - **Failure.** The semantics has 1 form for "no result". An analysis that reports a kind of failure
   needs a collecting semantics that separates the kinds.
 - **Liveness.** A table says what a run can reach and what its cells can hold. It does not say what

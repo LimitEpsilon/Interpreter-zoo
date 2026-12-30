@@ -575,6 +575,7 @@ Section link.
       intros m' Hm'. simpl. split.
       + apply (d_resume_st u Φ m' Hm' (Lb _ B)).
       + apply (d_resume u Φ r0 m' Hm' (Lb _ B)).
+    - intros c _ a H. destruct a; destruct H.
     - intros c IH S S' (a & H1 & H2 & H3) I. eapply leaves_bind; [apply (IH _ H1 H2)|].
       intros [v m] [_ K]. simpl. eapply dv_sub; [|exact K]. eauto.
     - intros s IH x S S' (q & X & N & H1 & H2) I.

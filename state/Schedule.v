@@ -11,6 +11,7 @@
       each thread from its start, as [step] does.
     - [mrun]: the run of the moves of a group with the interpreter.
     - [Rg], [Rr]: the relation between 2 configurations, and between 2 residuals.
+    - [snoc ν μ]: the state [μ] with 1 more state [ν] at the end of its script.
     - [ends_at J W N d' r]: the residual [r] stands for a residual that has the outcome
       [d'] in the interpreter. In the empty world, no move remains.
 
@@ -18,8 +19,12 @@
 
     - [feed_rv]: [rv] with the states [s] agrees with [ev] in the state that has
       these states for its yields.
+    - [ev_snoc]: a run that is done has the same value with a longer script.
     - [turn_fwd], [turn_bwd]: a turn agrees with the interpreter in each world.
     - [run_fwd], [run_bwd]: a run agrees with the interpreter in each world.
+    - [run_open]: when the functions of the threads are known, the run does all moves,
+      also with unknown calls. In each world it has the outcome of the interpreter, and no
+      other outcome.
     - [schedule_adequate]: for each program and each finite schedule, the
       semantics and the interpreter have the same final states.
 
@@ -27,9 +32,9 @@
 
     - The proof of the last theorem has 2 parts. [rexec] and [mexec] agree at the same
       fuel. [mexec] and [exec] agree by the theorems for a run in the empty world.
-    - The theorems for a run have no condition on the code. When the end of a turn is not
-      known, the run gives a residual, and the residual still has the outcome of the
-      interpreter. *)
+    - The theorems for a run have no condition on the code. The run gives a residual when
+      a move has a thread whose function is not known. The residual still has the outcome
+      of the interpreter. *)
 From Stdlib Require Import Utf8 String Bool Arith List Lia.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order.
 From State Require Import StandsFor Ops Unique Observer Forward Backward Adequacy.
@@ -210,6 +215,80 @@ Proof.
   - destruct s as [|μ1 s]; simpl; [rewrite Hn; auto|].
     inversion Hs as [|? ? [_ H1] H2]; subst. destruct μ. simpl. auto.
 Qed.
+
+(** ** A longer script *)
+
+(** The state [μ] with 1 more state [ν] at the end of its script. *)
+Fixpoint snoc (ν μ : rst) : rst :=
+  match μ with
+  | mk cs n ω fs m => mk cs n ω fs (Some match m with None => ν | Some μ1 => snoc ν μ1 end)
+  end.
+Lemma snoc_parts ν μ : cells (snoc ν μ) = cells μ ∧ cnt (snoc ν μ) = cnt μ ∧
+  orc (snoc ν μ) = orc μ ∧ forks (snoc ν μ) = forks μ ∧
+  nx (snoc ν μ) = Some match nx μ with None => ν | Some μ1 => snoc ν μ1 end.
+Proof. destruct μ. repeat split; reflexivity. Qed.
+Lemma snoc_ahead ν s : ∀ μ, nx μ = None → Forall clean s →
+  snoc ν (ahead μ s) = ahead μ (s ++ [ν]).
+Proof.
+  induction s as [|μ1 s IH]; intros [cs n ω fs m] H F; simpl in H; subst m; [reflexivity|].
+  inversion F as [|? ? [_ H1] F1]; subst. cbn [ahead app]. unfold rnext. simpl.
+  now rewrite IH.
+Qed.
+
+Section longer.
+  Context (ν : rst) (Hν : clean ν).
+  (** The longer script has the same anchors, and it does not change a fresh name. *)
+  Lemma snoc_su g μ : g 0 = rw_an (F 0) → rsu_st (rnm g) (snoc ν μ) =
+    snoc ν (rsu_st (rnm g) μ).
+  Proof.
+    intros H. destruct Hν as [H1 _].
+    induction μ as [cs n ω fs|cs n ω fs μ IH] using rst_ind1; simpl.
+    - now rewrite (clean_su g ν H H1).
+    - now rewrite IH.
+  Qed.
+  Lemma snoc_fresh ρ μ : rfresh ρ (snoc ν μ) = rfresh ρ μ.
+  Proof.
+    unfold rfresh. do 2 f_equal. destruct Hν as [H _]. apply dead_sup_st in H.
+    induction μ as [cs n ω fs|cs n ω fs μ IH] using rst_ind1; simpl; rewrite ?H, ?IH; auto.
+  Qed.
+  (** A run that is done has the same value with a longer script. *)
+  Definition longer (o : option (out rvl)) (o' : option (out rvl)) : Prop :=
+    ∀ r μ, o = Some (Done r μ) → o' = Some (Done r (snoc ν μ)).
+  Lemma evs_snoc f (H : ∀ e μ, longer (f e μ) (f e (snoc ν μ))) es : ∀ μ vs μ',
+    evs f es μ = Some (Done vs μ') → evs f es (snoc ν μ) = Some (Done vs (snoc ν μ')).
+  Proof.
+    induction es as [|e es IH]; simpl; intros μ vs μ' E; [now injection E as <- <-|].
+    destruct (f e μ) as [[v μ1|μ1]|] eqn:E1; try discriminate. rewrite (H _ _ _ _ E1).
+    destruct (evs f es μ1) as [[vs1 μ2|μ2]|] eqn:E2; try discriminate.
+    rewrite (IH _ _ _ E2). now injection E as <- <-.
+  Qed.
+  Theorem ev_snoc n : ∀ e ρ μ, longer (ev n e ρ μ) (ev n e ρ (snoc ν μ)).
+  Proof.
+    induction n as [|n IH]; [discriminate|]. intros e ρ μ r μ' E. simpl in E |- *.
+    pose proof (snoc_parts ν μ) as (P1 & P2 & P3 & P4 & P5).
+    destruct e; try discriminate; rewrite ?snoc_fresh; evd;
+      repeat match goal with X : ev n _ _ _ = Some (Done _ _) |- _ =>
+        rewrite (IH _ _ _ _ _ X); clear X; cbn [hide] end;
+      try (injection E as <- <-; reflexivity); try discriminate; auto.
+    - destruct (rread x ρ); [|discriminate]. now injection E as <- <-.
+    - destruct a; try discriminate. now apply IH.
+    - destruct a; try discriminate. now apply IH.
+    - rewrite snoc_su, (IH _ _ _ _ _ E1) by (cbn; reflexivity).
+      destruct a0; try discriminate. now injection E as <- <-.
+    - destruct (evs _ es μ) as [[vs μ1|μ1]|] eqn:E1; try discriminate.
+      erewrite evs_snoc; [|intros; apply IH|exact E1]. now injection E as <- <-.
+    - destruct a; try discriminate. destruct (rsel _ _ _) as [[xs e']|]; [|discriminate].
+      now apply IH.
+    - injection E as <- <-. now destruct μ0.
+    - destruct a; try discriminate. destruct (snoc_parts ν μ0) as [-> _].
+      destruct (nth_error _ _); [|discriminate]. now injection E as <- <-.
+    - destruct a; try discriminate. destruct (snoc_parts ν μ1) as [-> _].
+      destruct (nth_error _ _); [|discriminate]. injection E as <- <-. now destruct μ1.
+    - injection E as <- <-. rewrite P2, P3. now destruct μ.
+    - injection E as <- <-. now destruct μ0.
+    - rewrite P5. destruct (nx μ); [|discriminate]. now injection E as <- <-.
+  Qed.
+End longer.
 
 (** ** The run of a schedule with scripts *)
 
@@ -396,10 +475,6 @@ Proof.
   revert μ. induction m using st_ind1; intros μ H; inversion H; subst; simpl; eauto.
   exfalso. eapply (proj1 (R_empty J)); eauto.
 Qed.
-(** A state without an answer for a yield. *)
-Lemma R_next_none J W m μ : Rm J W m μ → known m = true → next m = None → nx μ = None.
-Proof. intros H. induction H; simpl; intros E N; auto; discriminate. Qed.
-
 (** 2 related scripts give 2 related states. *)
 Lemma R_script J W s s' : Forall2 (Rm J W) s s' → ∀ m μ, Rm J W m μ →
   Rm J W (script s m) (rscript s' μ).
@@ -442,90 +517,6 @@ Qed.
 
 (** ** A turn in a world *)
 
-(** The end of the trace of a thread stands for the outcome of the interpreter. In the
-    empty world, this end is always known. *)
-Lemma cut_fwd J W o : (∀ t, wp (world J W (ends o)) (leafo J W o) t → wp (world J W none)
-    (fun e => match e with Some e => Ro J W e o | None => W ≠ None end) (cut t)) ∧
-  (∀ bs c n, wp (world J W (ends o)) (leafo J W o) (sel c n bs) → wp (world J W none)
-    (fun e => match e with Some e => Ro J W e o | None => W ≠ None end)
-    (cut (sel c n bs))).
-Proof.
-  assert (∀ m μ, Rm J W m μ → known m = false → W ≠ None) as K.
-  { intros m μ H E ->. rewrite (R_known _ _ _ H) in E. discriminate. }
-  apply tree_mutind; try (simpl; tauto).
-  - intros [v m] H. destruct o; exact H.
-  - intros u t IH H. destruct u as [|[c| | | | |]| | |]; cbn [cut];
-      try (destruct H as [(? & ? & E & _)|[G H]]; [discriminate|right; auto]).
-    destruct H as [(c' & μ & [= <-] & Hz & Z)|[[_ (r & Hr)] _]].
-    + destruct o as [|μ']; [contradiction|]. simpl in Z. subst μ'.
-      destruct Hz as [s v m x e ρ a μ1 μ Hs|m μ Hm E]; simpl.
-      * intros ->. exact (proj1 (proj2 (R_empty J)) _ _ Hs).
-      * destruct (next m) as [m1|] eqn:N.
-        { destruct (R_next J W m μ m1 Hm N) as (? & ? & _). congruence. }
-        destruct (known m) eqn:Kn; simpl; [exact Hm|eauto].
-    + inversion Hr as [|? ? Hs| | |]; subst. inversion Hs as [? ? μ Hc| | | | |]; subst.
-      destruct Hc as [? ? E|s v m x e ρ a μ r μ' Hs'|m μ μ' N Hm E]; simpl;
-        [congruence|intros ->; exact (proj1 (proj2 (R_empty J)) _ _ Hs')|].
-      destruct (next m) eqn:N'; [exact N|]. destruct (known m) eqn:Kn; [|exact N].
-      rewrite (R_next_none J W m μ Hm Kn N') in E. discriminate.
-  - intros s bs IH H. apply wp_match in H as [[]|(c & k & M & H)].
-    change (cut (Match s bs)) with (Match s (map (fun b => (fst b, cut (snd b))) bs)).
-    apply wp_match. right. exists c, k. split; [exact M|].
-    rewrite (sel_map cut eq_refl). auto.
-  - intros c' n' t bs IH1 IH2 c n. simpl. destruct (_ && _); auto.
-Qed.
-
-(** The observer [O], that also stops at the end of a turn. *)
-Definition stops (O : obs) : obs :=
-  {| Og := Og O; Om := Om O; Sm := Sm O; Sg := fun u => Sg O u ∨
-       ∃ m, u = vl_sh (Ans (Others m)) ∧ next m = None ∧ known m = true |}.
-Lemma sound_stops O W : sound O W → sound (stops O) W.
-Proof.
-  intros H.
-  assert (∀ u, (∀ m, u ≠ vl_sh (Ans (Others m))) → takes (stops O) u → takes O u) as T.
-  { intros u N [G|[G|(m & -> & _)]]; [left; exact G|right; exact G|].
-    destruct (N m eq_refl). }
-  constructor; intros J.
-  - intros s ρ x Hs G. eapply so_read; eauto. apply T; [discriminate|exact G].
-  - intros s r Hs G. eapply so_mod; eauto. apply T; [discriminate|exact G].
-  - intros s v m r a μ Hs Hv Hm G. eapply so_call; eauto. apply T; [discriminate|exact G].
-  - intros m a μ r Hm Ha G. eapply so_cell; eauto. apply T; [discriminate|exact G].
-  - intros s r c k Hs G. eapply so_match; eauto.
-  - intros u r [G|(m & -> & N & Kn)] Hr; [eapply so_stop; eauto|].
-    inversion Hr as [|? ? Hs| | |]; subst. inversion Hs as [? ? μ Hc| | | | |]; subst.
-    inversion Hc as [| |? μ1 ? _ Hm E]; subst.
-    rewrite (R_next_none J W m μ1 Hm Kn N) in E. discriminate.
-  - intros s r G Hs. eapply so_stopm; eauto.
-  - intros c μ G Hz. eapply (so_pass _ _ H); eauto.
-Qed.
-(** When a turn has a result, the thread has a result, or its end is not known. *)
-Lemma cut_bwd O (Q : option stop → Prop) : (∀ t, wp O Q (cut t) →
-    wp (stops O) (fun _ => True) t ∨ Q None) ∧
-  (∀ bs c n, wp O Q (cut (sel c n bs)) →
-    wp (stops O) (fun _ => True) (sel c n bs) ∨ Q None).
-Proof.
-  apply tree_mutind.
-  - simpl. tauto.
-  - intros [v m] _. left. exact Logic.I.
-  - intros u t IH H.
-    assert (Sg O u ∨ Og O u ∧ wp O Q (cut t) → wp (stops O) (fun _ => True) (Guard u t)
-      ∨ Q None) as K.
-    { intros [G|[G X]]; [left; left; left; exact G|].
-      destruct (IH X); [left; right; auto|auto]. }
-    destruct u as [|[c| | | | |]| | |]; cbn [cut] in H; try (apply K; exact H).
-    cbn [wp] in H. destruct c as [| |m]; simpl in H; auto.
-    destruct (next m) eqn:N; [auto|]. destruct (known m) eqn:Kn; [|auto].
-    left. left. right. eauto.
-  - intros s bs IH H.
-    change (cut (Match s bs))
-      with (Match s (map (fun b => (fst b, cut (snd b))) bs)) in H.
-    apply wp_match in H as [G|(c & k & M & H)]; [left; left; exact G|].
-    rewrite (sel_map cut eq_refl) in H. destruct (IH _ _ H) as [X|X]; [left|auto].
-    apply wp_match. right. eauto.
-  - simpl. tauto.
-  - intros c' n' t bs IH1 IH2 c n. simpl. destruct (_ && _); auto.
-Qed.
-
 (** The call of a known function. *)
 Lemma bind_id {A} : (∀ t : trace A, bind t (fun a => Ret a) = t) ∧
   (∀ bs : brs vl shdw A, map (fun b => (fst b, bind (snd b) (fun a => Ret a))) bs = bs).
@@ -535,6 +526,42 @@ Lemma app_clos n x b σ a m : app n (vl_clos x b σ) a m =
 Proof.
   unfold app. cbn [ap]. rewrite (bind_ext _ (fun p => Ret p)) by (intros [? ?]; auto).
   apply bind_id.
+Qed.
+
+(** The call of the function of a thread, in the 2 directions. *)
+Lemma app_fwd J W N f f' m μ o : wfw W → N ≤ J → Rv J W f f' → Rm J W m μ →
+  mcall N f' μ = Some o →
+  from (world J W (ends o)) (leafo J W o) (fun n => app n f vunit m).
+Proof.
+  intros HW L Hf Hm E. destruct f' as [|x e ρ| |]; try discriminate. cbn [mcall] in E.
+  assert (Rv J W vunit runit) as U by repeat constructor.
+  inversion Hf as [|s ? Hs|? ? σ ? Hσ| |]; subst.
+  - pose proof (ev_mono _ _ _ _ _ _ L E) as E'. exists 0. intros n _. unfold app. cbn.
+    destruct o as [r μ'|μ'].
+    + assert (Rc J W (Call s vunit m) r μ') as Hc by (econstructor; eauto).
+      right. split; [split; [reflexivity|]; eauto with real|].
+      split; simpl; eauto with real.
+    + left. exists (Call s vunit m), μ'. split; [reflexivity|]. split; [|reflexivity].
+      econstructor; eauto.
+  - destruct (proj1 (forward N) J W (nv_bd x (wvl_v vunit) σ) m
+      (rcons x (rw_v runit) ρ) μ e o HW (or_intror (ev_lift J)) L) as (n0 & F);
+      [constructor; [constructor; exact U|exact Hσ]|exact Hm|exact E|].
+    exists n0. intros n Ln. rewrite app_clos. exact (F n Ln).
+Qed.
+Lemma app_bwd O J W n f f' m μ : wfw W → sound O W → Rv J W f f' → Rm J W m μ →
+  wp O (fun _ => True) (app n f vunit m) → ∃ N o, mcall N f' μ = Some o.
+Proof.
+  intros HW HO Hf Hm H. assert (Rv J W vunit runit) as U by repeat constructor.
+  inversion Hf as [|s ? Hs|x e σ ρ Hσ| |]; subst; try contradiction.
+  - assert (takes O (vl_sh (Ans (Call s vunit m)))) as T
+      by (destruct H as [H|[H _]]; [right|left]; exact H).
+    destruct (so_call _ _ HO _ _ _ _ _ _ _ Hs U Hm T) as (x & e & ρ & -> & N & o & E).
+    exists N, o. exact E.
+  - rewrite app_clos in H.
+    destruct (backward n O W J (nv_bd x (wvl_v vunit) σ) m (rcons x (rw_v runit) ρ) μ e
+      HW HO) as (N & o & E);
+      [constructor; [constructor; exact U|exact Hσ]|exact Hm|exact H|].
+    exists N, o. exact E.
 Qed.
 
 (** The threads and their functions. *)
@@ -567,16 +594,14 @@ Proof.
   destruct (pick m (nth i p start) i) as [|[[f s]|]| |]; try contradiction;
     [|apply from_ret; exact X].
   destruct X as [Hf Hs]. pose proof (R_script J W s s' Hs m μ Hm) as Hm1.
-  destruct (mcall N f' (rscript s' μ)) as [o|] eqn:Ev; [|discriminate].
-  destruct f' as [|x e ρ| |]; try discriminate. cbn [bind].
-  inversion Hf as [|? ? Hs1|? ? σ ? Hσ| |]; subst.
-  { apply from_ret. intros ->. exact (proj1 (proj2 (R_empty J)) _ _ Hs1). }
-  destruct (proj1 (forward N) J W (nv_bd x (wvl_v vunit) σ) (script s m)
-    (rcons x (rw_v runit) ρ) (rscript s' μ) e o HW (or_intror (ev_lift J)) L) as (n0 & F);
-    [constructor; [repeat constructor|exact Hσ]|exact Hm1|exact Ev|].
-  exists n0. intros n Ln. rewrite app_clos. apply wp_bind.
-  eapply wp_imp; [|apply cut_fwd, (F n Ln)].
-  intros [[v m']|] Ho; [|exact Ho]. cbn [option_map fst snd wp].
+  destruct (mcall N f' (rscript s' μ)) as [o|] eqn:Ev; [|discriminate]. cbn [bind].
+  destruct (from_cut J W (ends o) (fun p => (Some (fst p), snd p)) (fun m => (None, m))
+    (leafo J W o) (fun e => Ro J W e o) (fun n => app n f vunit (script s m)))
+    as (n0 & F); [| |exact (app_fwd J W N f f' _ _ o HW L Hf Hm1 Ev)|].
+  { intros [v m'] Ho. destruct o; exact Ho. }
+  { intros m' μ' Z Hm'. destruct o; [contradiction|]. simpl in Z. subst. exact Hm'. }
+  exists n0. intros n Ln. apply wp_bind. eapply wp_imp; [|exact (F n Ln)].
+  intros [v m'] Ho. cbn [fst snd wp].
   pose proof (R_after J J W m μ p q i _ _ s s' v m' o H Hf Hs Ho) as X.
   rewrite Nat.max_id in X. destruct o; injection E as <-; exact X.
 Qed.
@@ -592,15 +617,9 @@ Proof.
     [|contradiction].
   destruct X as [Hf Hs]. pose proof (R_script J W s s' Hs m μ Hm) as Hm1.
   cbn [bind] in E. apply wp_bind in E.
-  destruct (proj1 (cut_bwd O _) _ E) as [X|X]; [|left; exact X].
-  inversion Hf as [|s1 ? Hs1|x e σ ρ Hσ| |]; subst; simpl in X; try contradiction.
-  - left. exact E.
-  - right. rewrite app_clos in X.
-    destruct (backward n (stops O) W J (nv_bd x (wvl_v vunit) σ) (script s m)
-      (rcons x (rw_v runit) ρ) (rscript s' μ) e HW (sound_stops O W HO))
-      as (N & o & Ev); [constructor; [repeat constructor|exact Hσ]|exact Hm1|
-      exact X|].
-    exists N. cbn [mcall]. rewrite Ev. destruct o; eauto.
+  apply wp_cut_inv in E. right.
+  destruct (app_bwd (turning O) J W n f f' _ _ HW (sound_turning O W HO) Hf Hm1
+    (wp_true _ _ _ E)) as (N & o & Ev). exists N. rewrite Ev. destruct o; eauto.
 Qed.
 
 (** ** A run in a world *)
@@ -749,6 +768,75 @@ Proof.
       rewrite Ex. apply (IH J π1 (st_put m a v, p) (rupd μ k r, q)); [|exact X].
       split; [exact Hπ1|]. split; [|exact Hp]. constructor; auto.
       apply nth_error_Some. congruence.
+Qed.
+
+(** ** Groups of threads with known functions *)
+
+(** The function of each thread that moves is known. The function can be a shadow, or it
+    can call unknown functions. *)
+Definition begun (p : list thread) (a : move) : Prop :=
+  match a with mv_go i => nth i p start ≠ start | mv_put _ _ => True end.
+Lemma begun_put p i t : t ≠ start → ∀ a, begun p a → begun (put_th start p i t) a.
+Proof.
+  intros N [j|a v]; simpl; auto. rewrite nth_put. destruct (Nat.eqb j i); auto.
+Qed.
+
+(** A property of each leaf of a trace. *)
+Notation each P := (trall (fun _ => True) (fun _ => True) P).
+Lemma each_all {A} (P : A → Prop) (H : ∀ a, P a) :
+  (∀ t : trace A, each P t) ∧ (∀ bs : brs vl shdw A,
+    trall_brs (fun _ => True) (fun _ => True) P bs).
+Proof. apply tree_mutind; simpl; auto. Qed.
+Lemma each_bind {A B} (P : A → Prop) (Q : B → Prop) (t : trace A) k : each P t →
+  (∀ a, P a → each Q (k a)) → each Q (bind t k).
+Proof. intros H Hk. exact (proj1 (trall_bind _ _ P Q k Hk) t H). Qed.
+Lemma wp_each {A} O (P Q : A → Prop) :
+  (∀ t : trace A, each Q t → wp O P t → wp O (fun a => P a ∧ Q a) t) ∧
+  (∀ (bs : brs vl shdw A) c n, trall_brs (fun _ => True) (fun _ => True) Q bs →
+    wp O P (sel c n bs) → wp O (fun a => P a ∧ Q a) (sel c n bs)).
+Proof.
+  apply tree_mutind; try (simpl; tauto).
+  - intros s bs IH [_ H] E. apply wp_match in E as [E|(c & k & M & E)]; apply wp_match;
+      eauto. right. exists c, k. auto.
+  - intros c' n' t bs IH1 IH2 c n [H1 H2]. simpl. destruct (_ && _); auto.
+Qed.
+Lemma run_begun n π : ∀ c, Forall (begun (snd c)) π →
+  each (fun r => fst r = []) (run n π c).
+Proof.
+  induction π as [|[i|a v] π IH]; intros [m p] H; cbn [run]; [reflexivity| |];
+    inversion H as [|? ? Hi Hπ]; subst; cbn [snd] in *.
+  - apply (each_bind (fun o => ∃ m' t, t ≠ start ∧ o = Some (m', put_th start p i t))).
+    + unfold turn. simpl in Hi. destruct (nth i p start) as [|f s|v]; [tauto| |exact I].
+      cbn [pick bind]. apply (each_bind (fun _ => True)); [apply each_all; auto|].
+      intros [[v|] m'] _; simpl; eexists _, _; (split; [|reflexivity]); discriminate.
+    + intros ? (m' & t & Ht & ->). apply IH. cbn [snd]. eapply Forall_impl; [|exact Hπ].
+      apply begun_put, Ht.
+  - apply (each_bind (fun _ => True)); [apply each_all; auto|]. intros m' _.
+    apply IH. exact Hπ.
+Qed.
+
+(** The run of such a group does all moves. In each world it has the outcome of the
+    interpreter, and no other outcome. *)
+Theorem run_open J W π π' c d : wfw W → Rr J W (π, c) (π', d) → Forall (begun (snd c)) π →
+  (∀ N d', mrun N π' d = Some d' → ∃ J', from (world J' W none)
+    (fun r => fst r = [] ∧ Rg J' W (snd r) d') (fun n => run n π c)) ∧
+  (∀ O n, sound O W → wp O (fun _ => True) (run n π c) → ∃ N d', mrun N π' d = Some d').
+Proof.
+  intros HW H Hb. split.
+  - intros N d' E. exists (Nat.max J N).
+    assert (Rr (Nat.max J N) W (π, c) (π', d)) as H'.
+    { destruct H as [Hπ Hc]. split; [|exact (Rg_up _ _ _ _ _ (Nat.le_max_l J N) Hc)].
+      eapply F2_mono; [|exact Hπ]. intros ? ?. apply Rmv_up, Nat.le_max_l. }
+    destruct (run_fwd _ W N HW (Nat.le_max_r J N) π π' c d d' H' E) as (n0 & F).
+    exists n0. intros n Ln. eapply wp_imp; [|exact (proj1 (wp_each _ _ _) _
+      (run_begun n π c Hb) (F n Ln))].
+    intros [π1 c1] [[_ ([π2 d2] & [R1 R2] & E2)] X]. cbn [fst snd] in *. subst.
+    inversion R1; subst. injection E2 as ->. auto.
+  - intros O n HO E. apply (run_bwd O J W n (fun r => fst r = []) HW HO) with (2 := H).
+    + intros J1 [π1 c1] [π2 d2] [R _] X. cbn [fst snd] in *. subst. inversion R; subst.
+      exists 0, d2. reflexivity.
+    + eapply wp_imp; [|exact (proj1 (wp_each _ _ _) _ (run_begun n π c Hb) E)].
+      intros r [_ X]. exact X.
 Qed.
 
 (** ** Closed groups *)

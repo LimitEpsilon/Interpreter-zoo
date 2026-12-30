@@ -12,6 +12,7 @@
     ** Main results
 
     - [R_det]: 2 values that 1 value stands for have the same lift.
+    - [R_det_all]: a computation that has a value does not stop.
     - [acmp_R]: the comparison of 2 addresses is correct.
     - [R_look], [R_look_bad]: the answer to a read of a cell is correct.
 
@@ -89,34 +90,62 @@ Proof.
   - eapply rwf_mono; [apply (rwf_lt anyl 1 v ℓ H1); lia|]. simpl. intros x []. lia.
 Qed.
 
-(** 2 values that 1 value stands for have the same lift. *)
-Lemma R_det J W (HW : wfw W) (HE : W = None ∨ EvL J) :
-  (∀ c r μ, Rc J W c r μ → ∀ r' μ', Rc J W c r' μ' → lift r = lift r' ∧ meq μ μ') ∧
+(** 2 values that 1 value stands for have the same lift. A computation that has a value
+    does not stop. *)
+Lemma R_det_all J W (HW : wfw W) (HE : W = None ∨ EvL J) :
+  (∀ c r μ, Rc J W c r μ → (∀ r' μ', Rc J W c r' μ' → lift r = lift r' ∧ meq μ μ') ∧
+    ∀ μ', Rz J W c μ' → False) ∧
     (∀ s r, Rs J W s r → ∀ r', Rs J W s r' → lift r = lift r') ∧
   (∀ σ ρ, Re J W σ ρ → ∀ ρ', Re J W σ ρ' → lift_env ρ = lift_env ρ') ∧
     (∀ w r, Rw J W w r → ∀ r', Rw J W w r' → lift_w r = lift_w r') ∧
   (∀ v r, Rv J W v r → ∀ r', Rv J W v r' → lift r = lift r') ∧
     (∀ vs r, Rl J W vs r → ∀ r', Rl J W vs r' → lift_vls r = lift_vls r') ∧
-  (∀ m μ, Rm J W m μ → ∀ μ', Rm J W m μ' → meq μ μ').
+  (∀ m μ, Rm J W m μ → ∀ μ', Rm J W m μ' → meq μ μ') ∧
+    (∀ c μ, Rz J W c μ → (∀ μ', Rz J W c μ' → meq μ μ') ∧
+      ∀ r' μ', Rc J W c r' μ' → False).
 Proof.
-  apply R_mutind.
-  - intros ρ0 μ0 E r' μ' H. inversion H as [ρ1 μ1 E'| |]. rewrite E in E'.
-    injection E' as <- <-. unfold meq. auto.
-  - intros s v m x e ρ a μ r μ1 Hs IHs Hv IHv Hm IHm E r' μ' H.
-    inversion H as [|? ? ? x' e' ρ' a' μ2 ? ? Hs' Hv' Hm' E'|]; subst.
+  assert (∀ s v m x e ρ a μ o, Rs J W s (r_clos x e ρ) →
+    (∀ r', Rs J W s r' → lift (r_clos x e ρ) = lift r') → Rv J W v a →
+    (∀ r', Rv J W v r' → lift a = lift r') → Rm J W m μ →
+    (∀ μ', Rm J W m μ' → meq μ μ') → ev J e (rcons x (rw_v a) ρ) μ = Some o →
+    ∀ x' e' ρ' a' μ' o', Rs J W s (r_clos x' e' ρ') → Rv J W v a' → Rm J W m μ' →
+      ev J e' (rcons x' (rw_v a') ρ') μ' = Some o' → oeq o o') as K.
+  { intros s v m x e ρ a μ o Hs IHs Hv IHv Hm IHm E x' e' ρ' a' μ2 o' Hs' Hv' Hm' E'.
     destruct HE as [->|HE]; [exfalso; eapply (proj1 (proj2 (R_empty J))); eauto|].
     specialize (IHs _ Hs'). specialize (IHv _ Hv'). specialize (IHm _ Hm'). simpl in IHs.
     injection IHs as -> Ed Eρ.
     apply (Rs_wf J W HW) in Hs as [_ Hs], Hs' as [_ Hs'].
     apply (Rv_wf J W HW) in Hv as [_ Hv], Hv' as [_ Hv'].
     apply (Rm_wf J W HW) in Hm as [_ Hm], Hm' as [_ Hm'].
-    apply (HE e e' (rcons x' (rw_v a) ρ) (rcons x' (rw_v a') ρ') μ μ2 (Done r μ1)
-      (Done r' μ') Ed); auto;
-      simpl; auto. congruence.
-  - intros m μ μ1 _ _ IH E r' μ' H. inversion H as [| |? μ2 ? _ Hm E']; subst.
-    split; auto. apply IH in Hm as (_ & _ & _ & _ & Hm)%meq_parts.
-    rewrite E, E' in Hm. injection Hm as Hm. exact Hm.
-  - intros c r μ _ IH r' H. inversion H; subst. eapply IH; eauto.
+    apply (HE e e' (rcons x' (rw_v a) ρ) (rcons x' (rw_v a') ρ') μ μ2 o o' Ed); auto;
+      simpl; auto. congruence. }
+  assert (∀ m μ, (∀ μ', Rm J W m μ' → meq μ μ') → ∀ μ', Rm J W m μ' →
+    match nx μ, nx μ' with Some μ1, Some μ1' => meq μ1 μ1' | None, None => True
+      | _, _ => False end) as Kn.
+  { intros m μ IH μ' Hm. apply IH in Hm as (_ & _ & _ & _ & Hm)%meq_parts.
+    destruct (nx μ), (nx μ'); try discriminate; auto. injection Hm as Hm. exact Hm. }
+  apply R_mutind.
+  - intros ρ0 μ0 E. split; [intros r' μ' H|intros μ' H; inversion H].
+    inversion H as [ρ1 μ1 E'| | | |]. rewrite E in E'.
+    injection E' as <- <-. unfold meq. auto.
+  - intros s v m x e ρ a μ r μ1 Hs IHs Hv IHv Hm IHm E. split.
+    + intros r' μ' H.
+      inversion H as [|? ? ? x' e' ρ' a' μ2 ? ? Hs' Hv' Hm' E'| | |]; subst.
+      exact (K _ _ _ _ _ _ _ _ _ Hs IHs Hv IHv Hm IHm E _ _ _ _ _ _ Hs' Hv' Hm' E').
+    + intros μ' H. inversion H as [? ? ? x' e' ρ' a' μ2 ? Hs' Hv' Hm' E'|]; subst.
+      exact (K _ _ _ _ _ _ _ _ _ Hs IHs Hv IHv Hm IHm E _ _ _ _ _ _ Hs' Hv' Hm' E').
+  - intros m μ μ1 _ _ IH E. split.
+    + intros r' μ' H. inversion H as [| |? μ2 ? _ Hm E'| |]; subst.
+      pose proof (Kn _ _ IH _ Hm) as X. rewrite E, E' in X. auto.
+    + intros μ' H. inversion H as [|? ? Hm E']; subst.
+      pose proof (Kn _ _ IH _ Hm) as X. rewrite E, E' in X. exact X.
+  - intros c r μ _ [_ IH]. split; [|intros μ' H; inversion H].
+    intros r' μ' H. inversion H as [| | |? ? ? Hc|? ? _ Hz]; subst; [|destruct (IH _ Hz)].
+    split; reflexivity.
+  - intros c μ _ _ [IH IH']. split; [|intros μ' H; inversion H].
+    intros r' μ' H. inversion H as [| | |? ? ? Hc|? ? _ Hz]; subst;
+      [destruct (IH' _ _ Hc)|]. split; auto.
+  - intros c r μ _ [IH _] r' H. inversion H; subst. eapply IH; eauto.
   - intros s x ρ r _ IH E r' H. inversion H as [|? ? ρ' ? Hs' E'| | | |]; subst.
     specialize (IH _ Hs'). simpl in IH. injection IH as IH.
     pose proof (read_lift x ρ) as A. rewrite IH, read_lift, E, E' in A. simpl in A.
@@ -131,9 +160,9 @@ Proof.
     injection IHa as ->.
     apply (f_equal (fun l => nth_error l k')) in A. rewrite !nth_error_map, E, E' in A.
     simpl in A. congruence.
-  - intros c k r μ _ IH r' H. inversion H; subst. apply IH in H3 as [_ H3].
+  - intros c k r μ _ [IH _] r' H. inversion H; subst. apply IH in H3 as [_ H3].
     rewrite (meq_len _ _ H3). auto.
-  - intros c k r μ _ IH r' H. inversion H; subst.
+  - intros c k r μ _ [IH _] r' H. inversion H; subst.
     apply IH in H3 as [_ (_ & -> & -> & _)%meq_parts].
     auto.
   - intros ρ' H. inversion H; auto.
@@ -156,7 +185,7 @@ Proof.
   - intros r' H. inversion H; auto.
   - intros v vs r rs _ IHv _ IHvs r' H. inversion H; subst. simpl. f_equal; auto.
   - intros ω μ' H. inversion H; subst. unfold meq. auto.
-  - intros c r μ _ IH μ' H. inversion H; subst. eapply IH; eauto.
+  - intros c r μ _ [IH _] μ' H. inversion H; subst. eapply IH; eauto.
   - intros m v μ r _ IHm _ IHv μ' H. inversion H; subst.
     apply IHm, meq_parts in H2 as (E1 & E2 & E3 & E4 & E5). apply meq_parts. simpl.
     rewrite !map_app, E1. simpl. rewrite (IHv _ H4). auto.
@@ -173,6 +202,29 @@ Proof.
   - intros m m1 μ μ1 _ IHm _ IHm1 μ' H. inversion H; subst.
     apply IHm, meq_parts in H2 as (E1 & E2 & E3 & E4 & E5). apply meq_parts. simpl.
     rewrite (IHm1 _ H4). auto.
+  - intros s v m x e ρ a μ μ1 Hs IHs Hv IHv Hm IHm E. split.
+    + intros μ' H. inversion H as [? ? ? x' e' ρ' a' μ2 ? Hs' Hv' Hm' E'|]; subst.
+      exact (K _ _ _ _ _ _ _ _ _ Hs IHs Hv IHv Hm IHm E _ _ _ _ _ _ Hs' Hv' Hm' E').
+    + intros r' μ' H.
+      inversion H as [|? ? ? x' e' ρ' a' μ2 ? ? Hs' Hv' Hm' E'| | |]; subst.
+      exact (K _ _ _ _ _ _ _ _ _ Hs IHs Hv IHv Hm IHm E _ _ _ _ _ _ Hs' Hv' Hm' E').
+  - intros m μ _ IH E. split.
+    + intros μ' H. inversion H as [|? ? Hm E']; subst. auto.
+    + intros r' μ' H. inversion H as [| |? μ2 ? _ Hm E'| |]; subst.
+      pose proof (Kn _ _ IH _ Hm) as X. rewrite E, E' in X. exact X.
+Qed.
+Lemma R_det J W (HW : wfw W) (HE : W = None ∨ EvL J) :
+  (∀ c r μ, Rc J W c r μ → ∀ r' μ', Rc J W c r' μ' → lift r = lift r' ∧ meq μ μ') ∧
+    (∀ s r, Rs J W s r → ∀ r', Rs J W s r' → lift r = lift r') ∧
+  (∀ σ ρ, Re J W σ ρ → ∀ ρ', Re J W σ ρ' → lift_env ρ = lift_env ρ') ∧
+    (∀ w r, Rw J W w r → ∀ r', Rw J W w r' → lift_w r = lift_w r') ∧
+  (∀ v r, Rv J W v r → ∀ r', Rv J W v r' → lift r = lift r') ∧
+    (∀ vs r, Rl J W vs r → ∀ r', Rl J W vs r' → lift_vls r = lift_vls r') ∧
+  (∀ m μ, Rm J W m μ → ∀ μ', Rm J W m μ' → meq μ μ') ∧
+    (∀ c μ, Rz J W c μ → ∀ μ', Rz J W c μ' → meq μ μ').
+Proof.
+  destruct (R_det_all J W HW HE) as (Dc & Ds & De & Dw & Dv & Dl & Dm & Dz).
+  repeat split; auto; try (eapply Dc; eauto). intros c μ H. apply Dz, H.
 Qed.
 
 (** ** Reads of a state *)

@@ -34,10 +34,12 @@ without a yield is atomic.
 ## The semantics
 
 The denotation of a term has 2 unknowns, that is an environment and a state. The unknown
-computation `Init` gives them together. There are 2 other unknown computations:
+computation `Init` gives them together. There are 3 other unknown computations:
 
 - `Call s v m` is the call of an unknown function `s` in the state `m`.
 - `Others m` is the run of the other threads from the state `m`.
+- `Turn c` is the run of the computation `c` up to its end or its next yield. Only the run of a
+  group of threads makes it. Its value is `done` or `stop`, and its state is the state of the stop.
 
 A computation gives a value and a state.
 
@@ -77,8 +79,8 @@ semantics makes a guard only for the 5 demands that can have no answer:
 
 An allocation, a choice and the start of a thread always have an answer, so they have no guard.
 Linking drops a guard when the demand has an answer. The proof of the backward direction uses
-exactly the first 4 demands and the selection of a branch. They are fields of `sound` in
-`Backward.v`. A yield without an answer stops the thread.
+exactly the first 4 demands, the outcome of `Turn c` and the selection of a branch. They are fields
+of `sound` in `Backward.v`. A yield without an answer stops the thread.
 
 ### Recursive bindings and the store
 
@@ -88,8 +90,8 @@ So a later call of the function reads the value of `x`.
 
 ### Threads
 
-The denotation of a thread does not include the other threads. A yield is a demand on `Others m`. When
-linking has no answer for this demand, the trace starts with its guard. Then the thread stops,
+The denotation of a thread does not include the other threads. A yield is a demand on `Others m`.
+When linking has no answer for this demand, the trace starts with its guard. Then the thread stops,
 and `m` is the state that it gives to the other threads.
 
 `Exec.v` runs a program for a schedule, that is a finite list of thread numbers. A turn runs 1
@@ -105,11 +107,18 @@ parts, so a group is a part of a program. A move of a group is 1 of these 2 step
 - `mv_go i` is a turn of the thread `i`.
 - `mv_put a v` is a write by a thread outside the group.
 
-`run` in `Exec.v` runs a list of moves. It has the principle of linking. A turn runs when its end is
-known. The call of an unknown function can stop inside this function, so the end of this turn is not
-known. Then `run` gives a residual, that is the moves that remain and the group before them.
-`link_run` in `Group.v` links an environment and a state into a residual, and then the run
-continues.
+`run` in `Exec.v` runs a list of moves. The call `c` of an unknown function can stop inside this
+function. Then the turn has 1 branch for each outcome:
+
+- `Ans (Turn c)` is `done`. The turn continues with the value `Ans c` and the state `st_ans c`.
+- `Ans (Turn c)` is `stop`. The thread stops, and the next move starts from `st_ans (Turn c)`.
+
+So the run does all moves before the library is known. The function `cut` in `Domain.v` ends a trace
+at the end of a turn. Linking also uses it for `Turn c`.
+
+Unknown code can start threads, and the group does not have their functions. At a move of such a
+thread, `run` gives a residual, that is the moves that remain and the group before them. `link_run`
+in `Group.v` links an environment and a state into a residual, and then the run continues.
 
 ### Preemption
 
@@ -212,6 +221,10 @@ facts give it:
   outcome. So the result of the linking can have unknowns.
 - `group_closed`: when the linking leaves no unknown, the result is 1 leaf and no move remains.
 
+Before the linking, `run_open` is the fact about the group. When the group has the function of each
+thread that runs, no move remains. In each world the run has the outcome of the interpreter, and no
+other outcome.
+
 `schedule_adequate` is the case of a group without unknowns.
 
 The other theorems use a relation "stands for" between a value with unknowns and a value of the
@@ -254,10 +267,12 @@ of the same statement, and it needs no separate proof about traces.
 - **Preemption.** `preempt_adequate` is about a finite schedule that has a result for `e`. When `e`
   fails for a schedule, the theorem says nothing about `preempt e`. `preempt e` can also fail for a
   schedule that stops `e` between 2 memory operations.
-- **A turn that waits.** A group with a call of an unknown function does not run past this call. The
-  residual keeps this turn and all later moves. The domain names the value and the state of a call
-  that is done. It has no name for the state of a call that stops. The theorems do not need this
-  name, but an analysis of a group before the linking needs it.
+- **A turn that waits.** Unknown code can start threads, and a group does not have their functions.
+  So a move of such a thread stays in the residual with all later moves.
+- **2 turns of 1 thread.** A turn runs the thread again from its start. So the second turn asks for
+  the outcome of `Call s v (st_next m0 m1)` after the first turn asks for the outcome of
+  `Call s v m0`. When the first call is done, the second call has the same value. The 2 names do not
+  show this, so the run before the linking has cases that cannot occur.
 - **Failure.** A run that fails and a run that needs more fuel have the same result, that is no
   result. So a turn that has no end also has no result, and the chain ends before this turn.
 

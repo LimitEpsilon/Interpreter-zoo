@@ -24,6 +24,7 @@ The last part collects the ideas that this text takes from other work, and its a
     \citet{Dvir22}                      & yes                 & yes   & yes     & composition of sets of traces with concrete stores & compiler transformations \\
     \citet{Din24}                       & no                  & yes   & yes     & the code of the rest, in a concrete state         & program logic         \\
     \citet{Sinha10}                     & no                  & yes   & yes     & reads and writes of all threads of a program      & bounded verification  \\
+    \citet{Flanagan05}                  & no                  & yes   & yes     & specifications of procedures and of other threads & verification          \\
     this text                           & yes                 & yes   & yes     & linking of denotations with unknowns              & analysis
   \end{tabular}
   \caption{The nearest works. The column ``Functions'' is about functions as values.}
@@ -218,6 +219,26 @@ So the idea of Section~\ref{sec:interfere}, that the interference is an unknown 
 Their analysis is exact for the program with the bound, and it computes with numbers and pointers.
 The check here has only the constructors of the shared cells.
 
+\paragraph{Specifications of threads and of procedures.}
+\citet{Flanagan02} check 1 thread at a time.
+The programmer writes an assumption about the steps of the other threads, that is a relation between 2 stores.
+The checker derives the guarantee of each thread from the assumptions of the other threads.
+It replaces a procedure call by the body of the procedure.
+\citet{Flanagan05} check each procedure with the specifications of the other procedures and of the other threads.
+This text uses the full text of the first work and only the abstract of the second work.
+
+So a check that is modular in the threads and in the procedures is not an idea of this text.
+4 points of Section~\ref{sec:interfere} are different from the first work:
+\begin{itemize}
+  \item The search finds the contracts of the threads.
+        Only the contracts of a library come from the analyst.
+  \item A contract is a finite automaton on abstract stores, and a theorem prover is not necessary.
+        Their assumptions are formulas, so they can speak about numbers and relations.
+  \item Threads and functions are values, and a library is a module with a state.
+  \item The soundness of the check comes from the soundness condition for linking.
+        The proof is in Rocq, and it is about the interpreter.
+\end{itemize}
+
 \paragraph{Locks.}
 RacerD \citep{Blackshear18} computes a summary of the accesses, the locks and the ownership for each method.
 A summary does not depend on the context, and RacerD compares the summaries of a class to find races.
@@ -232,6 +253,7 @@ This text takes these ideas from other works:
   \item An unknown operation is a neutral term, and a term of a free algebra \citep{Da96,Lesbre24}.
   \item The store after a switch is unknown \citep{Kamburjan19}, and a yield is the only switch \citep{Abadi10}.
   \item 1 summary of a thread is sufficient when the interference is an unknown \citep{Sinha10}.
+  \item The check of a procedure can use specifications of the other procedures and of the other threads \citep{Flanagan05}.
 \end{itemize}
 The additions are:
 \begin{itemize}
@@ -240,7 +262,8 @@ The additions are:
   \item the proof that linking into the run of a group of threads agrees with the interpreter, also when an unknown function yields,
   \item the proof that the local level of LAGC and its concretisation are linkings, also for a statement with parallel branches,
   \item 1 soundness condition for linking, and an instance for each of the 4 methods from this condition,
-  \item an analysis of threads that are open terms, with a proof for each finite schedule.
+  \item an analysis of a group of threads before the linking of its library.
+        The proof is for each finite schedule and for each library with the contracts.
 \end{itemize}
 All proofs are in Rocq, and they use no axiom.
 

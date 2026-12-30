@@ -9,6 +9,9 @@
     ** Main definitions
 
     - [cnd], [tr δ q]: a condition, and its truth in a valuation.
+    - [view]: the relation between a part of the semantics and the same part in a
+      condition. The view [weak] permits a difference in the bodies of closures. The view
+      [exact] is the equality.
     - [cs A]: a list of cases with leaves of the type [A].
     - [ask k v c n]: the conditions under which [v] is the constructor [c] with [n]
       fields. A read of a cell with an unknown address gives 1 case for each alias.
@@ -57,14 +60,6 @@ Local Open Scope list_scope.
 Inductive cnd := Cmp (a b : vl) (r : bool) | Con (s : shdw) (c : cstr) (n : nat).
 (** No shadow is the top value. *)
 Definition none (_ : shdw) : Prop := False.
-(** The condition is true in the valuation [δ]. The parts of the condition can differ
-    from the parts of the semantics in the bodies of closures. *)
-Definition tr (δ : valuation) (q : cnd) : Prop :=
-  match q with
-  | Cmp a b r => ∃ a0 b0, co_vl none eq a0 a ∧ co_vl none eq b0 b ∧ cmp δ a0 b0 r ∧
-      acmp a0 b0 = None
-  | Con s c n => ∃ s0, co_shdw none eq s0 s ∧ isc δ s0 c n
-  end.
 (** The relation without a top value implies the 2 other relations. *)
 Lemma none_top s : none s → is_top s. Proof. intros []. Qed.
 Lemma none_rank s : none s → no_rank s. Proof. intros []. Qed.
@@ -101,6 +96,38 @@ Proof.
   - apply Em. rewrite (Sm _ _ (Um _ _ Hx ltac:(auto)) _ _ (Um _ _ Hy ltac:(auto))); auto;
       intros _; [exact (Lm _ _ Q)|exact (Rm _ _ Q)].
 Qed.
+
+(** A view relates a part of the semantics to the same part in a condition. The fields are
+    the relations for addresses, for shadows and for states, and the 4 properties that a
+    test on conditions needs. *)
+Record view := {
+  vw_v : vl → vl → Prop; vw_s : shdw → shdw → Prop; vw_m : st → st → Prop;
+  vw_same_v : ∀ x y x0 y0, vw_v x0 x → vw_v y0 y → same_vl x y = true → x0 = y0;
+  vw_same_s : ∀ x y x0 y0, vw_s x0 x → vw_s y0 y → same_shdw x y = true → x0 = y0;
+  vw_same_m : ∀ x y x0 y0, vw_m x0 x → vw_m y0 y → same_st x y = true → x0 = y0;
+  vw_deref : ∀ s0 m a, vw_s s0 (Deref m a) → ∃ m0 a0,
+    s0 = Deref m0 a0 ∧ vw_m m0 m ∧ vw_v a0 a }.
+(** In the view [weak], the 2 parts can differ in the bodies of closures. *)
+Definition weak : view.
+Proof.
+  refine {| vw_v := co_vl none eq; vw_s := co_shdw none eq; vw_m := co_st none eq;
+    vw_same_v := proj1 none_same; vw_same_s := proj1 (proj2 none_same);
+    vw_same_m := proj2 (proj2 none_same) |}.
+  intros s0 m a H. inversion H; subst; eauto.
+Defined.
+(** In the view [exact], the 2 parts are equal. *)
+Definition exact : view.
+Proof.
+  refine {| vw_v := eq; vw_s := eq; vw_m := eq |}; [..|intros ? m a ->; eauto];
+    intros x y ? ? -> ->; apply same_sound.
+Defined.
+(** The condition is true in the valuation [δ]. *)
+Definition tr_in (G : view) (δ : valuation) (q : cnd) : Prop :=
+  match q with
+  | Cmp a b r => ∃ a0 b0, vw_v G a0 a ∧ vw_v G b0 b ∧ cmp δ a0 b0 r ∧ acmp a0 b0 = None
+  | Con s c n => ∃ s0, vw_s G s0 s ∧ isc δ s0 c n
+  end.
+Notation tr := (tr_in weak).
 
 (** Related states have related addresses of the next allocation. *)
 Lemma new_at_none m m' k : co_st none eq m m' → co_vl none eq (new_at m k) (new_at m' k).
@@ -151,17 +178,18 @@ Definition units (Ks : list (list cnd)) : cs unit := map (fun K => (K, tt)) Ks.
 Definition has {A} (δ : valuation) (C : cs A) (P : A → Prop) : Prop :=
   ∃ K a, In (K, a) C ∧ Forall (tr δ) K ∧ P a.
 (** 1 list of conditions is true. *)
-Definition some_of (δ : valuation) (Ks : list (list cnd)) : Prop :=
-  ∃ K, In K Ks ∧ Forall (tr δ) K.
+Definition some_in (G : view) (δ : valuation) (Ks : list (list cnd)) : Prop :=
+  ∃ K, In K Ks ∧ Forall (tr_in G δ) K.
+Notation some_of := (some_in weak).
 
 Section lists.
   Context (δ : valuation) (H : good δ).
   (** The same pair of addresses has the same answer. *)
-  Lemma same2_true a b a' b' a0 b0 a1 b1 r r' : same2 a b a' b' = true →
-    co_vl none eq a0 a → co_vl none eq b0 b → co_vl none eq a1 a' → co_vl none eq b1 b' →
+  Lemma same2_true (G : view) a b a' b' a0 b0 a1 b1 r r' : same2 a b a' b' = true →
+    vw_v G a0 a → vw_v G b0 b → vw_v G a1 a' → vw_v G b1 b' →
     cmp δ a0 b0 r → cmp δ a1 b1 r' → r = r'.
   Proof.
-    destruct none_same as (X & _).
+    pose proof (vw_same_v G) as X.
     unfold same2. intros Q A B A' B' C C'.
     apply orb_prop in Q as [Q|Q]; apply andb_prop in Q as [Q1 Q2].
     - rewrite (X _ _ _ _ A A' Q1), (X _ _ _ _ B B' Q2) in C. eapply g_det; eauto.
@@ -169,19 +197,19 @@ Section lists.
       eapply g_det; eauto.
   Qed.
   (** Conditions that clash are not both true. *)
-  Lemma clash_ok q q' : clash q q' = true → tr δ q → tr δ q' → False.
+  Lemma clash_ok G q q' : clash q q' = true → tr_in G δ q → tr_in G δ q' → False.
   Proof.
     destruct q as [a b r|s c n], q' as [a' b' r'|s' c' n']; simpl; try discriminate.
     - intros [Q1 Q2]%andb_prop (a0 & b0 & A & B & C & _) (a1 & b1 & A' & B' & C' & _).
-      rewrite (same2_true _ _ _ _ _ _ _ _ _ _ Q2 A B A' B' C C') in Q1.
+      rewrite (same2_true G _ _ _ _ _ _ _ _ _ _ Q2 A B A' B' C C') in Q1.
       now destruct r'.
     - intros [Q1 Q2]%andb_prop (s0 & A & C) (s1 & A' & C').
-      rewrite (proj1 (proj2 none_same) _ _ _ _ A A' Q1) in C.
+      rewrite (vw_same_s G _ _ _ _ A A' Q1) in C.
       destruct (g_fun δ H _ _ _ _ _ C C') as [-> ->].
       now rewrite String.eqb_refl, Nat.eqb_refl in Q2.
   Qed.
   (** A condition is true when the same condition is true. *)
-  Lemma dup_ok q q' : dup q q' = true → tr δ q' → tr δ q.
+  Lemma dup_ok G q q' : dup q q' = true → tr_in G δ q' → tr_in G δ q.
   Proof.
     destruct same_sound as (_ & Ss & _ & _ & Sv & _).
     destruct q as [a b r|s c n], q' as [a' b' r'|s' c' n']; simpl; try discriminate.
@@ -200,7 +228,7 @@ Section lists.
     - exists K1. simpl. auto.
     - inversion F2 as [|? ? Q F]; subst. destruct (existsb (clash q) K1) eqn:E.
       + apply existsb_exists in E as (q' & I & E). rewrite Forall_forall in F1.
-        destruct (clash_ok _ _ E Q (F1 _ I)).
+        destruct (clash_ok _ _ _ E Q (F1 _ I)).
       + apply IH; auto. destruct (existsb (dup q) K1); auto. apply Forall_app. auto.
   Qed.
   Lemma join_ok {A} Ks (C : cs A) P : some_of δ Ks → has δ C P → has δ (join Ks C) P.
@@ -775,16 +803,27 @@ End cases.
 
 Section result.
   Context (k : option nat) (N : nat).
-  (** A sound list of cases has a case that tells the result of a run. *)
-  Lemma shows_case W r μ' C : wfw W → shows gcs W (Done r μ') C →
-    ∃ J K p', In (K, p') C ∧ Forall (tr (seen J W)) K ∧ tells W r μ' p'.
+  (** When a trace gives a result in the world [W], some case of the summary has true
+      conditions and tells this result. *)
+  Lemma case_at J W r μ' C t : wfw W → gcs t C →
+    wp (world J W (ends (Done r μ'))) (leafo J W (Done r μ')) t →
+    ∃ K p', In (K, p') C ∧ Forall (tr (seen J W)) K ∧
+      ∃ p, leaf J W r μ' p ∧ co_out is_top eq p p'.
   Proof.
-    intros HW (t & G & J & F).
+    intros HW G F.
     assert (wp (eye (seen J W)) (leafo J W (Done r μ')) t) as F1.
     { eapply wp_ole; [| |exact F]; auto. repeat split; simpl; auto.
       intros u (c & μ & _ & _ & []). }
     apply wp_pth in F1. destruct F1 as (p & P & L).
     destruct (G _ _ (good_seen J W HW (or_intror (ev_lift J))) P) as (K & p' & I & T & O).
+    exists K, p'. repeat split; auto. exists p. auto.
+  Qed.
+  (** A sound list of cases has a case that tells the result of a run. *)
+  Lemma shows_case W r μ' C : wfw W → shows gcs W (Done r μ') C →
+    ∃ J K p', In (K, p') C ∧ Forall (tr (seen J W)) K ∧ tells W r μ' p'.
+  Proof.
+    intros HW (t & G & J & F).
+    destruct (case_at J W r μ' C t HW G F) as (K & p' & I & T & p & L & O).
     exists J, K, p'. repeat split; auto. exists J, p. auto.
   Qed.
   (** For each run of [e], some case of the summary has true conditions and tells the
@@ -804,10 +843,10 @@ Section result.
   Proof.
     intros (vs & R & _). inversion R as [| | |? ? μ0 i ? _ Rm1 Ra Nc| |]; subst.
     inversion Rm1 as [|? ? ? Rc1| | | | |]; subst.
-    inversion Rc1 as [? ? E1| |]; subst. injection E1 as <- <-.
+    inversion Rc1 as [? ? E1| | | |]; subst. injection E1 as <- <-.
     inversion Ra as [|? ? Rs1| | |]; subst.
     inversion Rs1 as [|? ? ρ1 ? Rs2 E2| | | |]; subst.
-    inversion Rs2 as [? ? ? Rc2| | | | |]; subst. inversion Rc2 as [? ? E3| |]; subst.
+    inversion Rs2 as [? ? ? Rc2| | | | |]; subst. inversion Rc2 as [? ? E3| | | |]; subst.
     injection E3 as <- <-. eauto.
   Qed.
   Lemma run_cmp J ρ μ x y r : cmp (seen J (Some (ρ, μ)))
@@ -818,8 +857,8 @@ Section result.
       rread z ρ = Some (r_ad i)) as X.
     { intros z i A. inversion A as [|? ? Rs1| | |]; subst.
       inversion Rs1 as [|? ? ρ1 ? Rs2 E2| | | |]; subst.
-      inversion Rs2 as [? ? ? Rc2| | | | |]; subst. inversion Rc2 as [? ? E3| |]; subst.
-      now injection E3 as <- <-. }
+      inversion Rs2 as [? ? ? Rc2| | | | |]; subst.
+      inversion Rc2 as [? ? E3| | | |]; subst. now injection E3 as <- <-. }
     intros [(i & j & A & B & E)|E] D; [exists i, j; auto|].
     simpl in E. destruct (String.eqb_spec x y); [easy|discriminate].
   Qed.

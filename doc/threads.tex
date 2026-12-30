@@ -15,7 +15,7 @@ Table~\ref{tab:rocq-threads} gives the Rocq names.
   \centering
   \begin{tabular}{rrcll}
     Term        & $e$      & $\in$ & $\Expr\Coloneqq\cdots$ $\vbar$ $\synfork{e}$ $\vbar$ $\synyield$                & start of a thread, yield \\
-    Computation & $c$      & $\in$ & $\Comp\Coloneqq\cdots$ $\vbar$ $\OthersE(m)$                                    & run of the other threads \\
+    Computation & $c$      & $\in$ & $\Comp\Coloneqq\cdots$ $\vbar$ $\OthersE(m)$ $\vbar$ $\TurnE(c)$                & run of the other threads, 1 turn of $c$ \\
     State       & $m$      & $\in$ & $\Mem\Coloneqq\cdots$ $\vbar$ $\memfork{m}{v}$ $\vbar$ $\memnext{m}{m_1}$       & start of a thread, state for a yield
   \end{tabular}
   \caption{The terms and the semantic domains with threads. The dots are the forms of Figure~\ref{fig:domains-state}.}
@@ -37,6 +37,8 @@ The computation $\OthersE(m)$ is the run of the other threads from the state $m$
 The state after this run is $\selmem[.]{c}$ for $c=\OthersE(m)$.
 The state $\memnext{m}{m_1}$ is the state $m$ with 1 answer more.
 The next yield of the thread ends in the state $m_1$.
+The computation $\TurnE(c)$ is the run of $c$ up to its end or its next yield (Section~\ref{sec:turn}).
+The denotation of a term does not have it. Only the run of a group of threads makes it.
 
 \subsection{Linking and the Denotation}
 
@@ -134,10 +136,13 @@ In each case it is the state for the next turn.
     Theorem~\ref{thm:schedule} (schedules)                & \rocq{schedule\_adequate}                                           \\
     Corollary~\ref{cor:chain} (infinite schedules)        & \rocq{exec\_fun}, \rocq{exec\_chain}, \rocq{chain\_adequate}, \rocq{whole\_adequate} \\
     The run of a schedule                                & \rocq{Exec.v}, \rocq{Resume.v}                                      \\
+    Definition~\ref{def:cut} (the end of a turn)          & \rocq{cut}, \rocq{leaf\_of}, \rocq{at\_stop}, \rocq{stop\_st}       \\
+    Lemma~\ref{lem:cut} (1 turn of a computation)         & \rocq{Rc\_done}, \rocq{Rc\_stop}, \rocq{R\_det\_all}, \rocq{wp\_cut}, \rocq{sound\_turning} \\
     The run of a group                                   & \rocq{move}, \rocq{turn}, \rocq{residual}, \rocq{run}, \rocq{link\_run} \\
     Theorem~\ref{thm:group} (groups)                      & \rocq{group\_link}, \rocq{group\_closed}                            \\
     The steps of its proof                               & \rocq{turn\_fwd}, \rocq{run\_fwd}, \rocq{run\_bwd}, \rocq{residual\_fwd} \\
     Corollary~\ref{cor:group} (the order of linking)      & \rocq{group\_commutes}                                              \\
+    Theorem~\ref{thm:open} (open groups)                  & \rocq{run\_open}                                                    \\
     Section~\ref{sec:preempt} (preemption)                & \rocq{preempt}, \rocq{pre}, \rocq{quiet}, \rocq{wait}, \rocq{fill}                  \\
     Lemma~\ref{lem:preempt} (preemption, 1 term)          & \rocq{pre\_sim}, \rocq{sim}, \rocq{Vr}, \rocq{St}                   \\
     Theorem~\ref{thm:preempt} (preemption)                & \rocq{preempt\_runs}, \rocq{preempt\_adequate}, \rocq{agree}
@@ -283,7 +288,111 @@ The relation ``stands for'' has these rules more:
 Theorem~\ref{thm:outcome} is the statement for 1 open thread.
 Its world gives a function to each free variable, and a state to each yield.
 Theorem~\ref{thm:schedule} is the statement for a full program.
-The next section has the statement for a part of a program that has threads.
+Section~\ref{sec:group} has the statement for a part of a program that has threads.
+First, Section~\ref{sec:turn} gives a name to the outcome of unknown code.
+
+\subsection{The Outcome of an Unknown Computation}\label{sec:turn}
+
+A turn ends when the thread is done or when it stops at a yield.
+An unknown function can also stop at a yield.
+So a computation $c$ has 2 possible outcomes, and each outcome has its own state.
+The shadows $\selval[.]{c}$ and $\selmem[.]{c}$ name the value and the state of $c$ when $c$ is done.
+They do not name the state in which $c$ stops.
+
+The computation $\TurnE(c)$ gives this name.
+It is the run of $c$ up to its end or its next yield without an answer.
+Its value tells the outcome, and it is the constructor $\donev$ or the constructor $\stopv$.
+Its state is the state of the stop.
+
+\begin{defini}[The end of a turn]\label{def:cut}
+  A yield $\OthersE(m)$ is \emph{at a stop} when $m$ starts with the empty store and $\nextf(m)$ is not defined.
+  Let $d$ be a function of the leaf of a turn that is done.
+  Let $s$ be a function of the state of a turn that stops.
+  The function $\cutf_{d,s}$ ends a trace at the end of the turn:
+  \begin{align*}
+    \cutf_{d,s}(\bot)                                & \triangleq\bot                       \\
+    \cutf_{d,s}(v,m)                                 & \triangleq d(v,m)                    \\
+    \cutf_{d,s}(\guardt{\selval[.]{\OthersE(m)}}{t}) & \triangleq s(m)                      \\
+    \cutf_{d,s}(\guardt{\selval[.]{c}}{t})           & \triangleq\MatchT\:\selval[.]{\TurnE(c)}\:\{\donev\Rightarrow\cutf_{d,s}(t)\mid\stopv\Rightarrow s(\selmem[.]{\TurnE(c)})\} \\
+    \cutf_{d,s}(\guardt{v}{t})                       & \triangleq\guardt{v}{\cutf_{d,s}(t)}
+  \end{align*}
+  The third equation is for a yield that is at a stop.
+  The fourth equation is for each other computation $c$, and the last equation is for each other value $v$.
+  In a branch node, $\cutf_{d,s}$ applies to each branch.
+\end{defini}
+
+The equation of linking for $\TurnE(c)$ uses the same function:
+\[
+  I\lk{n}\TurnE(c)\triangleq\cutf_{d,s}(I\lk{n}c)\quad\text{where }d(v,m)=(\donev,\mempty{\omega})\text{ and }s(m)=(\stopv,m)
+\]
+The state is the empty store $\mempty{\omega}$ with a fixed oracle $\omega$ when $c$ is done, because $\selmem[.]{c}$ is already the name of the state.
+There is 1 more case.
+Linking can give the leaf $(\selval[.]{c'},\selmem[.]{c'})$ of an unknown computation $c'$ without a guard.
+For this leaf, the function $d$ gives the 2 parts of $\TurnE(c')$, or the stop when $c'$ is at a stop.
+
+\paragraph{The rules.}
+The relation ``stands for'' has 2 rules for $\TurnE(c)$ in a world $W$:
+\begin{itemize}
+  \item $\TurnE(c)\stands{W}(\donev,\mu_\omega)$ when $c\stands{W}(u,\mu')$ for some $u$ and $\mu'$.
+        Here $\mu_\omega$ is the empty store of the interpreter with the oracle $\omega$.
+  \item $\TurnE(c)\stands{W}(\stopv,\mu')$ when $c$ stops at $\mu'$ in $W$, and $W$ is not empty.
+\end{itemize}
+
+\begin{lem}[1 turn of a computation]\label{lem:cut}
+  Let $I=(\sigma,m)$, $\sigma\stands{W}\rho$ and $m\stands{W}\mu$.
+  \begin{enumerate}
+    \item At most 1 of the 2 rules applies to $\TurnE(c)$ in $W$, and it gives 1 outcome.
+    \item If $\TurnE(c)$ stands for $(u,\mu')$ in the inner world $(\rho,\mu)$, then from some fuel $I\lk{n}\TurnE(c)$ has a result in $W$ that stands for $(u,\mu')$.
+    \item If $\cutf_{d,s}(t)$ has a result in $W$, then $t$ has a result in $W$ or it stops in $W$.
+  \end{enumerate}
+\end{lem}
+\begin{proof}
+  \step{t1}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ By induction on the derivation of ``stands for''.
+    The interpreter has at most 1 outcome for each input, so a computation that is done does not stop.
+  \end{proof}
+  \step{t2}{Statement 2 holds.}
+  \begin{proof}
+    \pf\ By Theorem~\ref{thm:outcome}, $I\lk{n}c$ has a result, or it stops at $\mu'$.
+    Use induction on its path. A guard that passes has a computation that is done, so it selects the branch $\donev$.
+    The guard at which the path stops gives the state of the stop, or it selects the branch $\stopv$.
+  \end{proof}
+  \step{t3}{Statement 3 holds.}
+  \begin{proof}
+    \pf\ The branch $\donev$ says that the guard passes, and the branch $\stopv$ says that the trace stops at this guard.
+    So the observer of $\cutf_{d,s}(t)$ gives an observer of $t$.
+    A branch on $\selval[.]{\TurnE(c)}$ has no guard before it.
+    So a sound observer has 1 more condition.
+    When it selects a branch for a call, the call has an outcome in the interpreter.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{t1}, \stepref{t2} and \stepref{t3}.
+  \end{proof}
+\end{proof}
+
+\paragraph{Why the other forms are not sufficient.}
+Each form of a shadow marks 1 semantic function that cannot run.
+\begin{center}
+  \small
+  \begin{tabular}{ll}
+    Function                                                & Form                                                                          \\
+    \hline
+    The call of a function                                  & $\CallE(S,v\,|\,m)$                                                           \\
+    The run after a yield ($\resumef$)                      & $\OthersE(m)$                                                                 \\
+    A part of the outcome of a computation that is done     & $\selval[.]{c}$, $\selmem[.]{c}$, $\NewE$, $\PickE$                           \\
+    The read of a variable, of a field or of a cell         & $\ReadE$, a field selection, $\DerefSE$                                       \\
+    The run up to the next yield ($\cutf$)                  & $\TurnE(c)$
+  \end{tabular}
+\end{center}
+The other forms cannot express $\cutf$.
+Let $g_1$ have the body $\synput{x}{1};\synyield;\synput{x}{2}$, and let $g_2$ have the body $\synput{x}{3};\synyield;\synput{x}{2}$.
+In each state, the 2 functions have the same outcome when they are done.
+So the other forms give the same answers for $g_1$ and $g_2$.
+But $x$ has different contents when the 2 functions stop.
+The form $\OthersE(m)$ names what a thread gets from the other threads.
+The form $\TurnE(c)$ names what unknown code gives to them.
 
 \subsection{Groups of Threads}\label{sec:group}
 
@@ -306,25 +415,29 @@ A \emph{move} is 1 of these 2 steps:
 From here, $\theta$ is a list of moves. A schedule is a list of moves without writes.
 
 \paragraph{A turn of a group.}
-The trace of a turn is the trace of the thread up to the end of the turn.
+The trace of a turn is $\cutf_{d,s}(t)$, where $t$ is the trace of the thread in its script.
 \begin{itemize}
-  \item A leaf ends the turn, and the thread is done.
-  \item A guard $\OthersE(m)$ ends the turn when $\nextf(m)$ is not defined and the history $m$ starts with the empty store.
-        The thread stops, and $m$ is the state for the next move.
-  \item At a guard for a different computation, the end of the turn is \emph{not known}.
-        An example is the call of an unknown function, because this function can yield.
+  \item For a leaf $(v,m)$, the thread is done with the value $v$, and $m$ is the state for the next move.
+  \item For a stop in the state $m$, the thread stops, and $m$ is the state for the next move.
+  \item A call $c$ of an unknown function gives 2 branches.
+        In the branch $\donev$, the turn continues.
+        In the branch $\stopv$, the thread stops in the state $\selmem[.]{\TurnE(c)}$.
 \end{itemize}
-So $\turnf{n}(i,\kappa)$ is a trace. Each leaf is a group after the turn, or it is the sign $\bot$ for an end that is not known.
+A thread that has no turn yet gets its function from the history of the state.
+When the start of this history is an unknown state, unknown code can start threads.
+Then the function of this thread is \emph{not known}.
+
+So $\turnf{n}(i,\kappa)$ is a trace. Each leaf is a group after the turn, or it is the sign $\bot$ for a function that is not known.
 
 \paragraph{The run.}
 A run has the principle of linking.
-A turn runs when its end is known. When its end is not known, the turn stays as a term.
+A turn runs when the function of its thread is known. When it is not known, the turn stays as a term.
 A \emph{residual} is a pair $(\theta,\kappa)$ of the moves that remain and the group before these moves.
 The run of a group is a trace of residuals:
 \begin{alignat*}{2}
   \grpf{n}(\varnothing,\kappa)              & \triangleq(\varnothing,\kappa)                                                                                  \\
-  \grpf{n}(\goM{i}\cons\theta,\kappa)       & \triangleq\turnf{n}(i,\kappa)\bindt\lambda\kappa'.\grpf{n}(\theta,\kappa') & \qquad & \text{for an end that is known}     \\
-  \grpf{n}(\goM{i}\cons\theta,\kappa)       & \triangleq\turnf{n}(i,\kappa)\bindt\lambda\_.(\goM{i}\cons\theta,\kappa)   & \qquad & \text{for an end that is not known} \\
+  \grpf{n}(\goM{i}\cons\theta,\kappa)       & \triangleq\turnf{n}(i,\kappa)\bindt\lambda\kappa'.\grpf{n}(\theta,\kappa') & \qquad & \text{for a function that is known}     \\
+  \grpf{n}(\goM{i}\cons\theta,\kappa)       & \triangleq\turnf{n}(i,\kappa)\bindt\lambda\_.(\goM{i}\cons\theta,\kappa)   & \qquad & \text{for a function that is not known} \\
   \grpf{n}(\putM{a}{v}\cons\theta,(m,p))    & \triangleq\grpf{n}(\theta,(\memput{m}{a}{v},p))                            & \qquad & \text{when }m\text{ has the cell }a
 \end{alignat*}
 When it is not known that $m$ has the cell $a$, a write has a guard, as the term $\synput{e_1}{e_2}$ has.
@@ -364,8 +477,9 @@ The relation ``stands for'' applies to moves, groups and residuals part by part.
   \begin{proof}
     \pf\ The script of the thread stands for the script of the interpreter.
     So Theorem~\ref{thm:outcome} applies to the run of its function in the world $V$.
+    By Lemma~\ref{lem:cut}, $\cutf_{d,s}$ keeps the outcome.
     A leaf stands for the value and the state of the interpreter.
-    A run that stops ends at a guard. This guard is $\OthersE(m')$ with a state $m'$ for the state of the interpreter, or its end is not known.
+    For a run that stops, the state of the stop stands for the state of the interpreter.
   \end{proof}
   \step{g2}{\assume{$V$ is a world, and $(\theta,\kappa)$ stands for $(\theta_1,\kappa_1)$ in $V$.}
     \prove{\begin{pfenum}
@@ -407,7 +521,7 @@ The relation ``stands for'' applies to moves, groups and residuals part by part.
   \step{g6}{Statement 3 holds.}
   \begin{proof}
     \pf\ In the empty world no guard passes and no shadow stands for a value.
-    So each state is known and no function is unknown, and the result of a turn is not $\bot$.
+    So each state is known, and the result of a turn is not $\bot$.
     Thus no move remains, and the trace of \stepref{g4} is 1 leaf.
   \end{proof}
   \qedstep
@@ -431,10 +545,26 @@ The theorem has no condition on the code of the threads, on the moves or on the 
 A closed program is a group in the empty world.
 So the fact about the middle run in the proof of Theorem~\ref{thm:schedule} is an instance of the fact about runs in this proof.
 
+\begin{thm}[Open groups]\label{thm:open}
+  Let $(\theta,\kappa)$ stand for $(\theta_1,\kappa_1)$ in the world $W$.
+  Let $\kappa$ have the function of each thread that has a turn in $\theta$.
+  \begin{enumerate}
+    \item If $(\theta_1,\kappa_1)\Downarrow\kappa_2$, then from some fuel $\grpf{n}(\theta,\kappa)$ has a result $(\varnothing,\kappa')$ in $W$, and $\kappa'\stands{W}\kappa_2$.
+    \item If $\grpf{n}(\theta,\kappa)$ has a result in $W$, then $(\theta_1,\kappa_1)\Downarrow\kappa_2$ for some $\kappa_2$.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \pf\ No turn in $\theta$ has the result $\bot$, so each leaf of the run has no moves.
+  Then the 2 statements are the 2 facts about runs in the proof of Theorem~\ref{thm:group}.
+\end{proof}
+
+So the run of such a group does all moves before the linking, also when the threads call unknown functions.
+The branch nodes of this run ask only what the unknown code does.
+
 \begin{example}[ (An unknown function that yields)]\label{ex:group}
   Let the first thread be $g\:x;\synput{x}{2}$ and the second thread be $\synput{y}{\synget{x}}$, where $g$ is free.
-  The run of the moves $\goM{0},\goM{1}$ keeps the 2 moves, because $g$ can yield.
-  The run of the moves $\goM{1},\goM{0}$ does the first move (\rocq{group\_waits}).
+  The run of the moves $\goM{0},\goM{1}$ has 2 cases, 1 for each outcome of $g$, and no move remains (\rocq{group\_open}).
+  The run of the moves $\goM{0},\goM{2}$ keeps the second move, because only $g$ can start a thread 2 (\rocq{group\_waits}).
   Let the linking give a function to $g$ that writes 1 to its argument.
   Then $y$ gets 2 after the moves $\goM{0},\goM{1}$.
   When this function also yields after its write, $y$ gets 1 (\rocq{group\_linked}).
@@ -701,9 +831,11 @@ So a multirelation can be a domain for an analysis, and it is an abstraction of 
         A run that fails and a run that needs more fuel have the same result, that is no result.
         So a turn that has no end also has no result.
   \item \textbf{A turn that waits.}
-        A group with a call of an unknown function does not run past this call.
-        The residual keeps the turn and all later moves.
-        The domain names the value and the state of a call that is done.
-        It has no name for the state of a call that stops.
-        Theorem~\ref{thm:group} does not need this name, but an analysis of a group before the linking needs it.
+        Unknown code can start threads, and a group does not have their functions.
+        So a move of such a thread stays in the residual with all later moves.
+  \item \textbf{2 turns of 1 thread.}
+        A turn runs the thread again from its start.
+        So the second turn asks for the outcome of $\CallE(S,v\,|\,\memnext{m_0}{m_1})$ after the first turn asks for the outcome of $\CallE(S,v\,|\,m_0)$.
+        When the first call is done, the second call has the same value.
+        The 2 names do not show this, so the run before the linking has cases that cannot occur.
 \end{itemize}

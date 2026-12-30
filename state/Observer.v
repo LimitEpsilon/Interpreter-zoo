@@ -14,12 +14,15 @@
     - [world J W Z]: the observer of the world [W]. A guard passes when its
       value stands for a value in [W]. The thread stops at a guard for a
       computation that stops at a state in the set [Z].
+    - [leaf J W r μ]: a leaf that stands for the value [r] and the state [μ].
+    - [halts J W μ]: the answer of a computation that stops at the state [μ].
 
     ** Main results
 
     - [wp_le]: a trace that extends [t] has the same path and the same leaf.
     - [wp_up]: a leaf that a larger fuel gives is the leaf of a smaller fuel.
-    - [from_bind]: the rule for 1 step of linking or of a denotation. *)
+    - [from_bind]: the rule for 1 step of linking or of a denotation.
+    - [from_cut]: the rule for the end of a turn. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
   StandsFor Ops Unique.
@@ -305,3 +308,102 @@ Proof.
       * eauto.
   - intros [[]|(c & n & (vs & R & _) & _)]. destruct (Es _ _ R).
 Qed.
+
+(** No state. An observer with this set never stops. *)
+Definition none (_ : rst) : Prop := False.
+
+(** ** The end of a turn *)
+
+(** A leaf that stands for the value [r] and the state [μ]. *)
+Definition leaf (J : nat) (W : option (renv * rst)) (r : rvl) (μ : rst) (p : vl * st) :
+  Prop := Rv J W (fst p) r ∧ Rm J W (snd p) μ.
+
+(** The answer of a computation that stops in the state [μ]. *)
+Definition halts (J : nat) (W : option (renv * rst)) (μ : rst) (p : vl * st) : Prop :=
+  ∃ c, p = answer c ∧ Rz J W c μ.
+
+(** A state without a state for a yield. *)
+Lemma spent_R J W m μ : Rm J W m μ → spent m = true → nx μ = None.
+Proof. intros H. induction H; simpl; intros E; auto; discriminate. Qed.
+(** In the empty world, [spent] finds each state without an answer. *)
+Lemma spent_empty J m μ : Rm J None m μ → nx μ = None → spent m = true.
+Proof.
+  revert μ. induction m using st_ind1; intros μ H; inversion H; subst; simpl; eauto;
+    try discriminate. exfalso. eapply (proj1 (R_empty J)); eauto.
+Qed.
+Section turn.
+  Context (J : nat) (W : option (renv * rst)).
+  (** The computation of a run that is done does not stop. *)
+  Lemma at_stop_done c r μ : Rc J W c r μ → at_stop c = false.
+  Proof.
+    intros H. destruct (at_stop c) eqn:E; [|auto]. destruct c; try discriminate.
+    inversion H; subst. rewrite (spent_R _ _ _ _ H2 E) in H3. discriminate.
+  Qed.
+  (** The state of a computation that stops. *)
+  Lemma stop_st_R c μ : Rz J W c μ → Rm J W (stop_st c) μ ∧
+    (at_stop c = true ∨ Rc J W (Turn c) rstop μ).
+  Proof.
+    intros H. assert (W ≠ None → Rc J W (Turn c) rstop μ) as T by (constructor; auto).
+    destruct H as [s v m x e ρ a μ μ' Hs Hv Hm E|m μ Hm E]; simpl.
+    - assert (W ≠ None) as N by (intros ->; exact (proj1 (proj2 (R_empty J)) _ _ Hs)).
+      split; [eapply Rm_ans|]; auto.
+    - split; [exact Hm|]. destruct W; [right; apply T; discriminate|left].
+      eapply spent_empty; eauto.
+  Qed.
+
+  (** The outcome of a leaf. *)
+  Lemma leaf_of_done p r μ : leaf J W r μ p → leaf J W rdone rvoid (leaf_of p).
+  Proof.
+    destruct p as [v m]. intros [Hv Hm]. simpl in Hv, Hm.
+    assert (leaf J W rdone rvoid (vdone, void)) as D by (split; repeat constructor).
+    destruct v as [|[c| | | | |]| | |]; try exact D.
+    destruct m as [|c'| | | | |]; try exact D. simpl.
+    inversion Hv as [|? ? Hs| | |]; subst. inversion Hs as [? ? μ1 Hc| | | | |]; subst.
+    inversion Hm as [|? ? ? Hc'| | | | |]; subst.
+    rewrite (at_stop_done _ _ _ Hc), (at_stop_done _ _ _ Hc').
+    split; simpl; eauto with real.
+  Qed.
+  Lemma leaf_of_stop p μ : halts J W μ p → leaf J W rstop μ (leaf_of p).
+  Proof.
+    intros (c & -> & H). apply stop_st_R in H as [Hm Ht]. simpl.
+    destruct (at_stop c); split; simpl; auto; try (repeat constructor; fail);
+      destruct Ht as [Ht|Ht]; try discriminate; eauto with real.
+  Qed.
+
+  (** The rule for [cut]. The result does not stop. *)
+  Lemma wp_cut {B} (Z : rst → Prop) (fd : vl * st → B) (fs : st → B) (Q : vl * st → Prop)
+    (P : B → Prop) (Hd : ∀ p, Q p → P (fd p)) (Hs : ∀ m μ, Z μ → Rm J W m μ → P (fs m)) :
+    (∀ t, wp (world J W Z) Q t → wp (world J W none) P (cut fd fs t)) ∧
+    (∀ bs c n, wp (world J W Z) Q (sel c n bs) →
+      wp (world J W none) P (cut fd fs (sel c n bs))).
+  Proof.
+    apply tree_mutind; try (simpl; auto; fail).
+    - intros u t IH H. cbn [cut].
+      assert ((∀ c, u ≠ vl_sh (Ans c)) → wp (world J W none) P (Guard u (cut fd fs t)))
+        as K.
+      { intros N. destruct H as [(c & ? & E & _)|[G H]]; [destruct (N _ E)|right; auto]. }
+      destruct u as [|[c| | | | |]| | |]; try (apply K; discriminate). clear K.
+      destruct H as [(c' & μ & [= <-] & Hz & HZ)|[[_ (r & Hr)] H]].
+      + apply stop_st_R in Hz as [Hm Ht]. destruct (at_stop c); [simpl; eauto|].
+        destruct Ht as [Ht|Ht]; [discriminate|]. apply wp_match. right.
+        exists "stop"%string, 0. split; [exists rvnil; split; eauto with real|].
+        simpl. eauto.
+      + inversion Hr as [|? ? Hs'| | |]; subst.
+        inversion Hs' as [? ? μ Hc| | | | |]; subst.
+        rewrite (at_stop_done _ _ _ Hc). apply wp_match. right.
+        exists "done"%string, 0. split; [exists rvnil; split; eauto with real|].
+        simpl. auto.
+    - intros s bs IH H. apply wp_match in H as [[]|(c & k & M & H)]. cbn [cut].
+      apply wp_match. right. exists c, k. split; [exact M|].
+      rewrite (sel_map (cut fd fs) eq_refl). auto.
+    - intros c' n' t bs IH1 IH2 c n. simpl. destruct (_ && _); auto.
+  Qed.
+  Lemma from_cut {B} (Z : rst → Prop) (fd : vl * st → B) (fs : st → B) Q (P : B → Prop)
+    t :
+    (∀ p, Q p → P (fd p)) → (∀ m μ, Z μ → Rm J W m μ → P (fs m)) →
+    from (world J W Z) Q t → from (world J W none) P (fun n => cut fd fs (t n)).
+  Proof.
+    intros Hd Hs (n & E). exists n. intros n' L.
+    apply (proj1 (wp_cut Z fd fs Q P Hd Hs)), E, L.
+  Qed.
+End turn.

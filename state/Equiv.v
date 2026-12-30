@@ -83,6 +83,42 @@ Proof.
   apply dom_mutind; auto; intros; destruct Y; simpl; auto; repeat (f_equal; auto).
 Qed.
 
+(** The end of a turn does not depend on the anchors. *)
+Lemma spent_su g k m : spent (su_st g k m) = spent m.
+Proof. induction m using st_ind1; simpl; auto. Qed.
+Lemma at_stop_su g k c : at_stop (su_comp g k c) = at_stop c.
+Proof. destruct c; simpl; auto using spent_su. Qed.
+Lemma stop_st_su g k c : stop_st (su_comp g k c) = su_st g k (stop_st c).
+Proof. destruct c; reflexivity. Qed.
+Lemma leaf_of_su g k v m : leaf_of (su_vl g k v, su_st g k m) =
+  (su_vl g k (fst (leaf_of (v, m))), su_st g k (snd (leaf_of (v, m)))).
+Proof.
+  destruct v as [|[c| | | | |]| | |]; try reflexivity.
+  destruct m as [|c'| | | | |]; try reflexivity. simpl. rewrite !at_stop_su, stop_st_su.
+  destruct (at_stop c), (at_stop c'); reflexivity.
+Qed.
+(** [cut] commutes with a replacement of the anchors. *)
+Lemma cut_su {B B'} g k (h : B → B') (fd : vl * st → B) (fs : st → B) fd' fs'
+  (Hd : ∀ v m, fd' (su_vl g k v, su_st g k m) = h (fd (v, m)))
+  (Hs : ∀ m, fs' (su_st g k m) = h (fs m)) :
+  (∀ t, cut fd' fs' (tmap (su_vl g k) (su_shdw g k)
+      (fun p : vl * st => (su_vl g k (fst p), su_st g k (snd p))) t) =
+    tmap (su_vl g k) (su_shdw g k) h (cut fd fs t)) ∧
+  (∀ bs : brs vl shdw (vl * st), map (fun b => (fst b, cut fd' fs' (snd b)))
+    (map (fun b => (fst b,
+      tmap (su_vl g k) (su_shdw g k)
+        (fun p : vl * st => (su_vl g k (fst p), su_st g k (snd p))) (snd b))) bs) =
+    map (fun b => (fst b, tmap (su_vl g k) (su_shdw g k) h (snd b)))
+      (map (fun b => (fst b, cut fd fs (snd b))) bs)).
+Proof.
+  apply tree_mutind; try (simpl; intros; repeat (f_equal; auto); fail).
+  - intros [v m]. simpl. f_equal. apply Hd.
+  - intros u t IH. cbn [tmap cut].
+    destruct u as [|[c| | | | |]| | |]; simpl; try (f_equal; auto; fail).
+    rewrite at_stop_su, stop_st_su, Hs. destruct (at_stop c); simpl; auto.
+    rewrite IH. auto.
+Qed.
+
 (** The comparison of 2 addresses does not depend on the anchors. *)
 Lemma acmp_su g k k' a b : acmp (su_vl g k a) (su_vl g k' b) = acmp a b.
 Proof.
@@ -413,6 +449,7 @@ Section link.
       try (repeat eb; reflexivity).
     - eb. eb. eb. apply ap_rn; auto.
     - eb. rewrite resume_rn. reflexivity.
+    - rewrite H by auto. apply cut_su; [|reflexivity]. intros v m. apply leaf_of_su.
     - ebp. reflexivity.
     - eb. apply rd_rn; auto.
     - eb. apply ds_rn; auto.

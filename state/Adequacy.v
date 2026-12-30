@@ -216,7 +216,7 @@ Proof.
     - eapply (backward n (world 0 None none) None J); eauto; [exact I|apply sound_empty|].
       fold t. rewrite Et. exact I.
     - destruct u as [|[c| | | | |]| | |]; try discriminate.
-      destruct c as [| |m']; try discriminate.
+      destruct c as [| |m'|]; try discriminate.
       eapply (backward n {| Og := fun _ => False; Om := fun _ _ _ => False;
         Sg := fun u => ∃ c, u = vl_sh (Ans c); Sm := fun _ => False |} None J); eauto;
         [exact I| |fold t; rewrite Et; left; exists (Others m'); reflexivity].

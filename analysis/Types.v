@@ -105,7 +105,8 @@ Section types.
   (** The object has the atom in the interface [Γ]. The relation [Φ] gives the types of
       the names, and the list [Δ] gives the types of the indexes. A shadow gets its type
       from the interface. A function has the type of its body, in the environment of the
-      function with 1 more field. *)
+      function with 1 more field. The denotation of a term has no computation [Turn c],
+      so this computation has no type. *)
   Fixpoint hc (Γ : ty) (Φ : nat → atm → Prop) (Δ : list ty) (c : comp) (A : ty) {struct c}
     : Prop :=
     match c with
@@ -113,6 +114,7 @@ Section types.
     | Call s v m => ∃ F τ1 τ2, hs Γ Φ Δ s (fn F τ1 τ2) ∧
         (∀ β, In β τ1 → hv Γ Φ Δ v β) ∧ hm Γ Φ Δ m ∧ ∀ α, In α A → In α τ2
     | Others m => hm Γ Φ Δ m ∧ ∀ α, In α A → isunit α
+    | Turn _ => False
     end
   with hs (Γ : ty) (Φ : nat → atm → Prop) (Δ : list ty) (s : shdw) (α : atm) {struct s}
     : Prop :=
@@ -594,6 +596,7 @@ Section link.
       + split; [intros β B; apply (h_unit sg κ Γ0 Φ []); auto|].
         eapply h_next; eauto.
       + split; [intros β B|]; split; auto; [intros β' [<-|[]]; auto|intros β' []].
+    - intros c _ A [].
     - intros c IH α H. eapply tl_bind; [apply (IH _ H)|]. intros [v m] [K _]. simpl.
       apply K. left. auto.
     - intros s IH x α (τ & H & B). eapply tl_bind; [apply (IH _ H)|]. intros v Hv.

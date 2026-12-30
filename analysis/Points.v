@@ -318,7 +318,7 @@ Section step.
       { intros X Y n H i p _. auto. }
       destruct (transfer K J W HW (or_intror (ev_lift J)) (Nat.le_max_r _ _)
         (proj1 (forward K)) σ0 m0 ρ0 μ0 (Re_up _ _ _ _ _ (Nat.le_max_l _ _) H1)
-        (Rm_up _ _ _ _ _ (Nat.le_max_l _ _) H2)) as (_ & Ts & Te & _ & Tv & _ & Tm).
+        (Rm_up _ _ _ _ _ (Nat.le_max_l _ _) H2)) as (_ & Ts & Te & _ & Tv & _ & Tm & _).
       assert (de u Ψ [] σ0 (at_ u r0)) as D1.
       { eapply de_mono; [apply incl_refl|apply N| | |exact H3];
         [unfold Ψ; auto|apply dle_refl|apply sub_refl]. }

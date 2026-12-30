@@ -11,10 +11,14 @@
       When the thread stops at a guard, the demand has no answer.
     - [below n O σ m]: the observer of a trace before linking. It accepts a
       guard when [O] accepts the linked guard.
+    - [reads O s]: the observer [O] has an answer to a question about [s].
+    - [turning O]: the observer of a turn before [cut]. It answers a demand of an
+      unknown computation [c] when [O] answers a question about [Turn c].
 
     ** Main results
 
     - [sound_below]: linking keeps an observer sound.
+    - [sound_turning]: the observer of a turn is sound.
     - [sound_kap]: the dead anchor keeps an observer sound.
     - [backward]: the backward direction, for each sound observer.
     - [sound_world]: the observer of a world is sound.
@@ -26,7 +30,8 @@
       is about each sound observer, and not only about a world.
     - The first 5 fields of [sound] are the demands that can have no answer. So
       they are also the reason for each branch node and for each guard, except
-      the guard of a yield. Without an answer for a yield the thread stops, and
+      the guard of a yield. A question about [Turn c] is also a demand of a call.
+      Without an answer for a yield the thread stops, and
       [conv] accepts this outcome. *)
 From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Order Equiv
@@ -40,8 +45,13 @@ Definition conv (e : tm) (ρ : renv) (μ : rst) : Prop := ∃ k o, ev k e ρ μ 
     at it. *)
 Definition takes (O : obs) (u : vl) : Prop := Og O u ∨ Sg O u.
 
+(** The observer [O] accepts the scrutinee [s]. It selects a branch, or the thread stops
+    at the branch node. *)
+Definition reads (O : obs) (s : shdw) : Prop := (∃ c k, Om O s c k) ∨ Sm O s.
+
 (** A sound observer at a world. When it accepts a guard and the parts of the
-    guard stand for values, the demand has an answer. When the thread stops, the
+    guard stand for values, the demand has an answer. A scrutinee [Ans (Turn c)] is
+    also a demand, because no guard comes before it. When the thread stops, the
     guard has no value. When a guard passes, its computation does not stop. *)
 Record sound (O : obs) (W : option (renv * rst)) : Prop := {
   so_read : ∀ J s ρ x, Rs J W s (r_exp ρ) → takes O (vl_sh (Read s x)) →
@@ -49,6 +59,9 @@ Record sound (O : obs) (W : option (renv * rst)) : Prop := {
   so_mod : ∀ J s r, Rs J W s r → takes O (vl_exp (nv_sh s)) → ∃ ρ, r = r_exp ρ;
   so_call : ∀ J s v m r a μ, Rs J W s r → Rv J W v a → Rm J W m μ →
     takes O (vl_sh (Ans (Call s v m))) →
+    ∃ x e ρ, r = r_clos x e ρ ∧ conv e (rcons x (rw_v a) ρ) μ;
+  so_turn : ∀ J s v m r a μ, Rs J W s r → Rv J W v a → Rm J W m μ →
+    reads O (Ans (Turn (Call s v m))) →
     ∃ x e ρ, r = r_clos x e ρ ∧ conv e (rcons x (rw_v a) ρ) μ;
   so_cell : ∀ J m a μ r, Rm J W m μ → Rv J W a r → takes O (vl_sh (Deref m a)) →
     ∃ k c, r = r_ad k ∧ nth_error (cells μ) k = Some c;
@@ -135,6 +148,7 @@ Proof.
   assert (∀ u, takes (quiet O) u → takes O u) as T by (intros u [H|[]]; left; exact H).
   constructor; intros J; intros.
   - eapply so_read; eauto. - eapply so_mod; eauto. - eapply so_call; eauto.
+  - eapply so_turn; eauto. destruct H2 as [H2|[]]. left. exact H2.
   - eapply so_cell; eauto. - eapply so_match; eauto. - contradiction. - contradiction.
   - eapply (so_pass _ _ HO); eauto.
 Qed.
@@ -257,6 +271,65 @@ Section ops.
   Qed.
 End ops.
 
+(** ** The end of a turn *)
+
+(** The observer of a trace before [cut]. A guard for a computation passes when [O]
+    selects the branch for a computation that is done. *)
+Definition turning (O : obs) : obs :=
+  {| Og := fun u => match u with
+       | vl_sh (Ans c) => at_stop c = false ∧ Om O (Ans (Turn c)) "done"%string 0
+       | _ => Og O u end;
+     Om := Om O; Sm := Sm O;
+     Sg := fun u => match u with
+       | vl_sh (Ans c) => at_stop c = true ∨ Om O (Ans (Turn c)) "stop"%string 0 ∨
+         Sm O (Ans (Turn c))
+       | _ => Sg O u end |}.
+(** This observer is sound. *)
+Lemma sound_turning O W : sound O W → sound (turning O) W.
+Proof.
+  intros HO. constructor; intros J.
+  - intros s ρ x Hs H. eapply so_read; eauto.
+  - intros s r Hs H. eapply so_mod; eauto.
+  - intros s v m r a μ Hs Hv Hm H. eapply (so_turn _ _ HO); eauto.
+    destruct H as [[_ H]|[H|[H|H]]]; [left; eauto|discriminate|left; eauto|right; auto].
+  - intros s v m r a μ Hs Hv Hm H. eapply (so_turn _ _ HO); eauto.
+  - intros m a μ r Hm Ha H. eapply so_cell; eauto.
+  - intros s r c k Hs H. eapply (so_match _ _ HO); eauto.
+  - intros u r H Hu.
+    destruct u as [|[c| | | | |]| | |]; try exact (so_stop _ _ HO _ _ _ H Hu).
+    inversion Hu as [|? ? Hs| | |]; subst. inversion Hs as [? ? μ Hc| | | | |]; subst.
+    assert (Rs J W (Ans (Turn c)) rdone) as D by eauto with real.
+    destruct H as [H|[H|H]].
+    + rewrite (at_stop_done _ _ _ _ _ Hc) in H. discriminate.
+    + destruct (so_match _ _ HO _ _ _ _ _ D H) as (vs & E & _). discriminate.
+    + exact (so_stopm _ _ HO _ _ _ H D).
+  - intros s r H Hs. exact (so_stopm _ _ HO _ _ _ H Hs).
+  - intros c μ [N H] Hc. apply stop_st_R in Hc as [_ [Hc|Hc]]; [congruence|].
+    destruct (so_match _ _ HO J (Ans (Turn c)) rstop _ _ (Rs_ans _ _ _ _ _ Hc) H)
+      as (vs & E & _). discriminate.
+Qed.
+(** The converse of [wp_cut]. *)
+Lemma wp_cut_inv {B} O (Q : B → Prop) (fd : vl * st → B) (fs : st → B) :
+  (∀ t, wp O Q (cut fd fs t) → wp (turning O) (fun p => Q (fd p)) t) ∧
+  (∀ bs c k, wp O Q (cut fd fs (sel c k bs)) →
+    wp (turning O) (fun p => Q (fd p)) (sel c k bs)).
+Proof.
+  apply tree_mutind; try (simpl; auto; fail).
+  - intros u t IH H. cbn [cut] in H. destruct u as [|[c| | | | |]| | |];
+      try (destruct H as [H|[H1 H2]]; [left|right; split]; auto; fail).
+    destruct (at_stop c) eqn:E; [left; simpl; auto|].
+    apply wp_match in H as [H|(c' & k & M & H)]; [left; simpl; auto|]. cbn [sel] in H.
+    destruct (String.eqb c' "done" && Nat.eqb k 0) eqn:E1.
+    + apply andb_prop in E1 as [->%String.eqb_eq ->%Nat.eqb_eq]. right.
+      split; [simpl; auto|]. auto.
+    + destruct (String.eqb c' "stop" && Nat.eqb k 0) eqn:E2; [|contradiction].
+      apply andb_prop in E2 as [->%String.eqb_eq ->%Nat.eqb_eq]. left. simpl. auto.
+  - intros s bs IH H. cbn [cut] in H. apply wp_match in H as [H|(c & k & M & H)];
+      apply wp_match; [left; exact H|right]. exists c, k. split; [exact M|].
+    rewrite (sel_map (cut fd fs) eq_refl) in H. auto.
+  - intros c' n' t bs IH1 IH2 c n. simpl. destruct (_ && _); auto.
+Qed.
+
 (** ** Linking keeps an observer sound *)
 Section link.
   Context (n : nat) (IH : Bwd n) (O : obs) (W : option (renv * rst)) (HW : wfw W)
@@ -345,22 +418,25 @@ Section link.
 
     (** Let [s] stand for [r] in the inner world. When linking into [s] has a
         result, this result stands for [r] in the outer world. *)
-    Lemma up_s s r Q : Rs K Wi s r → wp O Q (LS s) → ∃ v, Rv J' W v r ∧ Q v.
+    Lemma up_s O1 (H1 : sound O1 W) s r Q : Rs K Wi s r → wp O1 Q (LS s) →
+      ∃ v, Rv J' W v r ∧ Q v.
     Proof.
       intros H.
-      eapply (up1 O J' W HO (fun n => link_shdw (linkb n) (linkv n) σ m s));
+      eapply (up1 O1 J' W H1 (fun n => link_shdw (linkb n) (linkv n) σ m s));
         [apply chain_link; auto; eapply (Rs_wf K Wi wf_inner); eauto|apply T; auto].
     Qed.
-    Lemma up_v s r Q : Rv K Wi s r → wp O Q (LV s) → ∃ v, Rv J' W v r ∧ Q v.
+    Lemma up_v O1 (H1 : sound O1 W) s r Q : Rv K Wi s r → wp O1 Q (LV s) →
+      ∃ v, Rv J' W v r ∧ Q v.
     Proof.
       intros H.
-      eapply (up1 O J' W HO (fun n => link_vl (linkb n) (linkv n) σ m s));
+      eapply (up1 O1 J' W H1 (fun n => link_vl (linkb n) (linkv n) σ m s));
         [apply chain_link; auto; eapply (Rv_wf K Wi wf_inner); eauto|apply T; auto].
     Qed.
-    Lemma up_m s r Q : Rm K Wi s r → wp O Q (LM s) → ∃ v, Rm J' W v r ∧ Q v.
+    Lemma up_m O1 (H1 : sound O1 W) s r Q : Rm K Wi s r → wp O1 Q (LM s) →
+      ∃ v, Rm J' W v r ∧ Q v.
     Proof.
       intros H.
-      eapply (up1 O J' W HO (fun n => link_st (linkb n) (linkv n) σ m s));
+      eapply (up1 O1 J' W H1 (fun n => link_st (linkb n) (linkv n) σ m s));
         [apply chain_link; auto; eapply (Rm_wf K Wi wf_inner); eauto|apply T; auto].
     Qed.
   End K.
@@ -370,45 +446,63 @@ Section link.
   Proof.
     constructor.
     - intros K s ρ1 x Hs H%takes_below. simpl in H. rewrite wp_bind in H.
-      apply (up_s K _ _ _ Hs) in H as (v & Hv & H). eapply rd_bwd; eauto.
+      apply (up_s K _ HO _ _ _ Hs) in H as (v & Hv & H). eapply rd_bwd; eauto.
     - intros K s r Hs H%takes_below. simpl in H. rewrite !wp_bind in H.
-      apply (up_s K _ _ _ Hs) in H as (v & Hv & H).
+      apply (up_s K _ HO _ _ _ Hs) in H as (v & Hv & H).
       apply wp_oret in H as (σ' & E & H). simpl in H.
       destruct (mod_bwd O W HO _ _ _ _ Hv E H) as (ρ' & -> & _). eauto.
     - intros K s v m1 r a μ1 Hs Hv Hm1 H%takes_below. simpl in H. rewrite !wp_bind in H.
-      apply (up_s K _ _ _ Hs) in H as (f & Hf & H).
-      rewrite wp_bind in H. apply (up_v K _ _ _ Hv) in H as (a' & Ha & H).
-      rewrite wp_bind in H. apply (up_m K _ _ _ Hm1) in H as (m' & Hm' & H).
+      apply (up_s K _ HO _ _ _ Hs) in H as (f & Hf & H).
+      rewrite wp_bind in H. apply (up_v K _ HO _ _ _ Hv) in H as (a' & Ha & H).
+      rewrite wp_bind in H. apply (up_m K _ HO _ _ _ Hm1) in H as (m' & Hm' & H).
       eapply (ap_bwd n IH O W HW HO);
         [|exact Hf|exact Ha|exact Hm'|exact (wp_true _ _ _ H)]. intros s' ->.
       exact (H eq_refl).
+    - intros K s v m1 r a μ1 Hs Hv Hm1 H.
+      assert (wp O (fun v => (∃ c k, shape c k v) ∨ ∃ s', v = vl_sh s' ∧ Sm O s')
+        (LS (Ans (Turn (Call s v m1))))) as H'.
+      { destruct H as [(c & k & H)|H]; simpl in H.
+        - eapply wp_ole; [apply ole_quiet| |exact H]. eauto.
+        - eapply wp_imp; [|exact H]. auto. }
+      clear H. cbn [link_shdw link_comp] in H'. rewrite wp_bind in H'.
+      apply wp_cut_inv in H'. rewrite wp_bind in H'.
+      pose proof (sound_turning O W HO) as HO'.
+      apply (up_s K _ HO' _ _ _ Hs) in H' as (f & Hf & H). rewrite wp_bind in H.
+      apply (up_v K _ HO' _ _ _ Hv) in H as (a' & Ha & H). rewrite wp_bind in H.
+      apply (up_m K _ HO' _ _ _ Hm1) in H as (m' & Hm' & H).
+      inversion Hf as [|s' ? Hs'|x e σ1 ρ1 Hσ1| |]; subst; simpl in H; try contradiction.
+      + eapply (so_turn _ _ HO); eauto. destruct H as [(c & k & H)|(? & [= <-] & H)];
+          [left; eauto|right; exact H].
+      + exists x, e, ρ1. split; auto.
+        eapply (IH (turning O) W _ _ m' (rcons x (rw_v a) ρ1)); eauto with real.
+        exact (wp_true _ _ _ H).
     - intros K m1 a μ1 r Hm1 Ha H%takes_below. simpl in H. rewrite wp_bind in H.
-      apply (up_m K _ _ _ Hm1) in H as (m' & Hm' & H).
-      rewrite wp_bind in H. apply (up_v K _ _ _ Ha) in H as (a' & Ha' & H).
+      apply (up_m K _ HO _ _ _ Hm1) in H as (m' & Hm' & H).
+      rewrite wp_bind in H. apply (up_v K _ HO _ _ _ Ha) in H as (a' & Ha' & H).
       eapply (dr_bwd O W HW HO); [exact Hm'|exact Ha'|].
       unfold dr in H. destruct (look m' a'); simpl in H; auto.
     - intros K s r c k Hs H. simpl in H.
       apply (wp_ole _ O _ _ (ole_quiet O) (fun _ x => x)) in H.
-      apply (up_s K _ _ _ Hs) in H as (v & Hv & H).
+      apply (up_s K _ HO _ _ _ Hs) in H as (v & Hv & H).
       destruct v; simpl in H; try contradiction.
       + inversion Hv as [|? ? Hs'| | |]; subst. eapply so_match; eauto.
       + destruct H as [<- <-]. inversion Hv as [| | |? ? rs Hl|]; subst. exists rs.
         rewrite (R_len _ _ _ _ Hl). auto.
-    - intros K u r H Hu. simpl in H. apply (up_v K _ _ _ Hu) in H as (v & Hv & _ & H).
-      eapply so_stop; eauto.
+    - intros K u r H Hu. simpl in H.
+      apply (up_v K _ HO _ _ _ Hu) in H as (v & Hv & _ & H). eapply so_stop; eauto.
     - intros K s r H Hs. simpl in H.
-      apply (up_s K _ _ _ Hs) in H as (v & Hv & s' & -> & H).
+      apply (up_s K _ HO _ _ _ Hs) in H as (v & Hv & s' & -> & H).
       inversion Hv; subst. eapply so_stopm; eauto.
     - intros K c μ1 H Hc. simpl in H. rewrite wp_bind in H.
       pose proof (Nat.le_max_l J K) as L1. pose proof (Nat.le_max_r J K) as L2.
-      pose proof (transfer_z K (Nat.max J K) W HW (or_intror (ev_lift _)) L2
-        (proj1 (forward K)) σ m ρ μ (Re_up _ _ _ _ _ L1 Hσ) (Rm_up _ _ _ _ _ L1 Hm)
-        (eq μ1) c μ1 Hc eq_refl) as F.
+      pose proof (transfer K (Nat.max J K) W HW (or_intror (ev_lift _)) L2
+        (proj1 (forward K)) σ m ρ μ (Re_up _ _ _ _ _ L1 Hσ) (Rm_up _ _ _ _ _ L1 Hm))
+        as (_ & _ & _ & _ & _ & _ & _ & F). specialize (F c μ1 Hc (eq μ1) eq_refl).
       eapply (up (quiet O) _ W _ (sound_quiet O W HO)
         (fun n => link_comp (linkb n) (linkv n) σ m c)) in H;
         [|apply chain_link; auto|exact F].
-      + apply wp_some in H as [([v m'] & (c' & E & Hc') & H)|[(u & _ & [])|(s & _ & [])]].
-        simpl in E. subst v. simpl in H. eapply so_pass; eauto.
+      + apply wp_some in H as [(p & (c' & -> & Hc') & H)|[(u & _ & [])|(s & _ & [])]].
+        simpl in H. eapply so_pass; eauto.
       + destruct Hc as [? ? ? ? ? ? ? ? ? A1 A2 A3|? ? A1]; simpl;
           [split; [|split]|]; eapply (R_wf K Wi wf_inner); eassumption.
   Qed.
@@ -450,15 +544,23 @@ Proof.
     pose proof (proj1 (proj2 (R_kap J W HW ℓ Hℓ)) _ _ Hs) as Hs'.
     destruct (so_mod _ _ HO _ _ _ Hs' H) as (ρ & E). destruct r; try discriminate. eauto.
   - intros s v m r a μ Hs Hv Hm H. simpl in H.
-    pose proof (R_kap J W HW ℓ Hℓ) as (_ & Ks & _ & _ & Kv & _ & Km).
+    pose proof (R_kap J W HW ℓ Hℓ) as (_ & Ks & _ & _ & Kv & _ & Km & _).
     destruct (so_call _ _ HO _ _ _ _ _ _ _ (Ks _ _ Hs) (Kv _ _ Hv) (Km _ _ Hm) H)
       as (x & e & ρ & E & C). destruct r as [|x' e' ρ'| |]; try discriminate. simpl in E.
     injection E as <- <- <-.
     exists x', e', ρ'. split; auto.
     apply (conv_kap ℓ); [|apply (Rm_wf J W HW _ _ Hm)|exact C].
     split; [apply (Rv_wf J W HW _ _ Hv)|apply (Rs_wf J W HW _ _ Hs)].
+  - intros s v m r a μ Hs Hv Hm H. simpl in H.
+    pose proof (R_kap J W HW ℓ Hℓ) as (_ & Ks & _ & _ & Kv & _ & Km & _).
+    destruct (so_turn _ _ HO _ _ _ _ _ _ _ (Ks _ _ Hs) (Kv _ _ Hv) (Km _ _ Hm) H)
+      as (x & e & ρ & E & C). destruct r as [|x' e' ρ'| |]; try discriminate. simpl in E.
+    injection E as <- <- <-.
+    exists x', e', ρ'. split; auto.
+    apply (conv_kap ℓ); [|apply (Rm_wf J W HW _ _ Hm)|exact C].
+    split; [apply (Rv_wf J W HW _ _ Hv)|apply (Rs_wf J W HW _ _ Hs)].
   - intros m a μ r Hm Ha H. simpl in H.
-    pose proof (R_kap J W HW ℓ Hℓ) as (_ & _ & _ & _ & Kv & _ & Km).
+    pose proof (R_kap J W HW ℓ Hℓ) as (_ & _ & _ & _ & Kv & _ & Km & _).
     destruct (so_cell _ _ HO _ _ _ _ _ (Km _ _ Hm) (Kv _ _ Ha) H) as (k & c & E & E').
     destruct r; try discriminate. simpl in E. injection E as ->. simpl in E'.
     rewrite rsu_cells, nth_error_map in E'.
@@ -473,7 +575,7 @@ Proof.
   - intros s r H Hs. eapply (so_stopm _ _ HO); [exact H|].
     apply (R_kap J W HW ℓ Hℓ). exact Hs.
   - intros c μ H Hc. eapply (so_pass _ _ HO); [exact H|].
-    apply (Rz_kap J W HW ℓ Hℓ); auto. exact Hc.
+    apply (R_kap J W HW ℓ Hℓ). exact Hc.
 Qed.
 
 (** ** The denotation *)
@@ -707,6 +809,7 @@ Proof.
   - intros s ρ x H. destruct (N _ _ _ H).
   - intros s r H. destruct (N _ _ _ H).
   - intros s v m r a μ H. destruct (N _ _ _ H).
+  - intros s v m r a μ H. destruct (N _ _ _ H).
   - intros m a μ r _ _ [(_ & r' & H)|(c & μ' & E & _)];
       [destruct (Nv _ _ _ H)|discriminate].
   - intros s r c k H. destruct (N _ _ _ H).
@@ -736,19 +839,7 @@ Proof.
   intros HW H H'. set (K := Nat.max J J').
   apply (proj1 (R_mono J K W (Nat.le_max_l _ _))) in H.
   apply (Rz_mono J' K W _ _ (Nat.le_max_r _ _)) in H'.
-  destruct (R_det K W HW (or_intror (ev_lift K))) as (_ & Ds & _ & _ & Dv & _ & Dm).
-  destruct H' as [s v m x e ρ a μ1 μ' Hs Hv Hm E|m μ1 Hm E].
-  - inversion H as [|? ? ? x' e' ρ' a' μ2 ? ? Hs' Hv' Hm' E'|]; subst.
-    pose proof (Ds _ _ Hs _ Hs') as El. simpl in El. injection El as -> Ed El.
-    pose proof (Dv _ _ Hv _ Hv') as Ea. pose proof (Dm _ _ Hm _ Hm') as Em.
-    apply (Rs_wf _ W HW) in Hs as [_ Hs], Hs' as [_ Hs'].
-    apply (Rv_wf _ W HW) in Hv as [_ Hv], Hv' as [_ Hv'].
-    apply (Rm_wf _ W HW) in Hm as [_ Hm], Hm' as [_ Hm'].
-    apply (ev_lift K e e' (rcons x' (rw_v a) ρ) (rcons x' (rw_v a') ρ') μ1 μ2 (Stop μ')
-      (Done r μ) Ed); auto; simpl; auto. congruence.
-  - inversion H as [| |? μ2 ? _ Hm' E']; subst.
-    pose proof (Dm _ _ Hm _ Hm') as (_ & _ & _ & _ & X)%meq_parts.
-    rewrite E, E' in X. discriminate.
+  exact (proj2 (proj1 (R_det_all K W HW (or_intror (ev_lift K))) _ _ _ H) _ H').
 Qed.
 
 (** The observer of a world is sound. *)
@@ -760,9 +851,26 @@ Proof.
     (∀ m μ μ', Rm J1 W m μ → Rm J2 W m μ' → meq μ μ')) as D.
   { intros J1 J2.
   destruct (R_det (Nat.max J1 J2) W HW (or_intror (ev_lift _)))
-    as (_ & Ds & _ & _ & Dv & _ & Dm).
+    as (_ & Ds & _ & _ & Dv & _ & Dm & _).
     split; [|split]; intros; [eapply Ds|eapply Dv|eapply Dm];
       (eapply Rs_up || eapply Rv_up || eapply Rm_up); try eassumption; lia. }
+  assert (∀ J' s v m r a μ, Rs J' W s r → Rv J' W v a → Rm J' W m μ →
+    (∃ r' μ1, Rc J W (Call s v m) r' μ1) ∨ (∃ μ1, Rz J W (Call s v m) μ1) →
+    ∃ x e ρ, r = r_clos x e ρ ∧ conv e (rcons x (rw_v a) ρ) μ) as C.
+  { intros J' s v m r a μ Hs Hv Hm H.
+    assert (∃ x e ρ a' μ2 o, Rs J W s (r_clos x e ρ) ∧ Rv J W v a' ∧ Rm J W m μ2 ∧
+      ev J e (rcons x (rw_v a') ρ) μ2 = Some o)
+      as (x' & e' & ρ' & a' & μ2 & o & Hs' & Hv' & Hm' & E)
+      by (destruct H as [(r' & μ1 & H)|(μ1 & H)]; inversion H; subst; eauto 12).
+    pose proof (proj1 (D _ _) _ _ _ Hs Hs') as El.
+    destruct r as [|x e ρ| |]; try discriminate. simpl in El. injection El as -> Ed El.
+    pose proof (proj1 (proj2 (D _ _)) _ _ _ Hv Hv') as Ea.
+    pose proof (proj2 (proj2 (D _ _)) _ _ _ Hm Hm') as Em.
+    exists x', e, ρ. split; auto. apply (Rs_wf _ W HW) in Hs as [_ Hs], Hs' as [_ Hs'].
+    apply (Rv_wf _ W HW) in Hv as [_ Hv], Hv' as [_ Hv'].
+    apply (Rm_wf _ W HW) in Hm as [_ Hm], Hm' as [_ Hm'].
+    apply (conv_lift e' e (rcons x' (rw_v a') ρ') (rcons x' (rw_v a) ρ) μ2 μ); auto;
+      simpl; auto; [congruence| |exists J, o; exact E]. unfold meq in *. congruence. }
   constructor; intros J'.
   - intros s ρ x Hs [(_ & r & H)|(c & μ & E & _)]; [|discriminate].
     inversion H as [|? ? H'| | |]; subst.
@@ -774,23 +882,11 @@ Proof.
     inversion H as [? ? H'| | | |]; subst.
     inversion H' as [|? ? Hs'|]; subst. pose proof (proj1 (D _ _) _ _ _ Hs Hs') as El.
     destruct r; try discriminate. eauto.
-  - intros s v m r a μ Hs Hv Hm H.
-    assert (∃ x e ρ a' μ2 o, Rs J W s (r_clos x e ρ) ∧ Rv J W v a' ∧ Rm J W m μ2 ∧
-      ev J e (rcons x (rw_v a') ρ) μ2 = Some o)
-      as (x' & e' & ρ' & a' & μ2 & o & Hs' & Hv' & Hm' & E).
-    { destruct H as [(_ & r' & H)|(c & μ1 & [= <-] & H & _)].
-      - inversion H as [|? ? H'| | |]; subst.
-        inversion H' as [? ? μ1 Hc| | | | |]; subst. inversion Hc; subst. eauto 12.
-      - inversion H; subst. eauto 12. }
-    pose proof (proj1 (D _ _) _ _ _ Hs Hs') as El.
-    destruct r as [|x e ρ| |]; try discriminate. simpl in El. injection El as -> Ed El.
-    pose proof (proj1 (proj2 (D _ _)) _ _ _ Hv Hv') as Ea.
-    pose proof (proj2 (proj2 (D _ _)) _ _ _ Hm Hm') as Em.
-    exists x', e, ρ. split; auto. apply (Rs_wf _ W HW) in Hs as [_ Hs], Hs' as [_ Hs'].
-    apply (Rv_wf _ W HW) in Hv as [_ Hv], Hv' as [_ Hv'].
-    apply (Rm_wf _ W HW) in Hm as [_ Hm], Hm' as [_ Hm'].
-    apply (conv_lift e' e (rcons x' (rw_v a') ρ') (rcons x' (rw_v a) ρ) μ2 μ); auto;
-      simpl; auto; [congruence| |exists J, o; exact E]. unfold meq in *. congruence.
+  - intros s v m r a μ Hs Hv Hm H. eapply C; eauto.
+    destruct H as [(_ & r' & H)|(c & μ1 & [= <-] & H & _)]; [left|right; eauto].
+    inversion H as [|? ? H'| | |]; subst. inversion H'; subst. eauto.
+  - intros s v m r a μ Hs Hv Hm [(c & k & vs & H & _)|[]]. eapply C; eauto.
+    inversion H as [? ? μ1 Hc| | | | |]; subst. inversion Hc; subst; eauto.
   - intros m a μ r Hm Ha [(_ & r' & H)|(c & μ1 & E & _)]; [|discriminate].
     inversion H as [|? ? H'| | |]; subst.
     inversion H' as [| | |? ? μ' k ? _ Hm' Ha' E| |]; subst.

@@ -2,7 +2,7 @@
 
 The store and the threads add 2 unknown facts to an open term.
 2 unknown addresses can be equal or different, and the other threads can write to each cell.
-This section derives 5 analyses for these facts from the soundness condition of linking.
+This section derives 6 analyses for these facts from the soundness condition of linking.
 \begin{enumerate}
   \item The type-state analysis splits a result into cases.
         Each case has conditions on the unknown values.
@@ -12,8 +12,9 @@ This section derives 5 analyses for these facts from the soundness condition of 
         For a call, linking gives the preconditions of the caller.
   \item A summary can start from inputs that are not unknown.
         A search finds the inputs to link with.
-  \item A thread-modular analysis uses 1 summary for each thread.
-        Each thread gives a set of actions to the other threads.
+  \item A thread-modular analysis uses 1 contract for each thread and for each function of a library.
+        It has 1 result for all schedules, before the linking of the library.
+  \item The cases of the run of a group tell what the group needs from a library, for 1 schedule.
 \end{enumerate}
 
 The analyses are in the directory \rocq{analysis/}, and Table~\ref{tab:rocq-store} gives the Rocq names.
@@ -46,10 +47,21 @@ The analyses are in the directory \rocq{analysis/}, and Table~\ref{tab:rocq-stor
     Example~\ref{ex:abduce} (abduction)                    & \rocq{abduce\_oc}, \rocq{abduce\_h}, \rocq{head\_link}               \\
     Definition~\ref{def:demands} (cases of demands)        & \rocq{dmd}, \rocq{cdem}, \rocq{gds}, \rocq{link\_s}                  \\
     Theorem~\ref{thm:demands} (soundness of the demands)   & \rocq{link\_tr\_dmd}, \rocq{link\_s\_ok}, \rocq{stops\_ops}, \rocq{stops\_result} \\
-    Definition~\ref{def:action} (action)                   & \rocq{kind}, \rocq{store}, \rocq{act}, \rocq{apply}, \rocq{reach}    \\
-    Definition~\ref{def:check} (check)                     & \rocq{may}, \rocq{chk}, \rocq{check}                                 \\
-    Theorem~\ref{thm:interfere} (interference)             & \rocq{safe}, \rocq{schedule\_ok}, \rocq{chk\_safe}, \rocq{check\_ok}, \rocq{analyze\_ok} \\
-    Example~\ref{ex:interfere} (locks)                     & \rocq{locked\_own}, \rocq{locked\_states}, \rocq{session\_states}, \rocq{unlocked}
+    Definition~\ref{def:action} (action)                   & \rocq{kind}, \rocq{store}, \rocq{abs}, \rocq{act}, \rocq{apply}, \rocq{covs} \\
+    Definition~\ref{def:contract} (contract)               & \rocq{seg}, \rocq{speaks}, \rocq{turns}, \rocq{good}, \rocq{offers}  \\
+    Definition~\ref{def:interface} (interface)             & \rocq{iface}, \rocq{implements}, \rocq{gives\_lib}                   \\
+    Definition~\ref{def:check} (check of a group)          & \rocq{thread\_chk}, \rocq{group\_chk}                                \\
+    Theorem~\ref{thm:groupcheck} (groups of contracts)     & \rocq{run\_ok}, \rocq{turn\_ok}, \rocq{group\_ok}                    \\
+    Definition~\ref{def:point} (point)                     & \rocq{outs}, \rocq{node}, \rocq{run\_c}, \rocq{step}                 \\
+    Definition~\ref{def:simulation} (simulation)           & \rocq{sim}, \rocq{keeps}                                             \\
+    Theorem~\ref{thm:simulation} (simulation)              & \rocq{R\_fun}, \rocq{R\_snoc}, \rocq{path\_ok}, \rocq{sim\_ok}, \rocq{body\_ok} \\
+    Theorem~\ref{thm:interfere} (interference)             & \rocq{start\_ok}, \rocq{lib\_ok}, \rocq{client\_ok}, \rocq{analyze\_ok} \\
+    Example~\ref{ex:interfere} (locks)                     & \rocq{client\_own}, \rocq{lock\_libs}, \rocq{user\_own}, \rocq{client\_session} \\
+    Example~\ref{ex:spin} (a function that waits)          & \rocq{spin\_lib}, \rocq{spin\_own}, \rocq{spin\_run}                 \\
+    Definition~\ref{def:runcase} (cases of a run)          & \rocq{paths}, \rocq{ended}, \rocq{needs}                             \\
+    Theorem~\ref{thm:runcase} (cases of a run)             & \rocq{paths\_ok}, \rocq{run\_case}, \rocq{linked\_case}              \\
+    Corollary~\ref{cor:needs} (what a group needs)         & \rocq{run\_needs}, \rocq{linked\_needs}, \rocq{turn\_done}, \rocq{turn\_stop} \\
+    Example~\ref{ex:needs} (a function between 2 threads)  & \rocq{group\_needs}, \rocq{kept\_ok}, \rocq{libraries}, \rocq{needs\_moves}
   \end{tabular}
   \caption{The statements about the store and their Rocq names.}
   \label{tab:rocq-store}
@@ -690,20 +702,28 @@ It is above each demand, so 1 unknown demand is sufficient for all demands below
 
 \subsection{Interference between Threads}\label{sec:interfere}
 
-This part derives an analysis that is modular in the threads.
-The summary of a thread is the list of cases and demands of its body.
-It has 1 analysis, and this analysis reads no other thread.
-Then a check examines 1 thread at a time.
-The check uses a set of the \emph{actions} of the other threads, that is the changes that 1 turn can make.
-The idea is from \citet{Mine14}, who derives such an analysis from a rely-guarantee semantics.
+This part derives an analysis that is modular in the threads and in the libraries.
+It has 1 result for all schedules, and it has this result before the library is linked.
+Each unknown function has a \emph{contract}, that is a finite description of its turns.
+The analysis of a client reads the contracts of the library and not its code.
+Linking checks the code of the library against the contracts.
+
+The analysis has 3 checks, and each check reads only 1 part of the program:
+\begin{enumerate}
+  \item The check of a body compares the summary of 1 function with its contract.
+        It uses the contracts of the functions that the body calls.
+  \item The check of a group uses the contracts of the threads and no code.
+  \item The check of a library uses check 1 for each function that the library exports.
+\end{enumerate}
 
 \paragraph{The programs.}
-The first thread allocates cells, starts the threads $1,\dots,j$, and is done at the end of its first turn.
-The first $g$ cells are the \emph{shared cells}.
-The function of each thread is a closure.
-Its environment can have shared cells and the functions of a library.
-The summary of a thread is the linking of this environment into the summary of the body.
-So a body and a library can have separate analyses.
+A program is $l_1\synlink(\cdots(l_k\synlink e))$ for the libraries $l_1,\dots,l_k$ and the client $e$.
+Each part can use the functions of the part before it.
+The first thread runs the text of the libraries and of the client, and it is done at the end of its first turn.
+This turn allocates cells and starts the threads $1,\dots,j$.
+The $g$ cells at the end of this turn are the \emph{shared cells}.
+A thread is a call of its function with the argument $\unitv$.
+So threads and functions of a library have the same form of contract.
 
 \begin{defini}[Action]\label{def:action}
   A \emph{kind} $\kappa$ is $C/i$ or ``?''.
@@ -718,174 +738,351 @@ So a body and a library can have separate analyses.
 
   The action $\alpha$ \emph{applies} to $b'$ when no cell has 2 different constructors in $b$ and $b'$.
   The result $\alpha(b')$ is $w(b'')$, where $b''$ has the information of $b$ and of $b'$.
-  For a set $A$ of actions, $A^*(b)$ is the smallest set with these elements.
-  It has $b$. If it has $b'$, and $\alpha\in A$ applies to $b'$, then it has $\alpha(b')$.
+  A store \emph{covers} $b'$ when it is equal to $b'$ or has ``?'' at each cell with a difference.
+  A set $Q$ of stores covers $b'$ when some store in $Q$ covers $b'$.
 \end{defini}
 
 An action holds the store at the start of its turn, and not only the writes.
-So the set $A^*(b)$ is relational.
+So a set of stores that is closed under actions is relational.
 For example, an action that takes a lock applies only when the lock is free.
 
-\begin{defini}[Possible conditions]\label{def:possible}
-  A \emph{history} $h=b_0,\dots,b_d$ of a thread has the store at the start of each of its turns.
-  The \emph{turn} of a computation or of a state is given by
-  \[
-    \mathit{turn}(\InitE)=0\qquad\qquad\mathit{turn}(\OthersE(m))=\mathit{turn}(m)+1
-  \]
-  and by $\mathit{turn}(m)=\mathit{turn}(c)$ for a history $m$ from $\selmem[.]{c}$.
-  A set $K$ of conditions is \emph{possible} for $h$ when it obeys these rules:
+\begin{defini}[Contract]\label{def:contract}
+  A \emph{segment} is $(q,b,w,f)$ with a number $q$, an action $(b,w)$, and an end $f$.
+  The end is $\stopv(q')$ with a number $q'$, or $\donev(\kappa)$ with a kind $\kappa$, or ``none''.
+  A \emph{contract} $\chi$ is a finite set of segments.
+  It is an automaton with the numbers as its states, and it starts in the state 0.
   \begin{itemize}
-    \item If $\DerefSE(\selmem[.]{c},\addr{i})=C/l$ is in $K$, then $b_{\mathit{turn}(c)}$ gives $C/l$ or ``?'' to the cell $i$.
-    \item The comparisons of $K$ agree with the numbers of the cells.
-          An allocation of the thread is never a shared cell.
+    \item $\chi$ \emph{speaks} about $\mu$ at $q$ when some $(q,b,w,f)\in\chi$ has a store $b$ that describes $\mu$.
+    \item A segment $(q,b,w,f)$ \emph{describes} the turn from $\mu$ to $\mu'$ when these 3 facts hold.
+          The store $b$ describes $\mu$.
+          For each abstract store $b'$ that describes $\mu$, the store $w(b')$ describes $\mu'$.
+          The turn starts no thread.
+    \item A run \emph{keeps} $\chi$ from $q$ and $\mu$ in these cases:
+          \begin{itemize}
+            \item It fails.
+            \item It is done with $u$ at $\mu'$.
+                  Some segment of $\chi$ from $q$ with an end $\donev(\kappa)$ describes the turn from $\mu$ to $\mu'$, and $\kappa$ describes $u$.
+            \item It stops at $\mu'$, and some segment of $\chi$ from $q$ with an end $\stopv(q')$ describes the turn.
+                  For each state $\nu$ that $\chi$ speaks about at $q'$, the rest of the run keeps $\chi$ from $q'$ and $\nu$.
+          \end{itemize}
+    \item A function keeps $\chi$ for $\kappa$ under this condition.
+          For each argument that $\kappa$ describes and each $\mu$ that $\chi$ speaks about at 0, the call keeps $\chi$ from 0 and $\mu$.
   \end{itemize}
-  The kind of a value in $h$ uses the same rule for a read of a cell.
 \end{defini}
 
-\begin{defini}[Check]\label{def:check}
-  Let $A_i$ be a set of actions for each thread $i$, and let $A_{\neq i}$ be the union of $A_l$ for each $l\neq i$.
-  Let $P_i$ be a set of kinds, that is the property of the result of the thread $i$.
-  The predicate $S_i^{r}(h)$ is false for $r=0$.
-  Let $b$ be the last store of $h$.
-  The predicate $S_i^{r+1}(h)$ holds under these conditions, for each case and each demand of the summary with a set $K$ that is possible for $h$:
+A contract is an abstraction of the shadow $\TurnE(c)$ for the calls $c$ of a function.
+The end $\stopv(q')$ describes the outcome $\stopv$, and the writes describe the state $\selmem[.]{\TurnE(c)}$.
+A contract can have a loop, so 1 contract can describe a function that yields each number of times.
+A contract says nothing about a state that it does not speak about.
+So the caller and the other threads must exclude such a state.
+
+\begin{defini}[Interface]\label{def:interface}
+  An \emph{interface} $\mathcal{I}$ has an abstract store $b_{\mathcal{I}}$ and a set of triples $(x,\kappa,\chi)$.
+  A module $\rho$ and a state $\mu$ \emph{have} the interface under these conditions:
   \begin{enumerate}
-    \item Let the demand be $\selval[.]{\OthersE(m)}$, where $m$ is a state of the last turn of $h$.
-          Let $w$ be the list of the writes of $m$ in this turn.
-          The action $(b,w)$ is in $A_i$, and $S_i^{r}(h,b')$ holds for each $b'\in A_{\neq i}^*(w(b))$.
-    \item The demand is not $\top$, and it is not the value of an unknown call.
-    \item If the leaf is $(v,m)$ and $w$ is the list of the writes of $m$ in the last turn, then $(b,w)$ is in $A_i$.
-          The kind of $v$ in $h$ is in $P_i$.
+    \item $b_{\mathcal{I}}$ describes $\mu$ and has a kind for each cell of $\mu$.
+          The first thread is the only thread, and it has made no choice.
+    \item For each triple $(x,\kappa,\chi)$, $\rho$ has a function $x$, and this function keeps $\chi$ for $\kappa$.
+          This is also true when the program has more shared cells than $\mathcal{I}$.
   \end{enumerate}
-  Let $b_0$ describe the state $\mu_0$ after the first turn of the program.
-  The \emph{check} holds when $S_i^{r}(b')$ holds for each thread $i$ and each $b'\in A_{\neq i}^*(b_0)$.
+  A library $l$ \emph{gives} $\mathcal{I}'$ from $\mathcal{I}$ under this condition.
+  When $l$ has a result from a module and a state with the interface $\mathcal{I}$, this result has the interface $\mathcal{I}'$.
 \end{defini}
 
-The check does not say how to find the sets $A_i$, and it permits sets with more actions than necessary.
-A solver finds them by iteration from the empty sets.
-The solver needs no proof, because the check examines its result.
+\paragraph{The check of a group.}
+The first check uses only contracts.
 
-\begin{thm}[Interference]\label{thm:interfere}
-  Let the check hold for some $r$, and let $A$ be the union of the sets $A_i$.
+\begin{defini}[Check of a group]\label{def:check}
+  Let each thread $i\geq1$ have a contract $\chi_i$ and a set $P_i$ of kinds, that is the property of its result.
+  Let $A_i$ be the actions of the segments of $\chi_i$, and let $A_{\neq i}$ be the union of $A_l$ for each $l\neq i$.
+  Let a table $T_i$ give a set of abstract stores to each state of $\chi_i$, and let $Q$ be a set of abstract stores.
+  The \emph{check} for a store $b_0$ holds under these conditions, for each $i$ and $q$:
+  \begin{enumerate}
+    \item $T_i(0)$ and $Q$ cover $b_0$.
+    \item If $\alpha\in A_{\neq i}$ applies to $b\in T_i(q)$, then $T_i(q)$ covers $\alpha(b)$.
+          If $\alpha\in A_l$ for some $l$ applies to $b\in Q$, then $Q$ covers $\alpha(b)$.
+    \item For each $b\in T_i(q)$, $\chi_i$ has a segment from $q$ with a store that covers $b$.
+    \item Let $(q,b,w,f)\in\chi_i$, and let $(b,w)$ apply to $b'\in T_i(q)$ with the result $b''$.
+          If $f=\stopv(q')$, then $T_i(q')$ covers $b''$.
+          If $f=\donev(\kappa)$, then $\kappa\in P_i$.
+  \end{enumerate}
+\end{defini}
+
+\begin{thm}[Groups of contracts]\label{thm:groupcheck}
+  Let $b_0$ describe the state after the first turn of a program, and let the function of each thread $i$ keep $\chi_i$.
+  Let the check hold for $b_0$.
   Then these statements hold for each finite schedule for which the program has a final state.
   \begin{enumerate}
-    \item After each turn, some store in $A^*(b_0)$ describes the state.
+    \item After each turn, some store in $Q$ describes the state.
     \item If a thread $i\geq1$ is done with the value $u$, then a kind in $P_i$ describes $u$.
   \end{enumerate}
 \end{thm}
 \begin{proof}
-  \step{i1}{\pflet{The thread $i$ is \emph{safe} for $d$ turns from the states $s$ and a set $Q$ of stores, by recursion on $d$.
-      Each thread is safe for 0 turns.
-      The thread is safe for $d+1$ turns when $Q$ is closed under $A_{\neq i}$ and when these conditions hold.
-      Let a store in $Q$ describe $\mu$, and let the next turn of the thread after the turns in $s$ go from $\mu$ to $\mu'$.
-      \begin{enumerate}
-        \item Some $\alpha\in A_i$ describes the turn. That is, $\alpha$ applies to each store that describes $\mu$, and the result describes $\mu'$.
-        \item If the thread is done, then a kind in $P_i$ describes its value.
-        \item If the thread stops, then it is safe for $d$ turns from $s,\mu$ and a set $Q'$ with a store that describes $\mu'$.
-      \end{enumerate}}}
-  \step{i2}{\assume{Let $\mu$ be a state of a run.
-      Each thread that is not done is safe for $d+1$ turns from the states of its earlier turns and from some set.
-      A store of this set describes $\mu$.}
-    \prove{The same holds for $d$ after 1 more turn, and an action in $A$ describes this turn.}}
+  \step{h1}{\pflet{A state $\mu$ of a run has the property $\Phi$ when some store in $Q$ describes $\mu$ and each thread $i\geq1$ obeys these conditions.
+      If it is done, then a kind in $P_i$ describes its value.
+      If it is not done, then there is a state $q$ of $\chi_i$ with these 2 properties.
+      Some store in $T_i(q)$ describes $\mu$.
+      The rest of the thread keeps $\chi_i$ from $q$ and from each state that $\chi_i$ speaks about at $q$.}}
+  \step{h2}{The state after the first turn has $\Phi$.}
   \begin{proof}
-    \step{i21}{\case{The thread $i$ of the turn.}}
-    \begin{proof}
-      \pf\ By \stepref{i1}.
-    \end{proof}
-    \step{i22}{\case{A thread $l\neq i$.}}
-    \begin{proof}
-      \pf\ The action of the turn is in $A_{\neq l}$, and the set $Q$ of $l$ is closed under $A_{\neq l}$.
-      So a store in $Q$ describes the state after the turn.
-      A thread that is safe for $d+1$ turns is also safe for $d$ turns.
-    \end{proof}
-    \qedstep
-    \begin{proof}
-      \pf\ By \stepref{i21} and \stepref{i22}.
-    \end{proof}
+    \pf\ By condition 1 of the check, with $q=0$ for each thread.
   \end{proof}
-  \step{i3}{\assume{%
-      \begin{enumerate}
-        \item The stores $b_0,\dots,b_{l-1}$ describe the states $s=\mu_0,\dots,\mu_{l-1}$ of the earlier turns of the thread $i$.
-        \item $Q$ is closed under $A_{\neq i}$, and $S_i^{r}(b_0,\dots,b_{l-1},b)$ holds for each $b\in Q$.
-      \end{enumerate}}
-    \prove{The thread $i$ is safe for $d$ turns from $s$ and $Q$, for each $d$.}}
+  \step{h3}{\assume{$\mu$ has $\Phi$, and a turn of the thread $i$ goes from $\mu$ to $\mu'$.}
+    \prove{$\mu'$ has $\Phi$.}}
   \begin{proof}
-    \pf\ By induction on $d$.
-    Let $b\in Q$ describe $\mu$, let $h=b_0,\dots,b_{l-1},b$, and let the turn go from $\mu$ to $\mu'$.
-    \step{i31}{There is a world $W$ with these answers.
-      $\InitE$ gives the state $\mu_0$, and each $\OthersE(m)$ on the path gives the state at the next turn.}
+    \step{h31}{Some segment $(q,b,w,f)$ of $\chi_i$ describes the turn, and $f$ describes its end.}
     \begin{proof}
-      \pf\ A turn runs the thread from its start in the state $\scriptf(s,\mu)$.
-      The world has the environment of the thread and this state.
+      \pf\ By condition 3 of the check, $\chi_i$ speaks about $\mu$ at $q$.
+      So the thread keeps $\chi_i$ from $q$ and $\mu$.
     \end{proof}
-    \step{i32}{If the thread stops, then the summary has a demand with true conditions in $W$ that is above $\selval[.]{c}$, and $c$ stops at $\mu'$.
-      If the thread is done, then the summary has a case with true conditions in $W$ for its result.}
+    \step{h32}{The thread $i$ obeys the conditions of $\Phi$ after the turn.}
     \begin{proof}
-      \pf\ By \stepref{i31}, Theorem~\ref{thm:demands} and Theorem~\ref{thm:cases}.
+      \pf\ By \stepref{h31} and condition 4 of the check.
     \end{proof}
-    \step{i33}{The conditions of \stepref{i32} are possible for $h$.}
+    \step{h33}{Each other thread obeys the conditions of $\Phi$ after the turn, and some store in $Q$ describes $\mu'$.}
     \begin{proof}
-      \pf\ The state $\selmem[.]{c'}$ with $\mathit{turn}(c')=l'$ stands for the state at the start of turn $l'$, and $b_{l'}$ describes this state.
-    \end{proof}
-    \step{i34}{Let $m$ be the state in the demand or in the case of \stepref{i32}.
-      It is a state of the last turn, and the action $(b,w)$ with the writes $w$ of $m$ describes the change from $\mu$ to $\mu'$.}
-    \begin{proof}
-      \pf\ The state $\mu'$ has no state for a next yield, so $m$ is a state of the last turn.
-      A write to a known shared cell changes the kind of this cell only.
-      After a write to an unknown address, no kind is known.
-      A write to an allocation of the thread changes no shared cell.
+      \pf\ The action $(b,w)$ is in $A_{\neq l}$ for each $l\neq i$.
+      It applies to each store that describes $\mu$, and the result describes $\mu'$.
+      So condition 2 of the check gives the 2 facts.
     \end{proof}
     \qedstep
     \begin{proof}
-      \pf\ By \stepref{i32}, \stepref{i33}, \stepref{i34} and the conditions of $S_i^r(h)$, the action is in $A_i$.
-      If the thread is done, then the kind of its value is in $P_i$.
-      If it stops, then use the induction hypothesis for $s,\mu$ and the set $A_{\neq i}^*(w(b))$.
+      \pf\ By \stepref{h32} and \stepref{h33}.
     \end{proof}
   \end{proof}
   \qedstep
   \begin{proof}
-    \pf\ Let the schedule have $d$ turns after the first turn.
-    By \stepref{i3}, each thread is safe for $d$ turns from no state and the set $A_{\neq i}^*(b_0)$.
-    By \stepref{i2} for each turn, statement 2 holds, and an action in $A$ describes each turn.
-    So statement 1 holds.
+    \pf\ By \stepref{h2}, \stepref{h3} and induction on the number of turns.
   \end{proof}
 \end{proof}
 
-Statement 1 is about each finite schedule.
-By Corollary~\ref{cor:chain}, it also holds for each prefix of an infinite schedule.
-The number of turns $d$ has no relation to $r$.
-So the definition of a safe thread also permits a thread that never ends.
-Only the check needs a finite number of turns for each thread.
+By Corollary~\ref{cor:chain}, statement 1 also holds for each prefix of an infinite schedule.
+
+\paragraph{The check of a body.}
+The second check compares a body with a contract.
+The summary $\Abs{t}$ of a function is the linking of its environment into the summary of its body (Theorem~\ref{thm:demands}).
+So $\Abs{t}$ has a list of cases and a list of demands, and the names of the functions of the library are shadows in it.
+Let $\Gamma$ give a set of pairs $(\kappa,\chi)$ to each such shadow.
+
+A later turn runs the function again from its start with a longer script.
+So the names of a later turn have the names of the earlier turns as their parts.
+The next definition uses this fact.
+
+\begin{defini}[Point]\label{def:point}
+  An \emph{outcome} $(c,\kappa,b)$ says that $c$ is done with a value of the kind $\kappa$, and that $b$ describes the state $\selmem[.]{c}$.
+  A \emph{point} is $\ast$, that is the start, or a triple $(i,E,r)$.
+  The body waits at the demand with the number $i$ in $\Abs{t}$.
+  The list $E$ has the outcomes of the computations before this demand.
+  The number $r$ is the state of the contract of the function that yields.
+  The computation that waits is the computation of the demand $i$, and it is $\InitE$ for $\ast$.
+
+  The state in a leaf or in a demand has a \emph{chain} of computations.
+  Each computation of the chain starts from the state of the computation before it.
+  The \emph{turns} of $\Abs{t}$ from a point and a store $b$ are pairs of a list $w$ of writes and an end.
+  The end is a kind or a point.
+  Each case and each demand of $\Abs{t}$ gives turns by these rules:
+  \begin{itemize}
+    \item If the chain passes the computation that waits, then the turn starts after it.
+          If the chain ends in a computation of $E$, then it belongs to an earlier turn and gives no turn.
+    \item If $\OthersE(m)$ waits, then it has the outcome $((),b)$.
+          If the chain comes to a different computation $\OthersE(m)$, then the turn ends at the point $(i',E',0)$.
+          Here $i'$ is the number of the demand, and $E'$ has the outcomes up to this demand.
+    \item Let the chain come to $\CallE(S,v\,|\,m)$, let $\kappa$ be the kind of $v$, and let $\Gamma(S)$ have the contract $\chi$ for $\kappa$.
+          The call starts in the state 0 of $\chi$, or it continues in the state $r$ when it is the computation that waits.
+          Each segment from this state that applies to the store gives 1 run.
+          With the end $\donev(\kappa')$, the call has an outcome with $\kappa'$, and the chain continues.
+          With the end $\stopv(r')$, the turn ends at the point $(i',E',r')$.
+    \item The conditions of the case or of the demand must agree with the kinds in the outcomes.
+          They must not contradict the conditions of the demand $i$.
+          Otherwise there is no turn.
+  \end{itemize}
+  The turns are \emph{not known} in these cases:
+  \begin{itemize}
+    \item A demand is $\top$, or $\Gamma$ has no contract for a call.
+    \item The contract of a call does not speak about each state that the store describes.
+    \item A function yields, and its argument has a closure.
+  \end{itemize}
+\end{defini}
+
+\begin{defini}[Simulation]\label{def:simulation}
+  A \emph{simulation} between $\Abs{t}$ and $\chi$ is a finite set $R$ of pairs of a state of $\chi$ and a point, with these properties:
+  \begin{enumerate}
+    \item $(0,\ast)\in R$.
+    \item Let $(q,x)\in R$, and let $b$ be the store of a segment of $\chi$ from $q$.
+          Then the turns from $x$ and $b$ are known.
+          For each such turn $(w,o)$, there is a segment $(q,b',w,f)\in\chi$ such that $b'$ covers $b$ and $f$ agrees with $o$:
+          \begin{itemize}
+            \item If $o$ is a kind, then $f=\donev(\kappa)$, and $\kappa$ is $o$ or ``?''.
+            \item If $o$ is a point, then $f=\stopv(q')$ and $(q',o)\in R$.
+          \end{itemize}
+  \end{enumerate}
+\end{defini}
+
+A summary has a finite number of names, and a contract has a finite number of stores.
+So the number of points is finite, and a simulation has no bound on the number of turns.
+
+\begin{thm}[Simulation]\label{thm:simulation}
+  Let there be a simulation between the summary $\Abs{t}$ of a function and $\chi$.
+  Let $S$ stand for a function that keeps $\chi'$ for $\kappa$, for each $(\kappa,\chi')\in\Gamma(S)$.
+  Then the function keeps $\chi$.
+\end{thm}
+\begin{proof}
+  \step{p1}{\pflet{$W_d$ be the world with the environment of the function and with the script of its first $d$ turns.}}
+  \step{p2}{\assume{$c$ has no closure as a part, and $c$ is done with $(u,\mu)$ in $W_d$.}
+    \prove{$c$ is done with $u$ in $W_{d+1}$, and it has no other result there.}}
+  \begin{proof}
+    \pf\ The script of $W_{d+1}$ is the script of $W_d$ with 1 more state at its end.
+    A run that is done does not use this state, so the interpreter gives the same value.
+    By induction on $c$, the parts of $c$ also stand for the same values in the 2 worlds.
+    A shadow without a closure stands for at most 1 value, because the interpreter is deterministic.
+  \end{proof}
+  \step{p3}{\pflet{The function \emph{waits} at the point $(i,E,r)$ after $d$ turns when these facts hold.
+      The outcomes in $E$ are true in $W_d$.
+      The demand $i$ is $\selval[.]{c}$, its conditions are true, and $c$ stops in $W_d$.
+      If $c$ is a call, then the rest of the call keeps the contract of its function from $r$.}}
+  \step{p4}{\assume{%
+      \begin{enumerate}
+        \item The function waits at $x$ after $d$ turns, or $x=\ast$ and $d=0$.
+        \item The store $b$ describes the state $\nu$ at the start of the next turn, and the turns from $x$ and $b$ are known.
+      \end{enumerate}}
+    \prove{Some turn $(w,o)$ from $x$ and $b$ describes the next turn of the function.
+      If the function stops, then it waits at the point $o$ after $d+1$ turns.}}
+  \begin{proof}
+    \step{p41}{$\Abs{t}$ has a case or a demand with conditions that are true in $W_{d+1}$.
+      It describes the result or the stop of the run.}
+    \begin{proof}
+      \pf\ By Theorem~\ref{thm:demands} in the world $W_{d+1}$.
+    \end{proof}
+    \step{p42}{The chain of \stepref{p41} passes the computation that waits.}
+    \begin{proof}
+      \pf\ By \stepref{p2}, a computation of an earlier turn ends in a state with 1 more state in its script.
+      But the run of the next turn ends in a state without a script.
+      So the chain does not end in a computation of $E$.
+      Then the claim follows, because the turns are known.
+    \end{proof}
+    \step{p43}{The conditions of \stepref{p41} give no contradiction, and the computations of the chain have the runs of Definition~\ref{def:point}.}
+    \begin{proof}
+      \pf\ By \stepref{p2}, the conditions of the demand of $x$ and the outcomes in $E$ are also true in $W_{d+1}$.
+      The run of a call keeps the contract of its function, so a segment describes its turn.
+      The rest follows by induction on the chain, from the computation that waits.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By \stepref{p42} and \stepref{p43}, the case or the demand of \stepref{p41} gives a turn from $x$ and $b$.
+    \end{proof}
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By induction on the resumptions of the run, this statement holds for each $(q,x)\in R$.
+    If the function waits at $x$, then the rest of its run keeps $\chi$ from $q$ and each state that $\chi$ speaks about at $q$.
+    For the proof, let the store $b$ of a segment of $\chi$ from $q$ describe the state.
+    By \stepref{p4} and property 2 of the simulation, a segment describes the turn, and the induction hypothesis applies to the next point.
+    Then property 1 of the simulation gives the theorem.
+  \end{proof}
+\end{proof}
+
+\paragraph{The check of a library and of a client.}
+The first turn of a program runs the text of each library and of the client.
+The analysis runs 1 text in the shadow semantics from an unknown module.
+The start state has a shadow for each cell of the interface before the text.
+The run must have 1 case, and it must have no choice, no yield and no unknown call.
+Its result has the contents of the cells and the functions of the threads.
+A closure in this result can hold only parts of the module.
+These parts have the same value at each later turn, so the closure has 1 summary for all turns.
+
+\begin{thm}[Interference]\label{thm:interfere}
+  \leavevmode
+  \begin{enumerate}
+    \item Let the run of $l$ have such a result, and let $\mathcal{I}'$ cover the kinds of its cells.
+          For each $(x,\kappa,\chi)\in\mathcal{I}'$, let there be a simulation between $\chi$ and the summary of the function $x$ for an argument of the kind $\kappa$.
+          Here $\Gamma$ has the contracts of $\mathcal{I}$.
+          Then $l$ gives $\mathcal{I}'$ from $\mathcal{I}$.
+    \item Let $\mathcal{I}_0$ be the interface without cells and without functions, and let $l_i$ give $\mathcal{I}_i$ from $\mathcal{I}_{i-1}$ for each $i\leq k$.
+          Let the run of the client $e$ from $\mathcal{I}_k$ have such a result with the kinds $b_0$ for the cells.
+          Let there be a simulation between $\chi_i$ and the summary of each thread $i$, and let the check of the group hold for $b_0$.
+          Then the program $l_1\synlink(\cdots(l_k\synlink e))$ has the 2 properties of Theorem~\ref{thm:groupcheck}.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{q1}{The result of the run of a text describes the module, the state and the functions of the threads after the text ran.}
+  \begin{proof}
+    \pf\ By Theorem~\ref{thm:demands} in the world with the module and the state before the text.
+    The run has 1 case and no demand that can stop, so the interpreter does not stop.
+  \end{proof}
+  \step{q2}{A function in this result keeps a contract when there is a simulation for it.}
+  \begin{proof}
+    \pf\ By Theorem~\ref{thm:simulation}, and by the contracts of the interface before the text.
+    The names in the closure are parts of the module, so they do not depend on the state.
+  \end{proof}
+  \step{q3}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ By \stepref{q1} and \stepref{q2}.
+  \end{proof}
+  \step{q4}{Statement 2 holds.}
+  \begin{proof}
+    \pf\ By induction on $k$, the client starts from a module and a state with the interface $\mathcal{I}_k$.
+    Then \stepref{q1}, \stepref{q2} and Theorem~\ref{thm:groupcheck} apply.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{q3} and \stepref{q4}.
+  \end{proof}
+\end{proof}
+
+Statement 2 permits each proof that a library gives its interface.
+Statement 1 is 1 method, and Example~\ref{ex:spin} uses a different method.
+
+\paragraph{The search.}
+The analyst writes the contracts of a library.
+A search finds the contracts $\chi_i$ of the threads, the tables, the set $Q$ and the simulations.
+It starts from no actions, and each round adds the actions of each thread in the states of the last round.
+The search needs no proof, because the checks examine its result.
 
 \begin{example}[ (Locks)]\label{ex:interfere}
   Let $l$ be a lock with the content $\mathtt{free}$, and let $x$ be a shared cell.
-  A library has the functions $\mathit{acq}$ and $\mathit{rel}$.
-  The function $\mathit{acq}$ reads the lock.
-  If the lock is free, it writes the number of the thread to $l$ and gives $\mathtt{yes}$.
-  If not, it gives $\mathtt{no}$.
+  A library has the lock and the functions $\mathit{acq}$ and $\mathit{rel}$.
   The body of the thread $i$ is:
   \[
     \textbf{match }\mathit{acq}\:i\textbf{ with }
     \mathtt{yes}\Rightarrow(\synput{x}{i};\synyield;\textbf{let }r=\synget{x}\textbf{ in }\mathit{rel}\:();r)
     \mid\mathtt{no}\Rightarrow\mathtt{busy}
   \]
-  The summary of this body does not have the library.
-  It has 2 cases, 1 for each answer of the unknown call, and 8 demands.
-  Linking adds the library, and the solver finds the actions for the threads 1 and 2.
+  The interface has these segments for the call $\mathit{acq}\:i$, where $j$ is $\mathtt{free}$ or the number of a thread:
+  \[
+    (0,\;l=\mathtt{free},\;l\mapsto i,\;\donev(\mathtt{yes}))\qquad
+    (0,\;l=j,\;\varepsilon,\;\donev(\mathtt{no}))\qquad
+    (0,\;l=j,\;\varepsilon,\;\stopv(0))
+  \]
+  So $\mathit{acq}$ gives $\mathtt{yes}$ only in a turn that takes the free lock.
+  It can yield each number of times, and it can give $\mathtt{no}$.
+  The analysis of the client uses only this interface.
   These are the abstract stores of all schedules, as pairs of the kinds of $l$ and $x$:
   \[
     (\mathtt{free},0)\qquad(1,1)\qquad(2,2)\qquad(\mathtt{free},1)\qquad(\mathtt{free},2)
   \]
   So the analysis finds that $x$ has the value of the thread that has the lock.
-  No annotation gives this fact.
-  The check holds with this property: the result of the thread $i$ is $i$ or $\mathtt{busy}$.
+  The result of the thread $i$ is $i$ or $\mathtt{busy}$.
+  By Theorem~\ref{thm:interfere}, this is true for each library that gives the interface (\rocq{client\_own}).
+  The next table has the check of 5 libraries.
+  \begin{center}
+    \small
+    \begin{tabular}{lc}
+      The function $\mathit{acq}$                                   & The check \\
+      \hline
+      tests the lock 1 time                                         & holds     \\
+      tests the lock, yields, and tests it again                    & holds     \\
+      yields, and then tests the lock                               & holds     \\
+      writes to the lock without a test                             & fails     \\
+      tests the lock, yields, and then writes to it without a test  & fails
+    \end{tabular}
+  \end{center}
+  The last failure is correct, because the schedule 1, 2, 1, 2, 1 then gives the result 2 to the thread 1 (\rocq{race\_run}).
+  Without the lock, the check of the group fails.
+  This failure is also correct, because the schedule 1, 2, 1 gives the result 2 to the thread 1.
 
-  The check fails in 2 variants of the program.
-  \begin{itemize}
-    \item The threads do not use the lock.
-          The failure is correct, because the schedule 1, 2, 1 gives the result 2 to the thread 1.
-    \item The function $\mathit{acq}$ writes to the lock without a test.
-          The summary of the body is the same in this variant.
-  \end{itemize}
+  A second library can use the first library.
+  Its function $\mathit{set}\:i$ has the code of the thread above, and its interface has no function for the lock.
+  The 2 libraries and the client have 3 separate checks, and the program has the same stores (\rocq{user\_own}).
 
   Let a second body put an object in $x$, open it, yield, and close it.
   With the lock, the stores of all schedules are $(\mathtt{free},0)$, $(1,\mathtt{opened})$, $(2,\mathtt{opened})$ and $(\mathtt{free},\mathtt{closed})$.
@@ -893,10 +1090,24 @@ Only the check needs a finite number of turns for each thread.
   Without the lock, a schedule gives $\mathtt{error}$.
 \end{example}
 
-\paragraph{A comparison with the analysis of Miné.}
-The 2 analyses have the same form.
-The set $A_{\neq i}^*(b)$ is the rely part, and the actions of the summary are the guarantee part.
-A fixed point connects them.
+\begin{example}[ (A function that waits)]\label{ex:spin}
+  Let $\mathit{acq}$ test the lock, and let it yield and call itself when the lock is not free.
+  Each summary of this function has an unknown demand, so the check of its body does not hold.
+  Theorem \rocq{spin\_check} gives this fact for the bound 1 on the rank.
+  For the bounds 2, 3, 4 and 10, the computation of the check did not end in 25 seconds.
+  But its contract has only 2 forms of segments, where $j$ is the number of a thread:
+  \[
+    (0,\;l=\mathtt{free},\;l\mapsto i,\;\donev(\mathtt{yes}))\qquad
+    (0,\;l=j,\;\varepsilon,\;\stopv(0))
+  \]
+  A proof by hand shows that the function keeps this contract (\rocq{spin\_lib}).
+  It is an induction on the fuel, and the contract is the induction hypothesis for the call after the yield.
+  The analysis of the client does not change.
+  It then finds that the result of the thread $i$ is $i$, because $\mathtt{busy}$ is not possible (\rocq{spin\_own}).
+\end{example}
+
+\paragraph{A comparison with other analyses.}
+The analysis of \citet{Mine14} also has a fixed point of actions, and it comes from a rely-guarantee semantics.
 There are 3 differences.
 \begin{itemize}
   \item The analysis of Miné analyzes a thread again for each candidate of the iteration.
@@ -904,11 +1115,139 @@ There are 3 differences.
         For each candidate, the iteration only decides the conditions of the summary.
         This is possible because the shadow $\OthersE(m)$ keeps the unknown interference as data.
         \citet{Sinha10} also analyze each thread 1 time, with a fresh variable for each read (Section~\ref{sec:rel-threads}).
-  \item A thread is an open term here.
-        Its library and its shared cells can be unknown during its analysis.
+  \item A client is an open term here.
+        Its library can be unknown during its analysis, and a function of the library can yield.
   \item The analysis of Miné has loops, with 1 invariant for each program point.
         Here a summary is a finite set of paths.
 \end{itemize}
+\citet{Flanagan05} already check a procedure with the specifications of the other procedures and of the other threads.
+Section~\ref{sec:rel-threads} compares the 2 methods.
+
+\subsection{The Cases of a Run}\label{sec:explore}
+
+The analysis of Section~\ref{sec:interfere} needs a contract for each unknown function.
+The analysis of this part needs no contract, and it is about 1 finite schedule.
+It runs the group before the linking of the library.
+The result tells what the group needs from the library.
+
+By Theorem~\ref{thm:open}, the run of a group does all moves before the linking.
+Its branch nodes ask only what the unknown code does.
+So the paths of the run are cases, and their conditions have the form of Section~\ref{sec:cases}.
+A condition can be about these 3 facts of a call $c$ of an unknown function:
+\begin{itemize}
+  \item $\selval[.]{\TurnE(c)}$ tells if the call is done or stops at a yield.
+  \item A read $\DerefSE(\selmem[.]{\TurnE(c)},a)$ tells what the other threads read after the stop.
+  \item $\selval[.]{c}$ and $\DerefSE(\selmem[.]{c},a)$ tell what the thread gets when the call is done.
+\end{itemize}
+
+\begin{defini}[Cases of a run]\label{def:runcase}
+  Let $t$ be a trace of residuals.
+  \begin{itemize}
+    \item A \emph{case} $(K,r)$ of $t$ is a path of $t$.
+          The set $K$ has 1 condition for each branch node on the path, and $r$ is the leaf of the path.
+          When the path ends in $\bot$, the case is $(K,?)$, and its leaf is \emph{not known}.
+    \item Let $P$ be a set of groups.
+          A leaf $(\theta,\kappa)$ is good for $P$ when $\theta=\varnothing$ and $\kappa\in P$.
+          The leaf $?$ is not good.
+    \item $\mathit{needs}(P,t)$ is the set $\mathit{pre}$ of Definition~\ref{def:pre} for the cases of $t$ and the good leaves.
+  \end{itemize}
+\end{defini}
+
+\begin{thm}[Cases of a run]\label{thm:runcase}
+  Let $N$ be a number.
+  \begin{enumerate}
+    \item Let $(\theta,\kappa)$ stand for $(\theta_1,\kappa_1)$ in $W$, and let $(\theta_1,\kappa_1)\Downarrow\kappa_2$.
+          Then $\grpf{N}(\theta,\kappa)$ has a case $(K,r)$ with conditions that are true in $W$.
+          The leaf $r$ is not known, or it stands for a residual $r_1$ in $W$ with $r_1\Downarrow\kappa_2$.
+    \item Let $\sigma$, $m$, $(\theta,\kappa)$ and $(\theta_1,\kappa_1)$ be as in Theorem~\ref{thm:group}, and let $(\theta_1,\kappa_1)\Downarrow\kappa_2$.
+          Then $(\sigma,m)\lk{N}\grpf{N}(\theta,\kappa)$ has a case with the same 2 properties in $W$.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{r1}{\assume{The chain $t_n$ has a result in $W$ from some fuel, and each such result has the property $Q$.}
+    \prove{$t_N$ has a case with true conditions, and its leaf is not known or has the property $Q$.}}
+  \begin{proof}
+    \pf\ Select $n\geq N$ such that $t_n$ has a result.
+    The trace $t_n$ extends $t_N$, so its path in $W$ starts with a path of $t_N$.
+    This path of $t_N$ ends in the same leaf, or it ends in $\bot$.
+  \end{proof}
+  \step{r2}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ By \stepref{r1} and the fact about runs in the proof of Theorem~\ref{thm:group}.
+  \end{proof}
+  \step{r3}{Statement 2 holds.}
+  \begin{proof}
+    \pf\ By \stepref{r1} and statement 1 of Theorem~\ref{thm:group}.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{r2} and \stepref{r3}.
+  \end{proof}
+\end{proof}
+
+\begin{cor}[What a group needs]\label{cor:needs}
+  In statement 1 of Theorem~\ref{thm:runcase}, let $K\in\mathit{needs}(P,\grpf{N}(\theta,\kappa))$ be true in $W$.
+  Then some $\kappa'\in P$ stands for $\kappa_2$ in $W$.
+  The same is true for statement 2 and $\mathit{needs}(P,(\sigma,m)\lk{N}\grpf{N}(\theta,\kappa))$.
+\end{cor}
+\begin{proof}
+  \pf\ By Theorem~\ref{thm:runcase} and the proof of statement 1 of Theorem~\ref{thm:pre}.
+  The good leaf has no moves, so its group stands for $\kappa_2$.
+\end{proof}
+
+The world $W$ holds the library.
+So 1 analysis of the group is sufficient for each library that satisfies $K$.
+When a library calls more unknown functions, linking changes $K$ to conditions on these functions.
+
+\paragraph{The abstraction.}
+This analysis does not use the value $\top$ of Section~\ref{sec:bound}.
+An unknown demand is a guard on $\top$, and it can hide a yield.
+The function $\cutf$ must show each stop with its state, and an unknown demand does not have this state.
+So the summary of the group is the exact run at the fuel $N$, and it uses $\bot$ for the facts that it does not know.
+More fuel only extends a trace, so this summary is sound.
+
+\begin{example}[ (A function between 2 threads)]\label{ex:needs}
+  Let the first thread be $\synput{x}{1};g\:();\textbf{match }\synget{x}\textbf{ with }1\Rightarrow\mathtt{kept}\mid2\Rightarrow\mathtt{lost}$.
+  Let the second thread be $\synput{x}{2}$.
+  The function $g$ and the start state are not known, and $X$ is the address of $x$.
+  The set $P$ says that the first thread is done with the result $\mathtt{kept}$.
+
+  Let $c=\CallE(g,()\,|\,\memput{m_\ast}{X}{1})$.
+  The run of the moves $\goM{0},\goM{1}$ has 1 precondition:
+  \[
+    \{\selval[.]{\TurnE(c)}=\donev,\;\DerefSE(\selmem[.]{c},X)=1\}
+  \]
+  So $g$ must not yield, and it must keep the content of $x$.
+  Theorem \rocq{kept\_ok} gives this fact in terms of the interpreter.
+  If the body of $g$ is done in its first turn with $x=1$, the first thread gives $\mathtt{kept}$.
+
+  For the moves $\goM{0},\goM{1},\goM{0}$, let $m'=\selmem[.]{\TurnE(c)}$ be the state in which $g$ stops.
+  The second thread writes to this state.
+  Let $c'=\CallE(g,()\,|\,\memput{(\memnext{m_\ast}{\memput{m'}{X}{2}})}{X}{1})$.
+  The precondition is:
+  \[
+    \{\selval[.]{\TurnE(c)}=\stopv,\;\selval[.]{\TurnE(c')}=\donev,\;\DerefSE(\selmem[.]{c'},X)=1\}
+  \]
+  So $g$ must yield 1 time, and then it must write 1 to $x$.
+
+  The next table has the result of the linking for 4 definitions of $g$.
+  The set $\{\varnothing\}$ says that the group needs nothing more.
+  The set $\varnothing$ says that no case is good.
+  \begin{center}
+    \small
+    \begin{tabular}{lcc}
+      Body of $g$                & $\goM{0},\goM{1}$   & $\goM{0},\goM{1},\goM{0}$ \\
+      \hline
+      $\varepsilon$              & $\{\varnothing\}$   & $\varnothing$             \\
+      $\synput{x}{2}$            & $\varnothing$       & $\varnothing$             \\
+      $\synyield$                & $\varnothing$       & $\varnothing$             \\
+      $\synyield;\synput{x}{1}$  & $\varnothing$       & $\{\varnothing\}$
+    \end{tabular}
+  \end{center}
+  The analysis of the group occurs 1 time for the 4 definitions.
+  Let $g$ have the body $\synput{x}{3};h\:()$ with an unknown $h$.
+  Then linking gives the first precondition for the call of $h$ in the state $\memput{\memput{m_\ast}{X}{1}}{X}{3}$ (\rocq{needs\_moves}).
+\end{example}
 
 \subsection{Differences from the Sketches and Limits}
 
@@ -933,16 +1272,39 @@ There are 3 differences.
   \item \textbf{Number of cases.}
         The number of cases can be exponential in the number of the reads.
         During linking, the analysis finds a contradiction only between 2 conditions with the same syntax.
-  \item \textbf{Threads with loops.}
-        The summary of a thread that calls itself has an unknown demand, so the check fails.
-        An example is a function that waits for a lock.
-        Its summary also becomes much larger with each unit of fuel.
-        Each finite number of turns is sufficient for a safe thread, so a loop needs only a different proof that the thread is safe.
-  \item \textbf{The set of threads.}
+  \item \textbf{Contracts of a library.}
+        The search finds the contracts of the threads, but the analyst writes the contracts of a library.
+        The preconditions of Section~\ref{sec:explore} tell what a client needs for 1 schedule.
+        No theorem gives a contract from these preconditions.
+  \item \textbf{Functions that call themselves.}
+        The summary of such a function has an unknown demand, so the check of its body does not hold.
+        An example is the function that waits for a lock.
+        A contract can describe this function, but the proof is by hand (Example~\ref{ex:spin}).
+        A check that uses the contract of a function for its own calls after a yield can remove this limit.
+  \item \textbf{Failure and progress.}
+        The theorems are about schedules for which the program has a final state.
+        They do not say that a thread does not fail, and they do not say that a thread that waits becomes done.
+  \item \textbf{The first turn.}
         Only the first thread can start threads, and it must be done in its first turn.
-        For each other program, the check fails or the theorem does not apply.
+        This turn must have 1 case, no choice and no unknown call.
+        For each other program, the check fails.
+  \item \textbf{Arguments of unknown functions.}
+        The names of 2 turns are comparable only when they have no closure.
+        So the check fails when an unknown function yields and has a function as its argument.
   \item \textbf{Shared cells.}
         A shared cell has only the kind of its value.
         The kind of an address and the kind of a function are ``?''.
         So a thread cannot get an address from a shared cell and keep its precision.
+  \item \textbf{The cases of a run.}
+        Section~\ref{sec:explore} is about 1 finite schedule, and each schedule has its own run.
+        The number of cases can be exponential in the number of the unknown calls.
+        A case can have conditions that no library satisfies, because the names of 2 turns of 1 thread do not show their relation.
+        The analysis then keeps a case that cannot occur, so it can miss a precondition.
+  \item \textbf{A known start state.}
+        The test for a contradiction compares 2 states by syntax, and it does not compare 2 oracles.
+        So it finds a contradiction between conditions on calls only when their states start from an unknown state.
+        For a group that starts from the empty store, the analysis can miss each precondition before the linking.
+  \item \textbf{Private cells.}
+        After an unknown call, each cell has an unknown content.
+        This is also true for a cell whose address the unknown function cannot get.
 \end{itemize}

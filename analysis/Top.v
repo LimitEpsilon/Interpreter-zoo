@@ -35,6 +35,9 @@
       comparison never says that 2 top values are equal.
     - The program can also have the shadow [top]. This occurs when a closed program starts
       with a yield. The analysis then loses the result of the yield.
+    - The relation has no rule for the computation [Turn c]. An unknown demand can hide a
+      yield, and [Turn c] must show each stop. The denotation of a term does not have this
+      computation. The analysis of a run in [Explore.v] does not use the top value.
     - The top value is sound only below an unknown demand, because an operation on this
       value can hide a demand. The set [late T b] states this. It is empty when no unknown
       demand is above the node ([b = false]).
@@ -50,13 +53,14 @@ Import ListNotations.
 Definition rmax (a b : option nat) : option nat :=
   match a, b with Some a, Some b => Some (Nat.max a b) | _, _ => None end.
 (** The rank of each type of the domain. A call and a yield add 1. A read of a variable,
-    of a field or of a cell also adds 1. The body of a closure does not count. A yield in
-    the empty store has no rank. *)
+    of a field or of a cell also adds 1. The end of a turn adds 1. The body of a closure
+    does not count. A yield in the empty store has no rank. *)
 Fixpoint rk_comp (c : comp) : option nat :=
   match c with
   | Init => Some 0
   | Call s v m => option_map S (rmax (rk_shdw s) (rmax (rk_vl v) (rk_st m)))
   | Others m => match m with st_mt _ => None | _ => option_map S (rk_st m) end
+  | Turn c => option_map S (rk_comp c)
   end
 with rk_shdw s :=
   match s with

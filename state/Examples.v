@@ -270,15 +270,30 @@ Definition linked (π : list nat) (g : tm) : option (list vl * list (option vl))
   | Ret ([], c) => option_map (fun p => (vcells (fst p), snd p)) (see c) | _ => None
   end.
 
-(** The end of the turn of the first thread is not known, so the run stops before this
-    turn. The number is the number of moves that remain. *)
-Example group_waits :
-  let residual_of π := option_map (fun r => List.length (fst r))
-    (last_leaf (Exec.run 12 (map mv_go π) pair_)) in
-  residual_of [0; 1] = Some 2 ∧ residual_of [1; 0] = Some 1.
+(** The leaves of a trace. Each leaf has the constructor names of its path. *)
+Fixpoint leaves {A} (t : trace A) : list (list cstr * A) :=
+  match t with
+  | Bot => [] | Ret a => [([], a)] | Guard _ t => leaves t
+  | Match _ bs =>
+    flat_map (fun b => map (fun l => (fst (fst b) :: fst l, snd l)) (leaves (snd b))) bs
+  end%list.
+
+(** The run does all moves before the linking. It has 1 case for each outcome of the
+    unknown call. The number is the number of moves that remain. *)
+Definition cases_of (π : list nat) : list (list cstr * nat) :=
+  map (fun l => (fst l, List.length (fst (snd l))))
+    (leaves (Exec.run 12 (map mv_go π) pair_)).
+Example group_open :
+  cases_of [0; 1] = [(["done"], 0); (["stop"], 0)] ∧
+  cases_of [0; 1; 0] = [(["stop"; "done"], 0); (["stop"; "stop"], 0)].
 Proof. vm_compute. auto. Qed.
 
-(** The linking continues the run. When [g] yields, the second thread runs in the middle
+(** The function [g] can start a thread. The group does not know this thread, so a move of
+    thread 2 remains until the linking. *)
+Example group_waits : cases_of [0; 2] = [(["done"], 1); (["stop"], 1)].
+Proof. vm_compute. auto. Qed.
+
+(** The linking selects the case. When [g] yields, the second thread runs in the middle
     of the call. *)
 Example group_linked :
   linked [0; 1] (Put (Var "r") (C0 "1")) =

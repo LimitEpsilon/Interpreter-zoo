@@ -79,6 +79,34 @@ Proof.
       contradiction.
 Qed.
 
+(** ** The end of a turn *)
+
+(** The state in which a computation stops is well formed. *)
+Lemma wf_stop_st Q c : wf_comp Q 0 c → wf_st Q 0 (stop_st c).
+Proof. destruct c; simpl; auto. Qed.
+(** The outcome of a leaf is well formed. *)
+Lemma wf_leaf_of Q p : pw Q p → pw Q (leaf_of p).
+Proof.
+  destruct p as [v m]. intros [Hv Hm]. simpl in Hv, Hm.
+  destruct v as [|[c| | | | |]| | |]; try (split; simpl; auto; fail).
+  destruct m as [|c'| | | | |]; try (split; simpl; auto; fail). simpl in *. split; simpl.
+  - destruct (at_stop c); simpl; auto.
+  - destruct (at_stop c'); [apply wf_stop_st|]; auto.
+Qed.
+(** [cut] keeps a trace well formed. *)
+Lemma wft_cut {B} Q (PB : B → Prop) (fd : vl * st → B) (fs : st → B)
+  (Hd : ∀ p, pw Q p → PB (fd p)) (Hs : ∀ m, wf_st Q 0 m → PB (fs m)) :
+  (∀ t, wft Q (pw Q) t → wft Q PB (cut fd fs t)) ∧
+  (∀ bs, trall_brs (wf_vl Q 0) (wf_shdw Q 0) (pw Q) bs →
+    trall_brs (wf_vl Q 0) (wf_shdw Q 0) PB
+      (map (fun b => (fst b, cut fd fs (snd b))) bs)).
+Proof.
+  apply tree_mutind; try (simpl; intros; sp; auto; fail).
+  intros u t IH [H1 H2]. cbn [cut].
+  destruct u as [|[c| | | | |]| | |]; try (split; auto; fail).
+  pose proof (wf_stop_st Q c H1). destruct (at_stop c); simpl; auto.
+Qed.
+
 (** ** Open, close, unroll *)
 
 (** A weak value without open indices is well formed at each depth. *)
@@ -227,6 +255,7 @@ Section link.
     - unfold pw. simpl. auto.
     - bs. apply wf_ap; auto.
     - bs. apply wf_resume; auto.
+    - apply wft_cut; auto; [apply wf_leaf_of|]. intros m Hm'. split; simpl; auto.
     - eapply wft_bind; [eauto|]. intros [? ?] []. auto.
     - bs. apply wf_rd; auto.
     - bs. apply wf_ds; auto.

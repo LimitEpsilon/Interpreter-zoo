@@ -10,6 +10,8 @@
     - [rv]: evaluate a term up to its next yield.
     - [rstep]: run 1 thread up to its next yield.
     - [rexec]: run the threads of a schedule, in the order of the schedule.
+    - [put_th]: change 1 thread in a list of threads. [nth_put] gives the threads after
+      this change.
 
     ** Notes
 
@@ -115,6 +117,14 @@ Fixpoint put_th {A} (d : A) (l : list A) (i : nat) (a : A) : list A :=
   | 0, [] => [a] | 0, _ :: l => a :: l
   | S i, [] => d :: put_th d [] i a | S i, b :: l => b :: put_th d l i a
   end.
+
+(** The threads after a change of 1 thread. *)
+Lemma nth_put {A} (d : A) i a : ∀ l j, nth j (put_th d l i a) d = if Nat.eqb j i then a
+  else nth j l d.
+Proof.
+  induction i as [|i IH]; intros [|b l] [|j]; simpl; auto; try (rewrite IH; auto).
+  - destruct j; auto. - destruct j; auto.
+Qed.
 
 (** Start the thread with the function [f]. The argument is the unit value. *)
 Definition rcall (N : nat) (f : rvl) (μ : rst) : res rvl :=

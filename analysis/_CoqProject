@@ -36,5 +36,11 @@ PrecondExamples.v
 Abduce.v
 AbduceExamples.v
 Stops.v
+Contract.v
+Simulate.v
+Interface.v
 Interfere.v
 ThreadExamples.v
+SpinLock.v
+Explore.v
+ExploreExamples.v

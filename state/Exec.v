@@ -9,7 +9,7 @@
     - [script s m]: the state [m] of a thread that starts, with the states [s]
       for its yields.
     - [known m]: the start of the history [m] is known.
-    - [cut t]: the trace [t] of a thread up to the end of its turn.
+    - [pause t]: the trace [t] of a thread up to the end of its turn.
     - [turn]: 1 turn, that is the run of 1 thread up to its next yield, as a trace.
     - [step], [exec]: a turn and a schedule of a closed program.
     - [run]: a schedule of a group. The group can have unknown parts. Other threads of
@@ -22,9 +22,12 @@
       continues there.
     - A thread stops at a guard for the computation [Others m]. The state [m] is
       the state that the thread gives to the other threads.
-    - A turn runs when its end is known. A call of an unknown function can stop inside
-      this function, so its end is not known. Then the run gives a residual, that is the
-      moves that remain and the threads before them. A later linking continues there. *)
+    - A call of an unknown function can stop inside this function. Then the turn has 1
+      branch for each outcome of the call, and the computation [Turn c] names the outcome.
+    - Unknown code can start threads. So a move of a thread that did not start needs the
+      list of all threads. When this list is not known, the run gives a residual, that is
+      the moves that remain and the threads before them. A later linking continues
+      there. *)
 From Stdlib Require Import Utf8 String Bool Arith List.
 From State Require Import Syntax Domain Semantics Reference Names Wf Order Observer
   Forward Resume.
@@ -56,21 +59,9 @@ Fixpoint known (m : st) : bool :=
 
 (** The end of a turn: the state, and the value of the thread when it is done. *)
 Definition stop : Type := option vl * st.
-(** The end of a turn at a guard for the computation [c]. It is [None] when it is not
-    known. *)
-Definition pause (c : comp) : option stop :=
-  match c with
-  | Others m => match next m with None => if known m then Some (None, m) else None
-    | Some _ => None end
-  | _ => None
-  end.
 (** The trace of a thread up to the end of its turn. *)
-Fixpoint cut (t : trace (vl * st)) : trace (option stop) :=
-  match t with
-  | Bot => Bot | Ret (v, m) => Ret (Some (Some v, m))
-  | Guard u t => match u with vl_sh (Ans c) => Ret (pause c) | _ => Guard u (cut t) end
-  | Match s bs => Match s (map (fun b => (fst b, cut (snd b))) bs)
-  end.
+Definition pause : trace (vl * st) → trace stop :=
+  cut (fun p => (Some (fst p), snd p)) (fun m => (None, m)).
 
 (** A thread that did not start, a thread that stopped at a yield, or a thread
     that is done. A thread that stopped has its function and the states of its
@@ -87,17 +78,17 @@ Definition pick (m : st) (t : thread) (i : nat) : trace (option (vl * list st)) 
     else Ret None
   | live f s => Ret (Some (f, s)) | done _ => Bot
   end.
-(** Run thread number [i] up to its next yield. The result is [None] when the end of the
-    turn is not known. *)
+(** Run thread number [i] up to its next yield. The result is [None] when the function of
+    the thread is not known. *)
 Definition turn (n i : nat) (c : config) : trace (option config) :=
   let (m, p) := c in
   let* o := pick m (nth i p start) i in
   match o with
   | None => Ret None
   | Some (f, s) =>
-    let* e := cut (app n f vunit (script s m)) in
-    Ret (option_map (fun e : stop => (snd e, put_th start p i
-      match fst e with Some v => done v | None => live f (s ++ [m]) end)) e)
+    let* e := pause (app n f vunit (script s m)) in
+    Ret (Some (snd e, put_th start p i
+      match fst e with Some v => done v | None => live f (s ++ [m]) end))
   end.
 
 (** ** Closed programs *)
@@ -127,8 +118,8 @@ Definition write (m : st) (a v : vl) : trace st :=
   end.
 (** The residual of a run: the moves that remain, and the state and the threads. *)
 Definition residual : Type := list move * config.
-(** Run the moves [π]. A run does all moves, or it ends at a turn whose end is not
-    known. *)
+(** Run the moves [π]. A run does all moves, or it ends at a move of a thread whose
+    function is not known. *)
 Fixpoint run (n : nat) (π : list move) (c : config) : trace residual :=
   match π with
   | [] => Ret ([], c)
@@ -193,36 +184,11 @@ Proof.
   apply H. eapply nth_error_In; eauto.
 Qed.
 
-(** [cut] keeps the order and the names of a trace. *)
-Lemma tle_cut : (∀ t t', tle t t' → tle (cut t) (cut t')) ∧
-  (∀ bs bs' : brs vl shdw (vl * st), all2 tle bs bs' →
-    all2 tle (map (fun b => (fst b, cut (snd b))) bs)
-      (map (fun b => (fst b, cut (snd b))) bs')).
+(** The end of a turn is well formed. *)
+Lemma wf_pause t : wft anyl (pw anyl) t → wft anyl wf_stop (pause t).
 Proof.
-  apply tree_mutind.
-  - simpl. auto.
-  - intros [v m] t' ->. reflexivity.
-  - intros u t IH t' (t1 & -> & H). cbn [cut].
-    destruct u as [|[]| | |]; try reflexivity; exists (cut t1); auto.
-  - intros s bs IH t' (b1 & -> & H). eexists. split; [reflexivity|]. apply IH, H.
-  - intros [|b bs']; simpl; auto.
-  - intros c n t bs IH1 IH2 [|b bs']; simpl; auto. intros (E & H1 & H2). auto.
-Qed.
-Lemma wf_cut : (∀ t, wft anyl (pw anyl) t → wft anyl (when wf_stop) (cut t)) ∧
-  (∀ bs, trall_brs (wf_vl anyl 0) (wf_shdw anyl 0) (pw anyl) bs →
-    trall_brs (wf_vl anyl 0) (wf_shdw anyl 0) (when wf_stop)
-      (map (fun b => (fst b, cut (snd b))) bs)).
-Proof.
-  apply tree_mutind.
-  - simpl. auto.
-  - intros [v m] H. exact H.
-  - intros u t IH [H1 H2]. cbn [cut].
-    destruct u as [|[c| | | | |]| | |]; try (split; auto; fail).
-    destruct c; simpl; auto. destruct (next m); simpl; auto. destruct (known m); simpl;
-      [split; [exact I|exact H1]|exact I].
-  - intros s bs IH [H1 H2]. split; [exact H1|apply IH, H2].
-  - simpl. auto.
-  - intros c n t bs IH1 IH2 [H1 H2]. split; [apply IH1, H1|apply IH2, H2].
+  intros H. apply wft_cut; [|intros m Hm; split; simpl; auto|exact H].
+  intros p [Hv Hm]. split; auto.
 Qed.
 
 (** A turn. *)
@@ -232,9 +198,9 @@ Proof.
     [apply wf_pick; [exact Hm|apply Forall_get; [exact I|exact Hp]]|].
   intros [[f s]|]; [|simpl; auto]. intros [Hf Hs]. simpl in Hf, Hs.
   eapply wft_bind.
-  - apply wf_cut, wf_app; [apply wf_linkb|exact I|exact Hf|simpl; auto|].
+  - apply wf_pause, wf_app; [apply wf_linkb|exact I|exact Hf|simpl; auto|].
     apply wf_script; auto.
-  - intros [[v m']|]; [|simpl; auto]. intros [Hv Hm']. split; [exact Hm'|].
+  - intros [v m'] [Hv Hm']. split; [exact Hm'|].
     apply Forall_put; [exact I|exact Hp|]. destruct v; [exact Hv|]. split; [exact Hf|].
     apply Forall_app. auto.
 Qed.
@@ -247,7 +213,7 @@ Proof.
   eapply tle_bind.
   - apply tle_cut, tle_app; [|exact Hf|simpl; auto|apply wf_script; auto].
     intros. apply tle_linkb; auto.
-  - apply wf_cut, wf_app; [apply wf_linkb|exact I|exact Hf|simpl; auto|].
+  - apply wf_pause, wf_app; [apply wf_linkb|exact I|exact Hf|simpl; auto|].
     apply wf_script; auto.
   - intros e _. apply tle_refl.
 Qed.

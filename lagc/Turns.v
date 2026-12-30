@@ -197,7 +197,7 @@ Proof.
       reflexivity. }
   assert (i < len cds) as Li by (apply nth_error_Some; congruence).
   split; [lia|rewrite length_app, upd_len, Fk, length_app, !length_map; lia|].
-  intros j. unfold ready. rewrite PreemptAdequacy.nth_put.
+  intros j. unfold ready. rewrite Resume.nth_put.
   destruct (lt_dec j (len cds)) as [Lj|Lj].
   - rewrite nth_error_app1 by (rewrite upd_len; exact Lj).
     destruct (Nat.eqb_spec j i) as [->|N1].

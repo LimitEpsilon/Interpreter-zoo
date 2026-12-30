@@ -669,16 +669,24 @@ Section result.
   (** The demand [u'] tells that the run stops in the state [μ']. *)
   Definition halts J W (μ' : rst) (u' : vl) : Prop :=
     ∃ c, Rz J W c μ' ∧ co_vl is_top eq (vl_sh (Ans c)) u'.
-  (** A sound list of demands has a case that tells the stop of a run. *)
-  Lemma shows_stop W μ' r : wfw W → shows gds W (Stop μ') r →
-    ∃ J K u', In (K, u') (snd r) ∧ Forall (tr (seen J W)) K ∧ halts J W μ' u'.
+  (** When a trace gives a stop in the world [W], some demand of the summary has true
+      conditions and tells this stop. *)
+  Lemma stop_at J W μ' r t : wfw W → gds t r →
+    wp (world J W (ends (Stop (A := rvl) μ'))) (leafo J W (Stop μ')) t →
+    ∃ K u', In (K, u') (snd r) ∧ Forall (tr (seen J W)) K ∧ halts J W μ' u'.
   Proof.
-    intros HW (t & [_ G] & J & F).
+    intros HW [_ G] F.
     destruct (wp_dmd (world J W (ends (Stop (A := rvl) μ'))) (seen J W) t)
       as (u & (c & μ & -> & Z & <-) & D); auto.
     destruct (G _ _ (good_seen J W HW (or_intror (ev_lift J))) D)
       as (K & u' & I & T & O).
-    exists J, K, u'. repeat split; auto. exists c. auto.
+    exists K, u'. repeat split; auto. exists c. auto.
+  Qed.
+  (** A sound list of demands has a case that tells the stop of a run. *)
+  Lemma shows_stop W μ' r : wfw W → shows gds W (Stop μ') r →
+    ∃ J K u', In (K, u') (snd r) ∧ Forall (tr (seen J W)) K ∧ halts J W μ' u'.
+  Proof.
+    intros HW (t & G & J & F). exists J. eapply stop_at; eauto.
   Qed.
   (** The first part of the summary tells the result of a run, as in [cases]. *)
   Lemma shows_done W r μ' q : wfw W → shows gds W (Done r μ') q →

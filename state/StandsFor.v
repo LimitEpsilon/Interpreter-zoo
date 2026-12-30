@@ -11,6 +11,7 @@
     - [Rc], [Rs], [Re], [Rw], [Rl]: the same relation for the other types of
       the domain.
     - [Rz J W c μ]: the computation [c] stops a thread at the state [μ].
+    - [rdone], [rstop]: the 2 values of the computation [Turn c].
     - [view]: a state of the interpreter after the lift.
     - [lift]: put the denotation of a term in the place of the term of each
       closure.
@@ -35,6 +36,12 @@ From Stdlib Require Import Utf8 String Bool Arith Lia List.
 From State Require Import Syntax Domain Semantics Reference Names Interp Wf Equiv.
 Import ListNotations.
 
+(** The outcome of a turn in the interpreter. It is the value and the state that the
+    computation [Turn c] stands for. *)
+Definition rdone : rvl := r_cstr "done"%string rvnil.
+Definition rstop : rvl := r_cstr "stop"%string rvnil.
+Definition rvoid : rst := mk [] 0 (fun _ => false) [] None.
+
 Section real.
   (** A world is an environment and a state of the interpreter, or it is empty.
       In the empty world no unknown stands for a value. [J] bounds the fuel of each call.
@@ -46,6 +53,8 @@ Section real.
     | Rc_call s v m x e ρ a μ r μ' : Rs s (r_clos x e ρ) → Rv v a → Rm m μ →
         ev J e (rcons x (rw_v a) ρ) μ = Some (Done r μ') → Rc (Call s v m) r μ'
     | Rc_others m μ μ' : W ≠ None → Rm m μ → nx μ = Some μ' → Rc (Others m) runit μ'
+    | Rc_done c r μ : Rc c r μ → Rc (Turn c) rdone rvoid
+    | Rc_stop c μ : W ≠ None → Rz c μ → Rc (Turn c) rstop μ
   with Rs : shdw → rvl → Prop :=
     | Rs_ans c r μ : Rc c r μ → Rs (Ans c) r
     | Rs_read s x ρ r : Rs s (r_exp ρ) → rread x ρ = Some r → Rs (Read s x) r
@@ -80,10 +89,9 @@ Section real.
       Rm (st_put m a v) (rupd μ k r)
     | Rm_flip m μ : Rm m μ → Rm (st_flip m) (rflip μ)
     | Rm_fork m v μ r : Rm m μ → Rv v r → Rm (st_fork m v) (rfork μ r)
-    | Rm_next m m1 μ μ1 : Rm m μ → Rm m1 μ1 → Rm (st_next m m1) (rnext μ μ1).
-
+    | Rm_next m m1 μ μ1 : Rm m μ → Rm m1 μ1 → Rm (st_next m m1) (rnext μ μ1)
   (** The computation [c] stops at a yield that has no answer, in the state [μ]. *)
-  Inductive Rz : comp → rst → Prop :=
+  with Rz : comp → rst → Prop :=
     | Rz_call s v m x e ρ a μ μ' : Rs s (r_clos x e ρ) → Rv v a → Rm m μ →
         ev J e (rcons x (rw_v a) ρ) μ = Some (Stop μ') → Rz (Call s v m) μ'
     | Rz_others m μ : Rm m μ → nx μ = None → Rz (Others m) μ.
@@ -91,8 +99,9 @@ End real.
 Scheme Rc_i := Minimality for Rc Sort Prop with Rs_i := Minimality for Rs Sort Prop
   with Re_i := Minimality for Re Sort Prop with Rw_i := Minimality for Rw Sort Prop
   with Rv_i := Minimality for Rv Sort Prop with Rl_i := Minimality for Rl Sort Prop
-  with Rm_i := Minimality for Rm Sort Prop.
-Combined Scheme R_mutind from Rc_i, Rs_i, Re_i, Rw_i, Rv_i, Rl_i, Rm_i.
+  with Rm_i := Minimality for Rm Sort Prop with Rz_i := Minimality for Rz Sort Prop.
+Combined Scheme R_mutind from Rc_i, Rs_i, Re_i, Rw_i, Rv_i, Rl_i, Rm_i,
+  Rz_i.
 Create HintDb real. Global Hint Constructors Rc Rs Re Rw Rv Rl Rm Rz : real.
 
 (** ** Fuel *)
@@ -102,15 +111,13 @@ Lemma R_mono J J' W (L : J ≤ J') :
   (∀ c r μ, Rc J W c r μ → Rc J' W c r μ) ∧ (∀ s r, Rs J W s r → Rs J' W s r) ∧
     (∀ σ ρ, Re J W σ ρ → Re J' W σ ρ) ∧
   (∀ w r, Rw J W w r → Rw J' W w r) ∧ (∀ v r, Rv J W v r → Rv J' W v r) ∧
-    (∀ vs r, Rl J W vs r → Rl J' W vs r) ∧ (∀ m μ, Rm J W m μ → Rm J' W m μ).
+    (∀ vs r, Rl J W vs r → Rl J' W vs r) ∧ (∀ m μ, Rm J W m μ → Rm J' W m μ) ∧
+  (∀ c μ, Rz J W c μ → Rz J' W c μ).
 Proof.
-  apply R_mutind; intros; eauto with real. econstructor; eauto. eapply ev_mono; eauto.
+  apply R_mutind; intros; eauto with real; econstructor; eauto; eapply ev_mono; eauto.
 Qed.
 Lemma Rz_mono J J' W c μ : J ≤ J' → Rz J W c μ → Rz J' W c μ.
-Proof.
-  intros L H. pose proof (R_mono J J' W L) as (_ & Ms & _ & _ & Mv & _ & Mm).
-  destruct H; econstructor; eauto. eapply ev_mono; eauto.
-Qed.
+Proof. intros L. apply R_mono, L. Qed.
 
 (** ** Well-formed values *)
 
@@ -142,7 +149,8 @@ Section wf.
       (∀ w r, Rw J W w r → wf_wvl anyl 0 w ∧ rwf_w anyl 0 r) ∧
     (∀ v r, Rv J W v r → wf_vl anyl 0 v ∧ rwf anyl 0 r) ∧
       (∀ vs r, Rl J W vs r → wf_vls anyl 0 vs ∧ rwf_vls anyl 0 r) ∧
-    (∀ m μ, Rm J W m μ → wf_st anyl 0 m ∧ rwf_st anyl μ).
+    (∀ m μ, Rm J W m μ → wf_st anyl 0 m ∧ rwf_st anyl μ) ∧
+      (∀ c μ, Rz J W c μ → wf_comp anyl 0 c ∧ rwf_st anyl μ).
   Proof.
     apply R_mutind; try (intros; sp; [simpl; auto|first [apply rwf_alloc|
       apply rwf_upd|apply rwf_flip|apply rwf_fork|apply rwf_next]; auto]; fail);
@@ -158,6 +166,8 @@ Section wf.
     - eapply wf_open_inv. apply (H0 N (le_n _)).
     - eapply rwf_open_inv. apply (H0 N (le_n _)).
     - exists e. reflexivity.
+    - apply ev_wfo with (Q := anyl) in H5; simpl; auto. simpl in H5.
+      eapply rwf_st_mono; [exact H5|]. intros. exact I.
   Qed.
 End wf.
 
@@ -171,8 +181,9 @@ Definition fixes (h : loc → rwvl) (W : option (renv * rst)) : Prop :=
 Section su.
   Context (J : nat) (W : option (renv * rst)) (HW : wfw W).
   Context (g : loc → wvl) (h : loc → rwvl) (B : nat).
-  Context (Hgh : ∀ ℓ, Rw J W (g ℓ) (h ℓ)) (Hg : ∀ ℓ, B ≤ ℓ → g ℓ = wvl_an (F ℓ))
-    (Hh : ∀ ℓ, B ≤ ℓ → h ℓ = rw_an (F ℓ)) (Hw : fixes h W).
+  Context (Hgh : ∀ ℓ, Rw J W (g ℓ) (h ℓ)) (H0h : h 0 = rw_an (F 0)).
+  Context (Hg : ∀ ℓ, B ≤ ℓ → g ℓ = wvl_an (F ℓ)) (Hh : ∀ ℓ, B ≤ ℓ → h ℓ = rw_an (F ℓ)).
+  Context (Hw : fixes h W).
   Let gl : lc g.
   Proof. intros ℓ.
   exact (proj1 (proj1 (proj2 (proj2 (proj2 (R_wf J W HW)))) _ _ (Hgh ℓ))). Qed.
@@ -201,8 +212,8 @@ Section su.
   Qed.
 
   (** A replacement of anchors on the 2 sides keeps the relation. The functions
-      [g] and [h] must give related weak values, and they must keep the names
-      of the world and each large name. *)
+      [g] and [h] must give related weak values. They must also keep the names
+      of the world, each large name and the dead anchor. *)
   Lemma R_su :
     (∀ c r μ, Rc J W c r μ →
       Rc J W (su_comp (nm g) 0 c) (rsu (rnm h) 0 r) (rsu_st (rnm h) μ)) ∧
@@ -211,9 +222,10 @@ Section su.
     (∀ w r, Rw J W w r → Rw J W (su_wvl (nm g) 0 w) (rsu_w (rnm h) 0 r)) ∧
     (∀ v r, Rv J W v r → Rv J W (su_vl (nm g) 0 v) (rsu (rnm h) 0 r)) ∧
     (∀ vs r, Rl J W vs r → Rl J W (su_vls (nm g) 0 vs) (rsu_vls (rnm h) 0 r)) ∧
-    (∀ m μ, Rm J W m μ → Rm J W (su_st (nm g) 0 m) (rsu_st (rnm h) μ)).
+    (∀ m μ, Rm J W m μ → Rm J W (su_st (nm g) 0 m) (rsu_st (rnm h) μ)) ∧
+    (∀ c μ, Rz J W c μ → Rz J W (su_comp (nm g) 0 c) (rsu_st (rnm h) μ)).
   Proof.
-    pose proof (R_wf J W HW) as (Wc & Ws & We & Ww & Wv & Wl & Wm).
+    pose proof (R_wf J W HW) as (Wc & Ws & We & Ww & Wv & Wl & Wm & Wz).
     apply R_mutind; simpl; intros; eauto with real.
     - subst W. destruct Hw as [E1 E2]. rewrite E1, E2. constructor. auto.
     - econstructor; eauto. pose proof (ev_su J h e (rcons x (rw_v a) ρ) μ hl) as E.
@@ -241,21 +253,10 @@ Section su.
     - pose proof (Rm_flip J W _ _ H0) as E. rewrite <- rsu_flip in E. exact E.
     - pose proof (Rm_fork J W _ _ _ _ H0 H2) as E. rewrite <- rsu_fork in E. exact E.
     - pose proof (Rm_next J W _ _ _ _ H0 H2) as E. rewrite <- rsu_next in E. exact E.
-  Qed.
-
-  (** The same fact for a computation that stops. The dead anchor must not
-      change. *)
-  Lemma Rz_su c μ : h 0 = rw_an (F 0) → Rz J W c μ →
-    Rz J W (su_comp (nm g) 0 c) (rsu_st (rnm h) μ).
-  Proof.
-    pose proof (R_wf J W HW) as (_ & Ws & _ & _ & Wv & _ & Wm).
-    pose proof R_su as (_ & Ks & _ & _ & Kv & _ & Km). intros H0 H.
-    destruct H as [s v m x e ρ a μ μ' Hs Hv Hm E|m μ Hm E]; simpl.
-    - econstructor; [apply (Ks _ _ Hs)|apply (Kv _ _ Hv)|apply (Km _ _ Hm)|].
-      pose proof (ev_su J h e (rcons x (rw_v a) ρ) μ hl) as X. rewrite E in X.
-      apply X; auto; [|apply (Wm _ _ Hm)].
-      split; [apply (Wv _ _ Hv)|apply (Ws _ _ Hs)].
-    - constructor; auto. rewrite rsu_nx, E. reflexivity.
+    - econstructor; eauto. pose proof (ev_su J h e (rcons x (rw_v a) ρ) μ hl) as E.
+      rewrite H5 in E. apply E; auto; [|eapply Wm; eauto].
+      split; [eapply Wv; eauto|]. apply Ws in H. simpl in H. tauto.
+    - constructor; auto. rewrite rsu_nx, H1. reflexivity.
   Qed.
 End su.
 
@@ -352,7 +353,8 @@ Qed.
 Lemma R_empty J : (∀ c r μ, Rc J None c r μ → False) ∧ (∀ s r, Rs J None s r → False) ∧
   (∀ σ ρ, Re J None σ ρ → σ = lift_env ρ) ∧
   (∀ w r, Rw J None w r → w = lift_w r) ∧ (∀ v r, Rv J None v r → v = lift r) ∧
-    (∀ vs r, Rl J None vs r → vs = lift_vls r) ∧ (∀ m μ, Rm J None m μ → True).
+    (∀ vs r, Rl J None vs r → vs = lift_vls r) ∧ (∀ m μ, Rm J None m μ → True) ∧
+  (∀ c μ, Rz J None c μ → True).
 Proof.
   pose proof (R_wf J None I) as (_ & _ & _ & Ww & _).
   apply R_mutind; simpl; intros; try contradiction; try (f_equal; auto; fail); auto;
