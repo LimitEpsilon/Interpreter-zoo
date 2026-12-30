@@ -368,10 +368,10 @@ Section below.
         pth δ (let* v := LV (fst p) in let* m := LM (snd p) in Ret (v, m)) p')).
     - intros [].
     - intros [v m] P. exists (v, m). split; [reflexivity|exact P].
-    - intros u t IH P. cbn [link_tr] in P. apply pth_bind in P as (u' & _ & P).
+    - intros u t IH P. cbn [link_tr link_tree] in P. apply pth_bind in P as (u' & _ & P).
       apply pth_demand in P. destruct (IH P) as (p & P1 & P2). exists p.
       split; auto. now apply pth_guard.
-    - intros s bs IH P. cbn [link_tr] in P. apply pth_bind in P as (v & Pv & P).
+    - intros s bs IH P. cbn [link_tr link_tree] in P. apply pth_bind in P as (v & Pv & P).
       assert (∃ c n, isv δ v c n ∧ pth δ (link_tr en lk σ m0 (sel c n bs)) p')
         as (c & n & C & Q).
       { pose proof (fun c n => sel_map (link_tr en lk σ m0) eq_refl c n bs) as E.

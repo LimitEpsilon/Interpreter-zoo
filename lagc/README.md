@@ -6,7 +6,7 @@ its shared-memory language into the language of [../state/](../state/). The proo
 They give 2 results:
 
 - The local level of LAGC in a symbolic state is a linking of a denotation, and the concretisation
-  is a second linking. The statement has no parallel composition.
+  is a second linking. A statement with parallel branches is a group of threads.
 - The 2 semantics have the same runs, also when a run is infinite.
 
 ## Build
@@ -31,8 +31,9 @@ Run `make` in this directory with Rocq 9. It also builds `../state`.
 | `Compare.v` | the theorems |
 | `Examples.v` | the results of 5 programs on the 2 sides, and an infinite run |
 | `Symbolic.v` | the local level in a symbolic state, and its concretisation |
+| `LocalRun.v` | the schedule of a run of the local level |
 | `Link.v` | the theorem that the local level is a linking |
-| `LinkExamples.v` | the paths of 1 program in a symbolic state on the 2 sides |
+| `LinkExamples.v` | the paths of 2 statements in a symbolic state on the 2 sides |
 | `Features.v` | a test for features that the theorems exclude |
 
 [glossary.md](glossary.md) gives the terms.
@@ -75,15 +76,24 @@ path condition. The concretisation gives numbers to the symbolic variables.
 
 - `slocal_conc`, `conc_slocal`: the traces in a concrete state are the concretisations of the
   symbolic traces with a true path condition.
-- `srun_total`: for each concretisation, a run in a list of symbolic states has a true path
-  condition.
-- `local_link`: link the denotation of a statement with a list of symbolic states. Then link the
-  result with the values of the symbolic variables. The outcome shows the last state and the calls
-  of the symbolic run with a true path condition.
+- `slocal_total`: for each concretisation, each active part has a step with a true path condition.
+- `local_link`: a symbolic run of a statement has a schedule for the group of threads of this
+  statement. Run the group with this schedule in the symbolic states. Then link the result with the
+  values of the symbolic variables. When the path condition is true, the result is 1 group. It shows
+  the last state, the calls and the number of active parts of the rest.
 
-The denotation does not depend on the states. So 1 denotation gives the steps of the statement and
-of all its rests, and the code in a marker is not necessary. The statement has no parallel
-composition, because the 2 branches are 2 threads.
+The schedule does not depend on the values of the symbolic variables. The denotation does not depend
+on the states. So 1 denotation gives the steps of the statement and of all its rests, and the code
+in a marker is not necessary.
+
+The proof has 3 parts:
+
+- `local_codes`: the interpreter does the steps of the symbolic run with this schedule.
+- `group_closed` in `../state/Group.v`: linking into the run of a group agrees with the interpreter.
+- `sim_shows`: the last group of the interpreter shows the state and the calls of the symbolic run.
+
+The second part is a theorem about each group of threads. So `local_link` is an instance of it, and
+the proof has no special argument for symbolic states.
 
 ### The runs
 
@@ -106,7 +116,11 @@ infinite runs. A configuration agrees with a state when 2 facts are true:
 
 - The theorems are about 2 languages. They do not show that the shadow semantics is more general
   than the framework of LAGC.
-- `local_link` is for a statement without a parallel composition.
+- `local_link` is about the steps of 1 statement. The start of a method is a step of the global
+  level, and only `lagc_den` and `den_lagc` have it.
+- `local_link` gives a schedule for each symbolic run. It has no converse.
+- A turn runs before the second linking when its end is known. `local_link` does not say that each
+  turn has this property. `LinkExamples.v` computes it for 2 statements.
 - `local_link` compares the 2 sides after the second linking. Before it, LAGC has a condition on
   arithmetic terms, and the denotation has a match on a constructor.
 - The theorems compare the states at the markers. The trace also has the states inside an atomic

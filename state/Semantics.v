@@ -155,15 +155,20 @@ Section link.
     end.
 
   (** Link into a trace. A guard stays only when the linked value is still a
-      demand that can fail. *)
-  Fixpoint link_tr (t : trace (vl * st)) : trace (vl * st) :=
+      demand that can fail. The function [lf] links into a leaf. *)
+  Fixpoint link_tree {A B} (lf : A → trace B) (t : trace A) : trace B :=
     match t with
     | Bot => Bot
-    | Ret (v, m) => let* v' := link_vl v in let* m' := link_st m in Ret (v', m')
-    | Guard u t => let* u' := link_vl u in demand u' (link_tr t)
+    | Ret a => lf a
+    | Guard u t => let* u' := link_vl u in demand u' (link_tree lf t)
     | Match s bs =>
-      let* v := link_shdw s in branch v (map (fun b => (fst b, link_tr (snd b))) bs)
+      let* v := link_shdw s in branch v (map (fun b => (fst b, link_tree lf (snd b))) bs)
     end.
+
+  (** Link into a value with a state, and into a trace with these leaves. *)
+  Definition link_out (p : vl * st) : trace (vl * st) :=
+    let (v, m) := p in let* v' := link_vl v in let* m' := link_st m in Ret (v', m').
+  Definition link_tr : trace (vl * st) → trace (vl * st) := link_tree link_out.
 End link.
 
 (** Link into the body [b], and link into the value [v]. A call and a recursive

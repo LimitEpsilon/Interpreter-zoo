@@ -290,35 +290,36 @@ Section link.
   Qed.
 
   (** When a linked trace has a result, the trace has a result for the observer
-      [below]. *)
-  Lemma wp_below : (∀ t, wp O (fun _ => True) (link_tr (linkb n) (linkv n) σ m t) →
-    wp below (fun _ => True) t) ∧
-    (∀ bs c k, wp O (fun _ => True) (link_tr (linkb n) (linkv n) σ m (sel c k bs)) →
-      wp below (fun _ => True) (sel c k bs)).
+      [below]. The function [lf] links into a leaf. *)
+  Lemma wp_below_tree {A B} (lf : A → trace B) (Q : B → Prop) :
+    (∀ t, wp O Q (link_tree (linkb n) (linkv n) σ m lf t) →
+      wp below (fun a => wp O Q (lf a)) t) ∧
+    (∀ bs c k, wp O Q (link_tree (linkb n) (linkv n) σ m lf (sel c k bs)) →
+      wp below (fun a => wp O Q (lf a)) (sel c k bs)).
   Proof.
     apply tree_mutind; simpl; auto.
     - intros u t IHt H. rewrite wp_bind in H.
       assert (wp O (fun v => ((isopen v = true → Og O v) ∧
-        wp O (fun _ => True) (link_tr (linkb n) (linkv n) σ m t)) ∨
+        wp O Q (link_tree (linkb n) (linkv n) σ m lf t)) ∨
         (isopen v = true ∧ Sg O v)) (LV u)) as H'.
       { eapply wp_imp; [|exact H]. cbv beta. intros v Hv%wp_demand. tauto. }
       apply wp_or in H' as [H'|H']; [right|left; exact H']. split.
       + eapply wp_imp; [|exact H']. cbv beta. tauto.
       + apply wp_leaf in H' as (v & _ & Hv). auto.
     - intros s bs IHb H. rewrite wp_bind in H.
-      change (wp below (fun _ => True) (Match s bs)). apply wp_match.
+      change (wp below (fun a => wp O Q (lf a)) (Match s bs)). apply wp_match.
       assert (wp O (fun v => (∃ p : cstr * nat, shape (fst p) (snd p) v ∧
-        wp O (fun _ => True) (link_tr (linkb n) (linkv n) σ m (sel (fst p) (snd p) bs))) ∨
+        wp O Q (link_tree (linkb n) (linkv n) σ m lf (sel (fst p) (snd p) bs))) ∨
         ∃ s', v = vl_sh s' ∧ Sm O s') (LS s)) as H'.
       { eapply wp_imp; [|exact H]. cbv beta. intros v Hv.
       destruct v as [?|s0|? ? ?|c vs|?]; simpl branch in Hv; simpl in Hv;
         try contradiction.
-        - change (wp O (fun _ => True)
-            (Match s0 (map (fun b => (fst b, link_tr (linkb n) (linkv n) σ m (snd b)))
-            bs))) in Hv. apply wp_match in Hv as [Hv|(c & k & M & Hv)]; [right; eauto|].
-          rewrite (sel_brs (link_tr (linkb n) (linkv n) σ m)) in Hv by auto.
+        - change (wp O Q (Match s0
+            (map (fun b => (fst b, link_tree (linkb n) (linkv n) σ m lf (snd b))) bs)))
+            in Hv. apply wp_match in Hv as [Hv|(c & k & M & Hv)]; [right; eauto|].
+          rewrite (sel_brs (link_tree (linkb n) (linkv n) σ m lf)) in Hv by auto.
           left. exists (c, k). auto.
-        - rewrite (sel_brs (link_tr (linkb n) (linkv n) σ m)) in Hv by auto.
+        - rewrite (sel_brs (link_tree (linkb n) (linkv n) σ m lf)) in Hv by auto.
           left. exists (c, vlen vs). simpl. auto. }
       apply wp_or in H' as [H'|H']; [right|left; exact H'].
       apply wp_choose in H' as ([c k] & H'). simpl in H'. exists c, k. split.
@@ -326,6 +327,9 @@ Section link.
       + apply wp_leaf in H' as (v & _ & Hv). auto.
     - intros c' n' t bs IH1 IH2 c k. destruct (_ && _); auto.
   Qed.
+  Lemma wp_below t : wp O (fun _ => True) (link_tr (linkb n) (linkv n) σ m t) →
+    wp below (fun _ => True) t.
+  Proof. intros H. exact (wp_true _ _ _ (proj1 (wp_below_tree _ _) t H)). Qed.
   Let Wσ : wf_nv anyl 0 σ. Proof. apply (Re_wf J W HW _ _ Hσ). Qed.
   Let Wm : wf_st anyl 0 m. Proof. apply (Rm_wf J W HW _ _ Hm). Qed.
 

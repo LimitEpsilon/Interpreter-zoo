@@ -21,7 +21,8 @@
     - The translated run has more pauses than the original run. The schedule can give the
       next turn to the same thread. So such a pause does not change the result.
     - Between 2 turns of a thread, a different thread can add cells and can fill its own
-      cells. It cannot fill the cells of the first thread. The relation [move] says this. *)
+      cells. It cannot fill the cells of the first thread. The relation [move] says
+      this. *)
 From Stdlib Require Import Utf8 String Bool Arith List Lia.
 From State Require Import Syntax Domain Semantics Reference Names Interp Resume Schedule.
 From State Require Import Preempt PreemptRel.

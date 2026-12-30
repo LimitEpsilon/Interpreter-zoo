@@ -81,6 +81,18 @@ has no last turn. Its **prefix** with `n` turns is a schedule (`turns`).
 **chain of a schedule**: the states and the threads after each prefix of an infinite schedule
 (`chain_of`).
 
+**group**: a state with a list of threads (`config`). It is a part of a program, and it can have
+unknown parts.
+
+**move**: 1 step of a group (`move`). It is a turn of a thread of the group, or a write by a thread
+outside the group.
+
+**known end**: a turn has a known end when its trace gets to a leaf, or to a yield in a state with a
+known start (`pause`, `known`). The end is not known at the call of an unknown function.
+
+**residual**: the moves that remain after a run, with the group before these moves (`residual`).
+When no move remains, the run did all moves.
+
 **script**: the states at the start of the turns of 1 thread, as 1 state (`script`).
 
 **preemption**: a switch to a different thread immediately before a read or a write (`preempt`).

@@ -216,7 +216,8 @@ Section link.
       (fun bs => ∀ c n, dmd δ (link_tr en lk σ m0 (sel c n bs)) u → G (sel c n bs))).
     - intros [].
     - intros [v m] D. right. exists (v, m). split; [reflexivity|exact D].
-    - intros w t IH D. cbn [link_tr] in D. apply dmd_bind in D as [D|(v & P & D)].
+    - intros w t IH D. cbn [link_tr link_tree] in D.
+      apply dmd_bind in D as [D|(v & P & D)].
       + left. exists w. split; [apply dmd_guard; auto|]. now apply Bl.
       + apply dmd_demand in D as [[O ->]|D].
         * left. exists w. split; [apply dmd_guard; auto|]. eapply Bi; [exact P|].
@@ -224,7 +225,8 @@ Section link.
         * destruct (IH D) as [(w1 & D1 & D2)|(p & P1 & D2)].
           -- left. exists w1. split; auto. apply dmd_guard. auto.
           -- right. exists p. split; auto. now apply pth_guard.
-    - intros s bs IH D. cbn [link_tr] in D. apply dmd_bind in D as [D|(v & P & D)].
+    - intros s bs IH D. cbn [link_tr link_tree] in D.
+      apply dmd_bind in D as [D|(v & P & D)].
       + left. exists (vl_sh s). split; [apply dmd_match; auto|]. now apply Bl.
       + assert ((u = v ∧ ∃ s, v = vl_sh s) ∨ ∃ c n, isv δ v c n ∧
           dmd δ (link_tr en lk σ m0 (sel c n bs)) u) as [[-> (s' & ->)]|(c & n & C & D1)].

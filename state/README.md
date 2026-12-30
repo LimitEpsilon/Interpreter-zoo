@@ -97,6 +97,20 @@ thread up to its next yield. It runs the thread again from its start, with the s
 turns as a script. The semantics has 1 result for each input, so the thread gets to the same
 yields.
 
+### Groups of threads
+
+A group is a state with a list of threads (`config`). The state and the threads can have unknown
+parts, so a group is a part of a program. A move of a group is 1 of these 2 steps (`move`):
+
+- `mv_go i` is a turn of the thread `i`.
+- `mv_put a v` is a write by a thread outside the group.
+
+`run` in `Exec.v` runs a list of moves. It has the principle of linking. A turn runs when its end is
+known. The call of an unknown function can stop inside this function, so the end of this turn is not
+known. Then `run` gives a residual, that is the moves that remain and the group before them.
+`link_run` in `Group.v` links an environment and a state into a residual, and then the run
+continues.
+
 ### Preemption
 
 `preempt e` in `Preempt.v` puts a yield immediately before each read and each write of a cell. So
@@ -180,6 +194,26 @@ hold:
 2 values that have only constructors are alike only when they are equal (`alike_data`). The converse
 of the theorem is false, because `preempt e` can stop at more points (`preempt_race`).
 
+The fifth theorem is about a group of threads with unknowns. Linking into the run of a group gives
+the same result as linking into the group and then the run.
+
+```coq
+Theorem group_commutes J K σ m ρ μ : Re J None σ ρ → Rm J None m μ →
+  ∀ π π' c d, Rr K (Some (ρ, μ)) (π, c) (π', d) → ∀ x,
+  (∃ n c', link_run n σ m (run n π c) = Ret ([], c') ∧ see c' = Some x) ↔
+  (∃ n c', link_run n σ m (Ret (π, c)) = Ret ([], c') ∧ see c' = Some x).
+```
+
+`Rr` says that the moves and the group stand for moves and a group of the interpreter. The theorem
+has no condition on the code, so an unknown function can start threads and can yield. 2 more general
+facts give it:
+
+- `group_link`: linking into the run has the outcome of the interpreter in each world, and no other
+  outcome. So the result of the linking can have unknowns.
+- `group_closed`: when the linking leaves no unknown, the result is 1 leaf and no move remains.
+
+`schedule_adequate` is the case of a group without unknowns.
+
 The other theorems use a relation "stands for" between a value with unknowns and a value of the
 interpreter. The relation depends on a world, that is an environment and a state for `Init`.
 
@@ -220,6 +254,10 @@ of the same statement, and it needs no separate proof about traces.
 - **Preemption.** `preempt_adequate` is about a finite schedule that has a result for `e`. When `e`
   fails for a schedule, the theorem says nothing about `preempt e`. `preempt e` can also fail for a
   schedule that stops `e` between 2 memory operations.
+- **A turn that waits.** A group with a call of an unknown function does not run past this call. The
+  residual keeps this turn and all later moves. The domain names the value and the state of a call
+  that is done. It has no name for the state of a call that stops. The theorems do not need this
+  name, but an analysis of a group before the linking needs it.
 - **Failure.** A run that fails and a run that needs more fuel have the same result, that is no
   result. So a turn that has no end also has no result, and the chain ends before this turn.
 
@@ -235,6 +273,7 @@ of the same statement, and it needs no separate proof about traces.
 - a copy of a cell between 2 writes of another thread,
 - a call of an unknown function that starts a thread and yields,
 - a parallel composition that waits for its 2 results,
+- a group of 2 threads with an unknown function, before and after the linking of 2 functions,
 - the translation of a race, of an atomic function, and of bindings that yield too early.
 
 A program outside this directory ran random programs with random schedules. It compared 3 runs
@@ -267,8 +306,9 @@ length of 5 to 14 turns. No run failed. 3 of these programs fail without the tra
 | `Adequacy.v` | the theorems for 1 thread |
 | `Alias.v` | 2 facts about aliases for an analysis |
 | `Resume.v` | the interpreter for a program with threads |
-| `Exec.v` | the run of a program with threads in the semantics |
-| `Schedule.v` | the theorem for a program with threads |
+| `Exec.v` | the run of a group of threads in the semantics |
+| `Schedule.v` | the theorem for the run of a group, and for a program with threads |
+| `Group.v` | linking commutes with the run of a group |
 | `Chain.v` | the theorem for an infinite schedule |
 | `Preempt.v` | the translation that lets a thread stop before each memory operation |
 | `PreemptRel.v` | the relation between the values of a term and of its translation |

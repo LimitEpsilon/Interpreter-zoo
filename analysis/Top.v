@@ -968,7 +968,8 @@ Proof.
       as (_ & _ & A & _ & _ & _ & B). auto. }
   apply (co_tree_rule _ _ _ _ (fun b t t' => co_nv (nr b) R σ0 σ0' →
     co_st (nr b) R m0 m0' → co_tr no_rank R (co_outs no_rank R) b
-      (link_tr en lk σ0 m0 t) (link_tr en' lk' σ0' m0' t'))); cbn [link_tr].
+      (link_tr en lk σ0 m0 t) (link_tr en' lk' σ0' m0' t')));
+    cbn [link_tr link_tree link_out].
   - constructor.
   - intros b [v m] [v' m'] [H1 H2] Hσ Hm. simpl in H1, H2.
     destruct (link_all _ _ _ _ Hen Hlk R R0 _ _ _ _ b Hσ Hm)

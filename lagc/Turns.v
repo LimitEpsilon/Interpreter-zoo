@@ -15,14 +15,18 @@
     - [gnext i l c c' g]: these numbers after the step [l] of the thread [i] from [c] to
       [c'].
     - [matches g l i]: the step [l] is a turn of the thread [i].
+    - [unstarted μ p]: the state [μ] has a thread for the call [p], and this thread did
+      not run.
     - [sim θ c g μ cds]: the relation between a configuration and a state of the
       interpreter.
 
     ** Main results
 
     - [turn_ok]: the interpreter does each turn that ends, with sufficient fuel.
-    - [sim_step]: each step with a thread is possible. It is a turn of this thread, and
-      the relation stays true.
+    - [sim_run]: the step of an active part is possible. It is a turn of its thread, and
+      the relation stays true. This needs no condition on the methods.
+    - [sim_start]: the same for the start of a method.
+    - [sim_step]: these 2 results together.
 
     ** Notes
 
@@ -254,7 +258,28 @@ Proof.
   destruct (Nat.eqb_spec k i) as [->|N]; [exfalso; auto|]. f_equal. auto.
 Qed.
 Section sim.
-  Context (M : table) (vM : rvl) (G : list var) (θ0 : names) (HM : good_table M vM G θ0).
+  Context (M : table) (vM : rvl) (θ0 : names).
+
+  (** The thread for a call without a start. The state has its function. *)
+  Definition unstarted (μ : rst) (p : (mname * nat) * (nat * cd)) : Prop :=
+    pend M vM (fst p) (snd (snd p)) ∧
+    nth_error (forks μ) (fst (snd p)) = Some (clo (snd (snd p))).
+  Lemma unstarted_ext μ μ' L C : forks μ' = forks μ ++ L → Forall (unstarted μ) C →
+    Forall (unstarted μ') C.
+  Proof.
+    intros E. apply Forall_impl. intros p [H1 H2]. split; [exact H1|]. rewrite E.
+    rewrite nth_error_app1; [exact H2|]. apply nth_error_Some. congruence.
+  Qed.
+  Lemma unstarted_new μ l L2 Lc : Forall2 (pend M vM) l Lc →
+    ∀ F, forks μ = F ++ map clo (Lc ++ L2) →
+      Forall (unstarted μ) (combine l (from (len F) Lc)).
+  Proof.
+    induction 1 as [|p c l Lc H _ IH]; intros F E; simpl; [constructor|]. constructor.
+    - split; [exact H|]. simpl. rewrite E, nth_error_app2, Nat.sub_diag by lia.
+      reflexivity.
+    - specialize (IH (F ++ [clo c])). rewrite length_app, Nat.add_comm in IH. apply IH.
+      rewrite <- app_assoc. exact E.
+  Qed.
 
   (** The configuration [c] agrees with the state [μ]. The threads that can run are the
       active parts of the pool and the calls without a start. *)
@@ -263,12 +288,181 @@ Section sim.
     si_ex : ∃ I J C,
       agree θ (cur (fst c)) μ ∧ RQ M vM θ (cells μ) (snd c) I J ∧ NoDup J ∧
       (∀ j x, In j J → θ x ≠ Some j) ∧ (∀ x a, θ0 x = Some a → θ x = Some a) ∧
-      Forall (fun p => pend M vM (fst p) (snd (snd p))) C ∧
+      Forall (unstarted μ) C ∧
       exact cds (I ++ map snd C) ∧
       gi g = map fst I ∧ gc g = map (fun p => (fst p, fst (snd p))) C ∧
       ∀ p, number p (calls (fst c)) = number p (acts (fst c)) + number p (map fst C);
     si_cl : clean μ; si_gn : gn g = len cds; si_len : len cds = len (forks μ) }.
 
+  (** A step of an active part is possible, and it is a turn of its thread. *)
+  Lemma sim_run θ c g μ cds j i : sim θ c g μ cds → nth_error (gi g) j = Some i →
+    ∃ c' b w μ' L, gstep M (Run j) c = Some c' ∧ nth_error cds i = Some (Some b) ∧
+      fin (fst b) (up (snd b)) μ μ' w ∧ forks μ' = forks μ ++ map clo L ∧
+      sim θ c' (gnext i (Run j) c c' g) μ' (upd cds i w ++ map Some L).
+  Proof.
+    destruct c as [sh q].
+    intros [(I & J & C & A & HQ & Nd & Dj & Hθ & HC & X & Gi & Gc & Nu) Cl Gn Ln] Ma.
+    simpl fst in *. simpl snd in *.
+    rewrite Gi, nth_error_map in Ma.
+    destruct (nth_error I j) as [[i' b]|] eqn:Ej; [|discriminate]. injection Ma as ->.
+    apply nth_error_split in Ej as (I1 & I2 & -> & <-).
+    destruct (step_Q M vM θ (cur sh) μ i b A Cl q _ _ HQ Dj Nd I1 I2 eq_refl)
+      as (τ & q' & μ1 & Lc & F1 & F2 & F3).
+    destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
+    assert (exact cds ((i, b) :: (I1 ++ I2) ++ map snd C)) as X'.
+    { eapply exact_perm; [|exact X]. rewrite <- !app_assoc.
+      apply Permutation_sym, Permutation_middle. }
+    pose proof (ef_hd _ _ _ _ _ _ _ _ F2) as Hd.
+    pose proof (ef_fk _ _ _ _ _ _ _ _ F2) as Fk.
+    pose proof (ef_ev _ _ _ _ _ _ _ _ F2) as Ev.
+    pose proof (Forall2_length Ev) as Lev.
+    exists (chop sh τ, q'), b, w, μ', (Lc ++ L).
+    split; [cbn [gstep]; rewrite F1; reflexivity|].
+    split; [apply (ex_in _ _ X'); left; auto|]. split; [exact G1|].
+    split; [rewrite G4, Fk, map_app, app_assoc; reflexivity|].
+    assert (gnext i (Run (len I1)) (sh, q) (chop sh τ, q') g =
+      {| gi := map fst (I1 ++ (self_ i w ++ ids (len (forks μ1)) L) ++ I2);
+         gc := gc g ++ combine (calls τ) (seq (len cds) (len Lc));
+         gn := len cds + len Lc + len L |}) as ->.
+    { cbn [gnext fst snd].
+    rewrite (calls_chop _ _ _ Hd), skipn_app, skipn_all, Nat.sub_diag.
+      rewrite skipn_O, app_nil_l, Lev, Gn.
+      assert (len (forks μ1) = len cds + len Lc) as Lf
+        by (rewrite Fk, length_app, length_map, Ln; reflexivity).
+      assert (match S (width q') - width q with
+        | 0 => [] | S r => i :: rev (seq (len cds + len Lc) r) end =
+        map fst (self_ i w ++ ids (len (forks μ1)) L)) as En.
+      { rewrite <- (RQ_width _ _ _ _ _ _ _ G9), <- (RQ_width _ _ _ _ _ _ _ HQ), Lf.
+        rewrite !length_app, ids_len. destruct w as [b'|].
+        - match goal with |- match ?x with _ => _ end = _ =>
+            replace x with (S (len L)) by
+              (change (len (self_ i (Some b'))) with 1; change (len ((i, b) :: I2)) with
+                (S (len I2)); lia) end.
+          rewrite map_app, ids_fst. reflexivity.
+        - rewrite (G2 eq_refl). match goal with |- match ?x with _ => _ end = _ =>
+            replace x with 0 by
+              (change (len (self_ i None)) with 0; change (len ((i, b) :: I2)) with
+                (S (len I2)); change (len (@nil cd)) with 0; lia) end. reflexivity. }
+      rewrite En, Gi. destruct (mid_list (map fst I1) i (map fst I2)) as [X1 X2].
+      rewrite length_map in X1, X2. rewrite (map_app fst I1 ((i, b) :: I2)).
+      change (map fst ((i, b) :: I2)) with (i :: map fst I2). rewrite X1, X2.
+      f_equal; [rewrite !map_app; reflexivity|].
+      rewrite map_app, length_app, ids_fst, length_rev, length_seq.
+      destruct w as [b'|]; simpl; [lia|]. rewrite (G2 eq_refl). simpl. lia. }
+    split; [|exact G3|cbn [gn]; rewrite length_app, upd_len, length_map, length_app;
+      lia|
+      rewrite G4, Fk, !length_app, upd_len, !length_map, length_app; lia].
+    exists (I1 ++ (self_ i w ++ ids (len (forks μ1)) L) ++ I2), J',
+      (C ++ combine (calls τ) (from (len cds) Lc)).
+    cbn [fst snd].
+    split.
+    { rewrite cur_chop by exact Hd. eapply agree_eq; [apply F2|]. intros x a E.
+      apply G6; [eapply agree_lt; [apply F2|exact E]|]. intros Ha. exact (Dj _ _ Ha E).
+      }
+    split; [exact G9|]. split; [exact G7|]. split.
+    { intros j x Hj E. apply G8 in Hj as [Hj|Hj]; [exact (Dj _ _ Hj E)|].
+      apply (agree_lt _ _ _ _ _ (ef_ag _ _ _ _ _ _ _ _ F2)) in E. lia. }
+    split; [exact Hθ|]. split.
+    { assert (forks μ' = forks μ ++ map clo (Lc ++ L)) as Fk'
+        by (rewrite G4, Fk, map_app, app_assoc; reflexivity).
+      apply Forall_app. split; [eapply unstarted_ext; eauto|]. rewrite Ln.
+      eapply unstarted_new; eauto. }
+    destruct (from_calls Lc (len cds) (calls τ) Lev) as (P1 & P2 & P3).
+    split.
+    { eapply exact_perm; [|apply (exact_step _ _ _ w (Lc ++ L) _ X')].
+      rewrite map_app, P2, from_app.
+      assert (len (forks μ1) = len cds + len Lc) as ->
+        by (rewrite Fk, length_app, length_map, Ln; reflexivity).
+      apply shuffle, ids_perm. }
+    split; [reflexivity|]. split; [cbn [gc]; rewrite Gc, map_app, P3; reflexivity|].
+    intros p. rewrite (calls_chop _ _ _ Hd), (acts_chop _ _ _ Hd).
+    rewrite (ef_act _ _ _ _ _ _ _ _ F2), app_nil_r, map_app, !number_app, Nu, P1. lia.
+  Qed.
+
+  Context (G : list var) (HM : good_table M vM G θ0).
+  (** The start of a method is possible, and it is the first turn of its thread. *)
+  Lemma sim_start θ c g μ cds m v y i : sim θ c g μ cds → In ((m, v), i) (gc g) →
+    cur (fst c) y = None →
+    ∃ c' b w μ' L, gstep M (Start m v y) c = Some c' ∧ nth_error cds i = Some (Some b) ∧
+      fin (fst b) (up (snd b)) μ μ' w ∧ forks μ' = forks μ ++ map clo L ∧
+      sim (bind_name θ y (len (cells μ))) c' (gnext i (Start m v y) c c' g) μ'
+        (upd cds i w ++ map Some L).
+  Proof.
+    destruct c as [sh q].
+    intros [(I & J & C & A & HQ & Nd & Dj & Hθ & HC & X & Gi & Gc & Nu) Cl Gn Ln] Ma Fr.
+    simpl fst in *. simpl snd in *.
+    rewrite Gc in Ma. apply in_map_iff in Ma as ([p [i' b]] & E & HI). simpl in E.
+    injection E as -> ->. apply in_split in HI as (C1 & C2 & ->).
+    apply Forall_app in HC as [HC1 HC2]. inversion HC2 as [|? ? [Hp _] HC3]; subst.
+    cbn [fst snd] in Hp.
+    destruct (meth M m) as [[x s]|] eqn:Em; [|exfalso; apply Hp; exact Em].
+    destruct (start_ok M vM G θ0 HM θ (cur sh) μ i b q I J (m, v) y x s A Cl HQ Dj Nd Hθ
+      Hp
+      Fr Em) as (μ1 & Sub & A' & Fk1 & Lc1 & Dj' & w & L & J' & μ' & G1 & G2 & G3 & G4 &
+        G5 &
+      G6 & G7 & G8 & G9). cbn [fst snd] in *.
+    set (θ' := bind_name θ y (len (cells μ))) in *.
+    set (τ := [St (cur sh); InvR m v; St (cur sh); St (put (cur sh) y v)]).
+    assert (exact cds ((i, b) :: (I ++ []) ++ map snd (C1 ++ C2))) as X'.
+    { eapply exact_perm; [|exact X]. rewrite app_nil_r, !map_app. cbn [map snd].
+      rewrite app_assoc. eapply Permutation_trans; [apply Permutation_sym,
+        Permutation_middle|]. rewrite <- app_assoc. apply Permutation_refl. }
+    exists (chop sh τ, q ++ [ren (rn x y) s]), b, w, μ', L.
+    assert (number (m, v) (acts sh) < number (m, v) (calls sh)) as Lt.
+    { rewrite Nu. rewrite map_app. cbn [map fst].
+      pose proof (proj2 (number_in (m, v) _) (in_elt (m, v) (map fst C1) (map fst C2))).
+      lia. }
+    split.
+    { cbn [gstep]. rewrite Em, Fr, (proj2 (Nat.ltb_lt _ _) Lt). reflexivity. }
+    split; [apply (ex_in _ _ X'); left; auto|]. split; [exact G1|].
+    split; [rewrite G4, Fk1; reflexivity|].
+    pose proof (RQ_width _ _ _ _ _ _ _ G9) as W'.
+    pose proof (RQ_width _ _ _ _ _ _ _ HQ) as W.
+    assert (∃ b', w = Some b') as [b' ->].
+    { destruct w as [b'|]; [eauto|]. rewrite (G2 eq_refl), app_nil_r in W'. simpl in W'.
+      rewrite W, width_app in W'. simpl in W'.
+      pose proof (leaves_pos (ren (rn x y) s)). lia. }
+    assert (gnext i (Start m v y) (sh, q) (chop sh τ, q ++ [ren (rn x y) s]) g =
+      {| gi := map fst (I ++ (self_ i (Some b') ++ ids (len (forks μ1)) L) ++ []);
+         gc := map (fun p => (fst p, fst (snd p))) (C1 ++ C2);
+         gn := len cds + len L |}) as ->.
+    { cbn [gnext fst snd].
+      assert (pred (width (q ++ [ren (rn x y) s]) - width q) = len L) as ->.
+      { rewrite <- W', <- W, !length_app, ids_len.
+        change (len (self_ i (Some b'))) with 1. simpl len. lia. }
+      rewrite Gi, Gc, Gn, !map_app, ids_fst, Fk1, <- Ln, app_nil_r. f_equal.
+      cbn [map fst snd]. apply drop_mid. intros H. apply in_map_iff in H as (p & E & H).
+      apply in_map_iff in H as ([p' [k b1]] & <- & H). simpl in E. subst k.
+      pose proof (ex_nd _ _ X') as N. simpl in N. inversion N as [|? ? N1 _]; subst.
+      apply N1. rewrite app_nil_r, !map_app. apply in_or_app. right. apply in_or_app.
+      left.
+      apply in_map_iff. exists (i, b1). split; auto. apply in_map_iff.
+      exists (p', (i, b1)). auto. }
+    split; [|exact G3|cbn [gn]; rewrite length_app, upd_len, length_map; lia|
+      rewrite G4, Fk1, !length_app, upd_len, !length_map; lia].
+    exists (I ++ (self_ i (Some b') ++ ids (len (forks μ1)) L) ++ []), J', (C1 ++ C2).
+    cbn [fst snd]. split.
+    { rewrite cur_chop by reflexivity. eapply agree_eq; [exact A'|]. intros z a E.
+      apply G6; [eapply agree_lt; [exact A'|exact E]|]. intros Ha. exact (Dj' _ _ Ha E).
+      }
+    split; [exact G9|]. split; [exact G7|]. split.
+    { intros j z Hj E. apply G8 in Hj as [Hj|Hj]; [exact (Dj' _ _ Hj E)|].
+      apply (agree_lt _ _ _ _ _ A') in E. lia. }
+    split; [auto|]. split.
+    { eapply unstarted_ext; [rewrite G4, Fk1; reflexivity|]. apply Forall_app. auto. }
+    split.
+    { eapply exact_perm; [|apply (exact_step _ _ _ (Some b') L _ X')].
+      rewrite Fk1, <- Ln.
+      pose proof (shuffle (self_ i (Some b')) I [] (map snd (C1 ++ C2)) []
+        (ids (len cds) L) (from (len cds) L) (ids_perm _ _)) as Sh.
+      rewrite (app_nil_r (map snd (C1 ++ C2))) in Sh. exact Sh. }
+    split; [reflexivity|]. split; [reflexivity|].
+    intros p. rewrite (calls_chop (cur sh)), (acts_chop (cur sh)) by reflexivity.
+    change (calls τ) with (@nil (mname * nat)). change (acts τ) with [(m, v)].
+    specialize (Nu p). rewrite map_app in Nu |- *. cbn [map fst] in Nu.
+    change ((m, v) :: map fst C2) with ([(m, v)] ++ map fst C2) in Nu.
+    rewrite !number_app in *. simpl (number p []). unfold number at 2. simpl. lia.
+  Qed.
   (** A step with a thread is possible, and it is a turn of this thread. *)
   Lemma sim_step θ c g μ cds l i : sim θ c g μ cds → matches g l i →
     match l with Run _ => True | Start _ _ y => cur (fst c) y = None end →
@@ -276,153 +470,5 @@ Section sim.
       fin (fst b) (up (snd b)) μ μ' w ∧ forks μ' = forks μ ++ map clo L ∧
       sim (match l with Run _ => θ | Start _ _ y => bind_name θ y (len (cells μ)) end)
         c' (gnext i l c c' g) μ' (upd cds i w ++ map Some L).
-  Proof.
-    destruct c as [sh q].
-    intros [(I & J & C & A & HQ & Nd & Dj & Hθ & HC & X & Gi & Gc & Nu) Cl Gn Ln] Ma Fr.
-    simpl fst in *. simpl snd in *. destruct l as [j|m v y]; cbn [matches] in Ma.
-    - (* a step of a leaf *)
-      rewrite Gi, nth_error_map in Ma.
-      destruct (nth_error I j) as [[i' b]|] eqn:Ej; [|discriminate]. injection Ma as ->.
-      apply nth_error_split in Ej as (I1 & I2 & -> & <-).
-      destruct (step_Q M vM θ (cur sh) μ i b A Cl q _ _ HQ Dj Nd I1 I2 eq_refl)
-        as (τ & q' & μ1 & Lc & F1 & F2 & F3).
-      destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
-      assert (exact cds ((i, b) :: (I1 ++ I2) ++ map snd C)) as X'.
-      { eapply exact_perm; [|exact X]. rewrite <- !app_assoc.
-        apply Permutation_sym, Permutation_middle. }
-      pose proof (ef_hd _ _ _ _ _ _ _ _ F2) as Hd.
-      pose proof (ef_fk _ _ _ _ _ _ _ _ F2) as Fk.
-      pose proof (ef_ev _ _ _ _ _ _ _ _ F2) as Ev.
-      pose proof (Forall2_length Ev) as Lev.
-      exists (chop sh τ, q'), b, w, μ', (Lc ++ L).
-      split; [cbn [gstep]; rewrite F1; reflexivity|].
-      split; [apply (ex_in _ _ X'); left; auto|]. split; [exact G1|].
-      split; [rewrite G4, Fk, map_app, app_assoc; reflexivity|].
-      assert (gnext i (Run (len I1)) (sh, q) (chop sh τ, q') g =
-        {| gi := map fst (I1 ++ (self_ i w ++ ids (len (forks μ1)) L) ++ I2);
-           gc := gc g ++ combine (calls τ) (seq (len cds) (len Lc));
-           gn := len cds + len Lc + len L |}) as ->.
-      { cbn [gnext fst snd].
-      rewrite (calls_chop _ _ _ Hd), skipn_app, skipn_all, Nat.sub_diag.
-        rewrite skipn_O, app_nil_l, Lev, Gn.
-        assert (len (forks μ1) = len cds + len Lc) as Lf
-          by (rewrite Fk, length_app, length_map, Ln; reflexivity).
-        assert (match S (width q') - width q with
-          | 0 => [] | S r => i :: rev (seq (len cds + len Lc) r) end =
-          map fst (self_ i w ++ ids (len (forks μ1)) L)) as En.
-        { rewrite <- (RQ_width _ _ _ _ _ _ _ G9), <- (RQ_width _ _ _ _ _ _ _ HQ), Lf.
-          rewrite !length_app, ids_len. destruct w as [b'|].
-          - match goal with |- match ?x with _ => _ end = _ =>
-              replace x with (S (len L)) by
-                (change (len (self_ i (Some b'))) with 1; change (len ((i, b) :: I2)) with
-                  (S (len I2)); lia) end.
-            rewrite map_app, ids_fst. reflexivity.
-          - rewrite (G2 eq_refl). match goal with |- match ?x with _ => _ end = _ =>
-              replace x with 0 by
-                (change (len (self_ i None)) with 0; change (len ((i, b) :: I2)) with
-                  (S (len I2)); change (len (@nil cd)) with 0; lia) end. reflexivity. }
-        rewrite En, Gi. destruct (mid_list (map fst I1) i (map fst I2)) as [X1 X2].
-        rewrite length_map in X1, X2. rewrite (map_app fst I1 ((i, b) :: I2)).
-        change (map fst ((i, b) :: I2)) with (i :: map fst I2). rewrite X1, X2.
-        f_equal; [rewrite !map_app; reflexivity|].
-        rewrite map_app, length_app, ids_fst, length_rev, length_seq.
-        destruct w as [b'|]; simpl; [lia|]. rewrite (G2 eq_refl). simpl. lia. }
-      split; [|exact G3|cbn [gn]; rewrite length_app, upd_len, length_map, length_app;
-        lia|
-        rewrite G4, Fk, !length_app, upd_len, !length_map, length_app; lia].
-      exists (I1 ++ (self_ i w ++ ids (len (forks μ1)) L) ++ I2), J',
-        (C ++ combine (calls τ) (from (len cds) Lc)).
-      cbn [fst snd].
-      split.
-      { rewrite cur_chop by exact Hd. eapply agree_eq; [apply F2|]. intros x a E.
-        apply G6; [eapply agree_lt; [apply F2|exact E]|]. intros Ha. exact (Dj _ _ Ha E).
-        }
-      split; [exact G9|]. split; [exact G7|]. split.
-      { intros j x Hj E. apply G8 in Hj as [Hj|Hj]; [exact (Dj _ _ Hj E)|].
-        apply (agree_lt _ _ _ _ _ (ef_ag _ _ _ _ _ _ _ _ F2)) in E. lia. }
-      split; [exact Hθ|]. split.
-      { apply Forall_app. split; [exact HC|]. clear -Ev. revert Ev. generalize (len cds).
-        generalize (calls τ) as l. unfold from. induction Lc as [|a Lc IH]; intros l n Ev;
-          inversion Ev; subst; simpl; constructor; auto. }
-      destruct (from_calls Lc (len cds) (calls τ) Lev) as (P1 & P2 & P3).
-      split.
-      { eapply exact_perm; [|apply (exact_step _ _ _ w (Lc ++ L) _ X')].
-        rewrite map_app, P2, from_app.
-        assert (len (forks μ1) = len cds + len Lc) as ->
-          by (rewrite Fk, length_app, length_map, Ln; reflexivity).
-        apply shuffle, ids_perm. }
-      split; [reflexivity|]. split; [cbn [gc]; rewrite Gc, map_app, P3; reflexivity|].
-      intros p. rewrite (calls_chop _ _ _ Hd), (acts_chop _ _ _ Hd).
-      rewrite (ef_act _ _ _ _ _ _ _ _ F2), app_nil_r, map_app, !number_app, Nu, P1. lia.
-    - (* the start of a method *)
-      rewrite Gc in Ma. apply in_map_iff in Ma as ([p [i' b]] & E & HI). simpl in E.
-      injection E as -> ->. apply in_split in HI as (C1 & C2 & ->).
-      apply Forall_app in HC as [HC1 HC2]. inversion HC2 as [|? ? Hp HC3]; subst.
-      cbn [fst snd] in Hp.
-      destruct (meth M m) as [[x s]|] eqn:Em; [|exfalso; apply Hp; exact Em].
-      destruct (start_ok M vM G θ0 HM θ (cur sh) μ i b q I J (m, v) y x s A Cl HQ Dj Nd Hθ
-        Hp
-        Fr Em) as (μ1 & Sub & A' & Fk1 & Lc1 & Dj' & w & L & J' & μ' & G1 & G2 & G3 & G4 &
-          G5 &
-        G6 & G7 & G8 & G9). cbn [fst snd] in *.
-      set (θ' := bind_name θ y (len (cells μ))) in *.
-      set (τ := [St (cur sh); InvR m v; St (cur sh); St (put (cur sh) y v)]).
-      assert (exact cds ((i, b) :: (I ++ []) ++ map snd (C1 ++ C2))) as X'.
-      { eapply exact_perm; [|exact X]. rewrite app_nil_r, !map_app. cbn [map snd].
-        rewrite app_assoc. eapply Permutation_trans; [apply Permutation_sym,
-          Permutation_middle|]. rewrite <- app_assoc. apply Permutation_refl. }
-      exists (chop sh τ, q ++ [ren (rn x y) s]), b, w, μ', L.
-      assert (number (m, v) (acts sh) < number (m, v) (calls sh)) as Lt.
-      { rewrite Nu. rewrite map_app. cbn [map fst].
-        pose proof (proj2 (number_in (m, v) _) (in_elt (m, v) (map fst C1) (map fst C2))).
-        lia. }
-      split.
-      { cbn [gstep]. rewrite Em, Fr, (proj2 (Nat.ltb_lt _ _) Lt). reflexivity. }
-      split; [apply (ex_in _ _ X'); left; auto|]. split; [exact G1|].
-      split; [rewrite G4, Fk1; reflexivity|].
-      pose proof (RQ_width _ _ _ _ _ _ _ G9) as W'.
-      pose proof (RQ_width _ _ _ _ _ _ _ HQ) as W.
-      assert (∃ b', w = Some b') as [b' ->].
-      { destruct w as [b'|]; [eauto|]. rewrite (G2 eq_refl), app_nil_r in W'. simpl in W'.
-        rewrite W, width_app in W'. simpl in W'.
-        pose proof (leaves_pos (ren (rn x y) s)). lia. }
-      assert (gnext i (Start m v y) (sh, q) (chop sh τ, q ++ [ren (rn x y) s]) g =
-        {| gi := map fst (I ++ (self_ i (Some b') ++ ids (len (forks μ1)) L) ++ []);
-           gc := map (fun p => (fst p, fst (snd p))) (C1 ++ C2);
-           gn := len cds + len L |}) as ->.
-      { cbn [gnext fst snd].
-        assert (pred (width (q ++ [ren (rn x y) s]) - width q) = len L) as ->.
-        { rewrite <- W', <- W, !length_app, ids_len.
-          change (len (self_ i (Some b'))) with 1. simpl len. lia. }
-        rewrite Gi, Gc, Gn, !map_app, ids_fst, Fk1, <- Ln, app_nil_r. f_equal.
-        cbn [map fst snd]. apply drop_mid. intros H. apply in_map_iff in H as (p & E & H).
-        apply in_map_iff in H as ([p' [k b1]] & <- & H). simpl in E. subst k.
-        pose proof (ex_nd _ _ X') as N. simpl in N. inversion N as [|? ? N1 _]; subst.
-        apply N1. rewrite app_nil_r, !map_app. apply in_or_app. right. apply in_or_app.
-        left.
-        apply in_map_iff. exists (i, b1). split; auto. apply in_map_iff.
-        exists (p', (i, b1)). auto. }
-      split; [|exact G3|cbn [gn]; rewrite length_app, upd_len, length_map; lia|
-        rewrite G4, Fk1, !length_app, upd_len, !length_map; lia].
-      exists (I ++ (self_ i (Some b') ++ ids (len (forks μ1)) L) ++ []), J', (C1 ++ C2).
-      cbn [fst snd]. split.
-      { rewrite cur_chop by reflexivity. eapply agree_eq; [exact A'|]. intros z a E.
-        apply G6; [eapply agree_lt; [exact A'|exact E]|]. intros Ha. exact (Dj' _ _ Ha E).
-        }
-      split; [exact G9|]. split; [exact G7|]. split.
-      { intros j z Hj E. apply G8 in Hj as [Hj|Hj]; [exact (Dj' _ _ Hj E)|].
-        apply (agree_lt _ _ _ _ _ A') in E. lia. }
-      split; [auto|]. split; [apply Forall_app; auto|]. split.
-      { eapply exact_perm; [|apply (exact_step _ _ _ (Some b') L _ X')].
-        rewrite Fk1, <- Ln.
-        pose proof (shuffle (self_ i (Some b')) I [] (map snd (C1 ++ C2)) []
-          (ids (len cds) L) (from (len cds) L) (ids_perm _ _)) as Sh.
-        rewrite (app_nil_r (map snd (C1 ++ C2))) in Sh. exact Sh. }
-      split; [reflexivity|]. split; [reflexivity|].
-      intros p. rewrite (calls_chop (cur sh)), (acts_chop (cur sh)) by reflexivity.
-      change (calls τ) with (@nil (mname * nat)). change (acts τ) with [(m, v)].
-      specialize (Nu p). rewrite map_app in Nu |- *. cbn [map fst] in Nu.
-      change ((m, v) :: map fst C2) with ([(m, v)] ++ map fst C2) in Nu.
-      rewrite !number_app in *. simpl (number p []). unfold number at 2. simpl. lia.
-  Qed.
+  Proof. destruct l; intros H Ma Fr; [apply sim_run|apply sim_start]; auto. Qed.
 End sim.

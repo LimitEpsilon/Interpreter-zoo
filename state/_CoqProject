@@ -21,6 +21,7 @@ Alias.v
 Resume.v
 Exec.v
 Schedule.v
+Group.v
 Chain.v
 Preempt.v
 PreemptRel.v

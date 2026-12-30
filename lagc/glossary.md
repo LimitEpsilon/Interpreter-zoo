@@ -56,6 +56,10 @@ of the symbolic variables (`conc`, `same_tr`).
 **symbolic run**: the steps of a statement and of its rests, with 1 symbolic state for each step
 (`srun`).
 
+**group of a statement**: the group of the threads of 1 statement (`group`). The other threads of
+the program can change only the global variables of the group. So the moves are turns, and writes to
+the cells of these variables (`moves`).
+
 **represent**: a value represents an arithmetic term when it stands for the value of the term, for
 each choice of the symbolic variables (`rep`).
 

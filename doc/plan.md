@@ -66,6 +66,7 @@ of this analysis. It is not a part of the semantics.
 | Linking a closed environment and a state into the denotation gives the result of the interpreter, and no other result. | `adequacy` in `state/` | The shadow semantics loses no result. |
 | The denotation of a term has a result in a world exactly when the interpreter has a result there. | `denote_adequate` in `state/` | An analysis can be sound for each environment and each state, before linking. |
 | A program with threads has the final states of the interpreter, for each finite schedule. | `schedule_adequate` in `state/` | An analysis of 1 thread is sound for each run of the other threads. |
+| Linking into the run of a group of threads gives the same result as the run after the linking. | `group_link`, `group_commutes` in `state/` | A part of a program with threads is open code, and the claims about linking apply to it. |
 | For an infinite schedule, the program has the states of the interpreter after each number of turns. | `chain_adequate` in `state/` | An analysis is sound for a program that runs forever. |
 | A switch before each memory operation is a translation of terms. The translation keeps each result of a program. | `preempt_adequate` in `state/` | The analysis of a translated program is sound for this model of threads. |
 | 2 linkings have the same result as 1 linking. | `link_link` in `state/`, `call_a` and `call_b` in `denot/` | The order of the linkings does not change what an analysis is sound for. |
@@ -306,6 +307,11 @@ So a multirelation can be the domain of an analysis.
 - **How a thread continues.** A turn runs the thread again from its start, with 1 more state in its
   script. A script is the list of stores of a transition trace. So the semantics needs no function
   that continues a thread.
+- **A group of threads.** The run of a schedule also applies to a group with unknowns (`run`). A
+  turn runs when its end is known. The call of an unknown function can yield, so such a turn waits
+  as a residual. Linking continues the run (`Group.v`). The domain names
+  the value and the state of a call that is done, and not the state of a call that stops. The
+  theorems do not need this name, but an analysis of a group before the linking needs it.
 - **Recursive bindings.** The author decided to accept `x = f (λ_. x)` for an unknown `f`. The
   semantics needs no change for this. Linking completes the binding when `f` does not yield. When
   `f` shows `x` to other threads at a yield, the use of this copy fails.
@@ -720,8 +726,9 @@ LAGC semantics, [LL24] and the shadow semantics have 1 principle. An operation w
 operand stays as a term, and a later step interprets the terms. The 3 works keep different
 operations, and they permit different interpretations. The paper makes these claims:
 
-1. **The local level is an instance.** For a statement without a parallel composition, the local
-   level of LAGC and its concretisation are 2 linkings of 1 denotation (`local_link`).
+1. **The local level is an instance.** A statement is a group of threads with 1 denotation. The
+   local level of LAGC is a run of this group in symbolic states, and each turn is a linking. The
+   concretisation is a linking of the result (`local_link`).
 2. **Linking applies to more unknowns.** A concretisation gives concrete values to symbolic
    variables. Linking also gives functions, modules, addresses and states, and the result can stay
    open. 2 linkings agree with 1. [DHH+24] has no counterpart of this fact. Its nearest fact is
@@ -743,7 +750,14 @@ What the work gives:
 
 - The local level in a symbolic state, and the proof that the concretisation agrees with it
   (`slocal_conc`, `conc_slocal`).
-- The theorem that the local level is a linking (`local_link`).
+- The theorem that the local level is a linking (`local_link`), also for a statement with parallel
+  branches. Each symbolic run has a schedule that does not depend on the values of the symbolic
+  variables (`local_codes`).
+- The run of a group of threads in a state with unknowns, in [../state/](../state/) (`run`,
+  `link_run`). A turn runs when its end is known. A turn that calls an unknown function waits as a
+  residual, and a later linking continues the run. Linking commutes with this run for each group,
+  each schedule and each world (`group_link`, `group_commutes`). `local_link` and
+  `schedule_adequate` are instances.
 - The translation of a program (`trp`). 1 step of LAGC is 1 turn. The rest of a program is a
   function, a parallel composition has a join cell, and a call is a `fork`.
 - The theorem in 2 directions (`lagc_den`, `den_lagc`). For each sequence of choices there is 1
@@ -758,8 +772,12 @@ the block. The theorem is about the state at each continuation marker.
 
 Limits:
 
-- `local_link` is for a statement without a parallel composition. It compares the 2 sides after the
-  second linking.
+- `local_link` compares the 2 sides after the second linking.
+- `local_link` is about the steps of 1 statement. The start of a method is a step of the global
+  level, and only `lagc_den` and `den_lagc` have it.
+- `local_link` gives a schedule for each symbolic run. It has no converse.
+- `local_link` does not say that each turn runs before the second linking. The examples compute
+  this.
 - The theorems exclude a parallel composition and a guard in an atomic block, local memory, input
   and messages. `Features.v` has a test for them, and it is not a proof.
 - Futures and objects have no translation and no test.

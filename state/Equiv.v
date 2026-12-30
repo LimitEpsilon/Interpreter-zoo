@@ -450,7 +450,7 @@ Section link.
       map (fun b => (fst b, tmapR ξ (Rp ξ) (snd b)))
         (map (fun b => (fst b, link_tr en lk σ0 m0 (snd b))) bs)).
   Proof.
-    apply tree_mutind; simpl; auto.
+    unfold link_tr. apply tree_mutind; simpl; auto.
     - intros [v m] [Hv Hm']. simpl in *.
       eapply eq_bind; [apply link_rn_all; auto|apply W; auto|]. intros v' Hv'.
       cbv beta in *.

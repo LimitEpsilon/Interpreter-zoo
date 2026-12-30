@@ -9,7 +9,7 @@ This section makes 3 statements:
 \begin{enumerate}
   \item The 2 semantics have the same principle, and the work of \citet{Lesbre24} also has it (Section~\ref{sec:principle}).
   \item The local level of LAGC and its concretisation are an instance of the denotation and of linking (Theorem~\ref{thm:local}).
-        The statement has no parallel composition.
+        A statement with parallel branches is a group of threads.
   \item The shared-memory language of LAGC has a translation into the language of Section~\ref{sec:threads}.
         The 2 semantics have the same runs (Theorem~\ref{thm:lagc}).
 \end{enumerate}
@@ -26,13 +26,15 @@ Table~\ref{tab:rocq-lagc} gives the Rocq names.
     \hline
     The local level and the global level              & \rocq{local\_}, \rocq{global}, \rocq{reach}                        \\
     The 2 levels as functions                         & \rocq{lval}, \rocq{gstep}, \rocq{lrun}, \rocq{rules\_run}          \\
-    The conditions on a program                       & \rocq{okP}, \rocq{okS}, \rocq{nopar}                               \\
+    The conditions on a program                       & \rocq{okP}, \rocq{okS}                                             \\
     The local level in a symbolic state               & \rocq{sstate}, \rocq{slocal}, \rocq{conc}, \rocq{srun}             \\
-    Lemma~\ref{lem:conc} (concretisation)             & \rocq{slocal\_conc}, \rocq{conc\_slocal}, \rocq{srun\_total}       \\
+    Lemma~\ref{lem:conc} (concretisation)             & \rocq{slocal\_lval}, \rocq{slocal\_total}, \rocq{srun\_total}      \\
     The translation                                   & \rocq{tr}, \rocq{blk}, \rocq{tab}, \rocq{trp}                      \\
     Lemma~\ref{lem:turn} (1 step is 1 turn)           & \rocq{R}, \rocq{leaf\_step}, \rocq{step\_R}                        \\
     Definition~\ref{def:represent} (represent)        & \rocq{rep}, \rocq{rep\_var}, \rocq{rep\_num}, \rocq{rep\_suc}      \\
+    The group of a statement                          & \rocq{group}, \rocq{moves}                                         \\
     Theorem~\ref{thm:local} (the local level)         & \rocq{shows}, \rocq{local\_link}                                   \\
+    The steps of its proof                            & \rocq{local\_codes}, \rocq{codes\_run}, \rocq{sim\_shows}          \\
     Definition~\ref{def:agree} (agree)                & \rocq{agrees}                                                      \\
     Theorem~\ref{thm:lagc} (the runs are the same)    & \rocq{lagc\_den}, \rocq{den\_lagc}                                 \\
     The steps of its proof                            & \rocq{setup}, \rocq{start\_ok}, \rocq{sim\_step}                   \\
@@ -202,7 +204,7 @@ The concretisation $\rho(\hat\tau)$ of a trace is the concretisation of its elem
 A statement and its rests make more than 1 step.
 Other threads can run between 2 steps, so each step has its own state.
 A \emph{symbolic run} of $s_0$ in $\hat\sigma_1,\dots,\hat\sigma_j$ has the steps $\hat\sigma_i\vdash s_{i-1}\to\mathit{pc}_i\triangleright\hat\tau_i\cdot s_i$ for $1\le i\le j$.
-Its path condition is $\mathit{pc}_1\wedge\dots\wedge\mathit{pc}_j$.
+Its path condition is $\mathit{pc}_1\wedge\dots\wedge\mathit{pc}_j$, and its trace has the elements of $\hat\tau_1,\dots,\hat\tau_j$ in this order.
 
 \begin{lem}[Concretisation]\label{lem:conc}
   Let $\rho$ be a concrete state.
@@ -210,7 +212,10 @@ Its path condition is $\mathit{pc}_1\wedge\dots\wedge\mathit{pc}_j$.
     \item If $\hat\sigma\vdash s\to\mathit{pc}\triangleright\hat\tau\cdot s'$ and $\mathit{pc}$ is true in $\rho$, then $\rho(\hat\sigma)\vdash s\to\rho(\hat\tau)\cdot s'$.
     \item If $\rho(\hat\sigma)\vdash s\to\tau\cdot s'$, then $\hat\sigma\vdash s\to\mathit{pc}\triangleright\hat\tau\cdot s'$ for some $\mathit{pc}$ and $\hat\tau$.
           Also $\mathit{pc}$ is true in $\rho$, and $\rho(\hat\tau)=\tau$.
-    \item Let $s$ have the conditions and no parallel composition, and let $j\ge1$.
+          In statements 1 and 2 the 2 steps have the same active part.
+    \item Let $s$ have the conditions.
+          Then each active part of $s$ has a step in $\hat\sigma$ with a path condition that is true in $\rho$.
+    \item Let $s$ have the conditions, and let $j\ge1$.
           Then for some $i$ with $1\le i\le j$, a symbolic run of $s$ in $\hat\sigma_1,\dots,\hat\sigma_i$ has a path condition that is true in $\rho$.
           Also $i=j$, or the rest of this run is $\circ$.
   \end{enumerate}
@@ -220,13 +225,17 @@ Its path condition is $\mathit{pc}_1\wedge\dots\wedge\mathit{pc}_j$.
   \begin{proof}
     \pf\ By induction on the rules. The values agree, because $\rho(\hat\sigma(a))=\rho(\hat\sigma)(a)$ and $\rho(\hat\sigma(b))=\rho(\hat\sigma)(b)$.
   \end{proof}
-  \step{c2}{A statement with the conditions and without a parallel composition has a step in each concrete state. Its rest has the same 2 properties.}
+  \step{c2}{Let $s$ have the conditions. Each active part of $s$ has a step in each concrete state, and the rest has the conditions.}
   \begin{proof}
     \pf\ By induction on the statement. The body of an atomic statement has an end, because it has no loop and no guard.
   \end{proof}
+  \step{c3}{Statement 3 holds.}
+  \begin{proof}
+    \pf\ By \stepref{c2} in the state $\rho(\hat\sigma)$ and statement 2.
+  \end{proof}
   \qedstep
   \begin{proof}
-    \pf\ Statement 3 is by induction on $j$, with \stepref{c2} in the state $\rho(\hat\sigma_1)$ and statement 2.
+    \pf\ Statement 4 is by induction on $j$ with statement 3.
   \end{proof}
 \end{proof}
 
@@ -335,10 +344,13 @@ The relation has these conditions:
 
 The term $\mathsf{T}(s)$ is open.
 Its free variables are $k$, the module $M$ of the methods, and the global variables $x_1,\dots,x_p$.
-This section links its denotation 2 times.
-The first linking gives it symbolic states, and it corresponds to the local level.
-The second linking gives numbers to the symbolic variables, and it corresponds to the concretisation.
+When $s$ has more than 1 active part, $\mathsf{T}(s)$ starts a thread for each other active part.
+So a statement is a group of threads (Section~\ref{sec:group}).
 
+This section runs the group in symbolic states, and this run corresponds to the local level.
+Then a linking gives numbers to the symbolic variables, and it corresponds to the concretisation.
+
+\paragraph{Symbolic states.}
 Let $u$ be a locally closed value.
 Let $\rho_u$ be the environment that gives $u$ to $M$ and the number $\rho(y)$ to each symbolic variable $y$.
 
@@ -349,82 +361,101 @@ Let $\rho_u$ be the environment that gives $u$ to $M$ and the number $\rho(y)$ t
 For example, the shadow $\ReadE(\InitE,y)$ represents $y$, and a number represents itself.
 When $v$ represents $a$, the value $\Succ\:v$ represents $1+a$.
 
-These are the environment and the states of the first linking:
+\paragraph{The run of the group.}
+The environment $\sigma_\circ$ gives the address $\addr{i}$ to $x_i$, the function $\lambda\_.\unitv$ to $k$, and the shadow $\ReadE(\InitE,M)$ to $M$.
+So no statement comes after $s$, and the methods are unknown.
+Let $\hat\sigma_0,\hat\sigma_1,\dots,\hat\sigma_j$ be symbolic states, and let $i_1,\dots,i_j$ be numbers of threads.
+The moves of the group are:
 \begin{itemize}
-  \item The environment $\sigma_\circ$ gives the address $\addr{i}$ to $x_i$, the function $\lambda\_.\unitv$ to $k$, and the shadow $\ReadE(\InitE,M)$ to $M$.
-        So no statement comes after $s$, and the methods are unknown.
-  \item The state $m_i$ has $p$ cells, and the value of the cell $\addr{l}$ represents $\hat\sigma_i(x_l)$.
-  \item The state $\hat m$ is $\memnext{m_0}{(\memnext{m_1}{\cdots\memnext{}{m_j}})}$.
-        The thread starts in $m_0$, and its yield number $i$ ends in $m_i$.
+  \item The first move is $\goM{0}$. This thread has the body $\sembracket{\mathsf{T}(s)}$ and the environment $\sigma_\circ$.
+        The state has $p$ cells, and the value of the cell $\addr{l}$ represents $\hat\sigma_0(x_l)$.
+  \item Then the group has these moves for each $r$ with $1\le r\le j$:
+        a write to each cell $\addr{l}$ with a value that represents $\hat\sigma_r(x_l)$, and the turn $\goM{i_r}$.
 \end{itemize}
+So the other threads of the program can change the global variables between 2 turns.
+They cannot change the join cells, because only the group has their addresses.
+
+Let $\theta$ be these moves, and let $\kappa_\circ$ be the group before the first move.
+Let $t_n=\grpf{n}(\theta,\kappa_\circ)$ be the run of the group.
+In a symbolic state a turn is a trace, because it can have a match on a shadow.
+So $t_n$ can have many leaves.
 
 \begin{thm}[The local level]\label{thm:local}
-  Let $s$ be a statement with the conditions and without a parallel composition.
-  Let $\hat\sigma_0,\dots,\hat\sigma_j$ be symbolic states with $j\ge1$, and let $t_n=\runb{n}(\sigma_\circ,\hat m,\sembracket{\mathsf{T}(s)})$.
-  Let $s$ have a symbolic run in $\hat\sigma_1,\dots,\hat\sigma_j$ with the path condition $\mathit{pc}$, the last trace $\hat\tau$ and the rest $s'$.
+  Let $s$ be a statement with the conditions, and let $\hat\sigma_0,\dots,\hat\sigma_j$ be symbolic states with $j\ge1$.
+  Let $s$ have a symbolic run in $\hat\sigma_1,\dots,\hat\sigma_j$ with the path condition $\mathit{pc}$, the trace $\hat\tau$ and the rest $s'$.
+  Then there are threads $i_1,\dots,i_j$ with this property.
+  Let $t_n$ be the run of the group with the moves for these threads and states.
   Let $\mathit{pc}$ be true in $\rho$, and let $u$ be a locally closed value.
-  Then from some fuel, $(\lift{\rho_u},\mempty{\pi})\lk{n}t_n$ has an outcome with these properties:
+  Then from some fuel, $(\lift{\rho_u},\mempty{\pi})\lk{n}t_n$ is 1 leaf, and no move remains.
+  The group of this leaf has these properties:
   \begin{enumerate}
-    \item If $s'=\circ$, the thread is done with the value $\unitv$. If $s'\neq\circ$, the thread stops at its next yield.
+    \item The number of threads that are not done is the number of active parts of $s'$ plus the number of events of $\hat\tau$.
+          The empty rest $\circ$ has no active part.
     \item The cell of $x_l$ has the value $\rho(\hat\sigma'(x_l))$, where $\hat\sigma'$ is the last state of $\hat\tau$.
-    \item The state has 1 thread for each event $\mathsf{inv}(m,a)$ of $\hat\tau$, in the same order.
+    \item Each event $\mathsf{inv}(m,a)$ of $\hat\tau$ has its own thread.
           The thread waits, and its next turn calls the method $m$ of $M$ with the value $\rho(a)$.
   \end{enumerate}
 \end{thm}
 \begin{proof}
   \step{h0}{\pflet{$s_0,\dots,s_j$ be the statements of the symbolic run, with $s_0=s$ and $s_j=s'$.
-      Let $\hat\tau_i$ be the trace of its step $i$.
-      Let $\rho_\circ$ be the environment that gives $\addr{i}$ to $x_i$, the function $\lambda\_.\unitv$ to $k$, and $u$ to $M$.
-      Let $\mu_i$ be the state of the interpreter with the value $\rho(\hat\sigma_i(x_l))$ in the cell $\addr{l}$.}}
-  \step{h1}{$\rho(\hat\sigma_i)\vdash s_{i-1}\to\rho(\hat\tau_i)\cdot s_i$ for $1\le i\le j$.}
+      Let $\hat\tau_r$ be the trace of its step $r$.
+      Let $\rho_\circ$ be the environment that gives $\addr{i}$ to $x_i$, the function $\lambda\_.\unitv$ to $k$, and $u$ to $M$.}}
+  \step{h1}{$\rho(\hat\sigma_r)\vdash s_{r-1}\to\rho(\hat\tau_r)\cdot s_r$ for $1\le r\le j$, with the active part of the symbolic step $r$.}
   \begin{proof}
-    \pf\ By statement 1 of Lemma~\ref{lem:conc}, because each $\mathit{pc}_i$ is true in $\rho$.
+    \pf\ By statement 1 of Lemma~\ref{lem:conc}, because each $\mathit{pc}_r$ is true in $\rho$.
   \end{proof}
-  \step{h2}{Run $\mathsf{T}(s)$ with pauses from $\rho_\circ$ and $\mu_0$, and continue its pauses with $\mu_1,\dots,\mu_j$.
-    The last part of this run has the 3 properties.}
+  \step{h2}{There are threads $i_1,\dots,i_j$ that do not depend on $\rho$ and $u$, with this property.
+    Let the interpreter with pauses run the group from $\rho_\circ$ with the values $\rho(\hat\sigma_r(x_l))$ in the cells.
+    After turn $r$, the pool $s_r$ and the threads are related, as in Lemma~\ref{lem:turn}.}
   \begin{proof}
-    \step{h21}{The run from $\mu_0$ pauses at the first yield of $\mathsf{T}(s)$. Then the code of the thread is $\mathsf{R}$ of the active part of $s$.}
+    \step{h21}{After the first turn, the pool $s_0$ and the threads are related.}
     \begin{proof}
-      \pf\ By the definition of $\mathsf{T}$. The statement has 1 active part, because it has no parallel composition.
+      \pf\ The term $\mathsf{T}(s)$ starts a thread for each active part except the first. Thread 0 keeps the first active part and stops at a yield.
     \end{proof}
-    \step{h22}{The part of the run from $\mu_i$ does the step of \stepref{h1} for $i$.
-      It pauses when $s_i\neq\circ$, and it is done with $\unitv$ when $s_i=\circ$.}
+    \step{h22}{Other values in the cells of the global variables keep the relation.}
     \begin{proof}
-      \pf\ By induction on $i$ with Lemma~\ref{lem:turn}. The rest $s_i$ also has 1 active part, so the same thread has it.
-      When $s_i=\circ$, the function $k$ gives $\unitv$.
+      \pf\ The codes of the threads do not change. Each join cell is different from the cells of the global variables.
+    \end{proof}
+    \step{h23}{The turn of the thread of the active part of step $r$ does this step.}
+    \begin{proof}
+      \pf\ By \stepref{h1}, \stepref{h22} and Lemma~\ref{lem:turn}.
+    \end{proof}
+    \step{h24}{The number of this thread does not depend on $\rho$ and $u$.}
+    \begin{proof}
+      \pf\ A turn gives numbers to the threads that it starts.
+      These numbers depend only on the number of events of $\hat\tau_r$ and on the active parts of $s_{r-1}$ and $s_r$.
     \end{proof}
     \qedstep
     \begin{proof}
-      \pf\ By \stepref{h22} for $i=j$. The step gives the values of the cells and a thread for each call.
+      \pf\ By induction on $r$ with \stepref{h21}, \stepref{h23} and \stepref{h24}.
     \end{proof}
   \end{proof}
-  \step{h3}{For some $N$, $\evalf{N}(\mathsf{T}(s),\rho_\circ,\scriptf((\mu_0,\dots,\mu_{j-1}),\mu_j))$ is the outcome of the run of \stepref{h2}.}
+  \step{h3}{In the world $(\rho_u,\mempty{\pi})$, the residual $(\theta,\kappa_\circ)$ stands for the moves and the group of the interpreter in \stepref{h2}.}
   \begin{proof}
-    \pf\ By Lemma~\ref{lem:feed}.
+    \pf\ By Definition~\ref{def:represent} for the cells and for the writes, and by the rules of ``stands for'' for $\sigma_\circ$.
   \end{proof}
-  \step{h4}{$\sigma_\circ\stands{(\rho_u,\mempty{\pi})}\rho_\circ$ and $\hat m\stands{(\rho_u,\mempty{\pi})}\scriptf((\mu_0,\dots,\mu_{j-1}),\mu_j)$.}
+  \step{h4}{From some fuel, $(\lift{\rho_u},\mempty{\pi})\lk{n}t_n$ is 1 leaf $(\varnothing,\kappa)$, and $\kappa$ stands for the last group of \stepref{h2}.}
   \begin{proof}
-    \pf\ The shadow $\ReadE(\InitE,M)$ stands for $\rho_u(M)=u$.
-    The value of each cell of $m_i$ represents $\hat\sigma_i(x_l)$, so it stands for $\rho(\hat\sigma_i(x_l))$.
-    The states follow by the rule for $\memnext{m}{m_1}$.
+    \pf\ By \stepref{h3} and statement 3 of Theorem~\ref{thm:group}.
   \end{proof}
   \qedstep
   \begin{proof}
-    \pf\ By \stepref{h3}, \stepref{h4} and Theorem~\ref{thm:outcome} for 2 linkings in the empty world.
-    The environment $\lift{\rho_u}$ stands for $\rho_u$ in this world.
+    \pf\ By \stepref{h4} and the relation of \stepref{h2} for $r=j$.
+    A thread that is not done has an active part of $s'$ or a call.
   \end{proof}
 \end{proof}
 
-The trace $t_n$ does not depend on $\rho$.
-By statement 3 of Lemma~\ref{lem:conc}, each $\rho$ has a symbolic run with a true path condition.
-So $t_n$ has the results of the local level for each value of the symbolic variables.
+The threads $i_1,\dots,i_j$ and the trace $t_n$ do not depend on $\rho$.
+For a statement with 1 active part in each rest, each $i_r$ is 0.
+By statement 3 of Lemma~\ref{lem:conc}, each active part has a step for each $\rho$.
+So the runs of the group have the results of the local level for each value of the symbolic variables.
 
-Also the denotation $\sembracket{\mathsf{T}(s)}$ does not depend on the symbolic states.
+Also the denotation $\sembracket{\mathsf{T}(s)}$ does not depend on the symbolic states and does not depend on the schedule.
 So 1 denotation gives the local level for $s$ and for each of its rests.
 The local level of LAGC runs up to 1 marker, and the marker holds the source code of the rest.
 Here this code is not necessary, because the denotation continues in the state of the next yield.
 
-The theorem compares the 2 sides after the second linking.
+The theorem compares the 2 sides after the linking of the symbolic variables.
 Before it, the 2 sides have different forms:
 \begin{itemize}
   \item A path condition is a condition on arithmetic terms. The trace $t_n$ has a match on the constructor of a shadow.
@@ -521,16 +552,31 @@ The local level of LAGC gives 2 traces, 1 for each path condition:
   1\le b       & \:\triangleright\:\langle[x\mapsto a,y\mapsto b],\:[x\mapsto b,y\mapsto b],\:[x\mapsto b,y\mapsto 1+b]\rangle\cdot\circ \\
   \neg(1\le b) & \:\triangleright\:\langle[x\mapsto a,y\mapsto b],\:[x\mapsto b,y\mapsto b]\rangle\cdot\circ
 \end{align*}
-Let $m$ be the state with the 2 cells $\addr{0}$ and $\addr{1}$ and the shadows of $a$ and $b$.
-Let $v=\ReadE(\InitE,b)$.
-Rocq computes the first linking at the fuel 10.
-Its trace has 1 match on $v$, and each path ends with the value $\unitv$:
+Let the cells have the shadows of $a$ and $b$, and let $v=\ReadE(\InitE,b)$.
+Rocq computes the run of the group with 1 turn of thread 0, at the fuel 10.
+Its trace has 1 match on $v$ and 2 leaves. No move and no thread remains:
 \begin{alignat*}{2}
-  v & =\Succ\:\_ &  & \qquad\memput{\memput{m}{\addr{0}}{v}}{\addr{1}}{\Succ\:v} \\
-  v & =\Zero     &  & \qquad\memput{m}{\addr{0}}{v}
+  v & =\Succ\:\_ &  & \qquad(x,y)=(v,\:\Succ\:v) \\
+  v & =\Zero     &  & \qquad(x,y)=(v,\:v)
 \end{alignat*}
-The 2 paths have the conditions and the writes of the 2 traces (\rocq{lagc\_traces}, \rocq{linked\_paths}).
-The state of a path also has the order of the writes.
+The 2 paths have the conditions and the last states of the 2 traces (\rocq{lagc\_traces}, \rocq{linked\_paths}).
+
+\paragraph{Parallel branches in symbolic states.}
+Let $s$ be $\mathsf{co}\:x:=1\parallel y:=x\:\mathsf{oc}$.
+Let $(x,y)$ be $(a,b)$ before the first step and $(c,d)$ before the second step.
+The local level has 2 symbolic runs, and each run is a schedule of the group:
+\begin{center}
+  \small
+  \begin{tabular}{lll}
+    Order of the branches & Threads & Last state      \\
+    \hline
+    $x:=1$, then $y:=x$   & 0, 1    & $(x,y)=(c,c)$ \\
+    $y:=x$, then $x:=1$   & 1, 0    & $(x,y)=(1,d)$
+  \end{tabular}
+\end{center}
+Rocq computes the 2 runs of the group (\rocq{lagc\_orders}, \rocq{linked\_orders}).
+Each run does all its moves before the symbolic variables have values.
+For the first order, Theorem~\ref{thm:local} gives the value of $c$ to $x$ and $y$, for all values of the symbolic variables (\rocq{second\_orders}).
 
 \paragraph{Complete programs.}
 Rocq computes all results of these programs on the 2 sides.
@@ -586,10 +632,12 @@ This is a test and not a proof.
 
 \begin{enumerate}
   \item \textbf{The local level is an instance.}
-        Take a statement without a parallel composition.
-        By Theorem~\ref{thm:local}, its local level and the concretisation are 2 linkings of 1 denotation.
+        By Theorem~\ref{thm:local}, the local level of a statement is a run of its group of threads in symbolic states.
+        The threads have 1 denotation, and each turn is a linking.
         The concretisation is a linking with a world that has no unknown.
-        So for these statements, 1 operation explains the 2 operations of LAGC.
+        So 1 operation explains the 2 operations of LAGC.
+        The proof uses only a general theorem about groups of threads (Theorem~\ref{thm:group}).
+        Its unknowns can also be functions that yield, and its world can have unknowns.
   \item \textbf{Linking applies to more unknowns.}
         A concretisation gives numbers to symbolic variables.
         Linking also gives functions, modules, addresses and states to shadows, and the result can stay open.
@@ -627,9 +675,17 @@ It runs the code after a suspension in a fresh symbolic heap.
 \subsection{Limits}
 
 \begin{itemize}
-  \item \textbf{Parallel branches and the local level.}
-        Theorem~\ref{thm:local} is for a statement without a parallel composition, because the 2 branches are 2 threads.
-        Theorem~\ref{thm:lagc} has no such limit, but its states are concrete.
+  \item \textbf{The start of a method.}
+        Theorem~\ref{thm:local} is about the steps of 1 statement.
+        The start of a method is a step of the global level.
+        Theorem~\ref{thm:lagc} has this step, but its states are concrete.
+  \item \textbf{From a schedule to a symbolic run.}
+        Theorem~\ref{thm:local} gives a schedule for each symbolic run.
+        It has no statement about a schedule that does not come from a symbolic run.
+  \item \textbf{The turns before the linking.}
+        A turn runs before the symbolic variables have values when its end is known.
+        Theorem~\ref{thm:local} does not say that each turn has this property.
+        Section~\ref{sec:lagc-ex} computes it for 2 statements.
   \item \textbf{The states inside a step.}
         A trace also has the states inside an atomic statement.
         An outcome shows only the state at its end.

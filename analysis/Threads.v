@@ -170,7 +170,7 @@ Section shown.
   Lemma shown_forks μ : shown_m μ → ∀ f, In f (forks μ) →
     shown_v p_thr f ∨ ∃ e, f = r_clos (par 0) e rnil.
   Proof.
-    intros (J & m & R & D) f Hf. pose proof (R_thr J m μ R) as F.
+    intros (J & m & R & D) f Hf. pose proof (R_thr J None m μ R (R_known J m μ R)) as F.
     assert (∀ v, In v (thr m) → dv u yes [] v (at_ u p_thr) ∨ main_fn v) as K.
     { clear -D. induction m using st_ind1; simpl in *; try tauto; try (apply IHm; tauto);
         try (apply IHm1; tauto).

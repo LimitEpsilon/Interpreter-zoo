@@ -134,6 +134,10 @@ In each case it is the state for the next turn.
     Theorem~\ref{thm:schedule} (schedules)                & \rocq{schedule\_adequate}                                           \\
     Corollary~\ref{cor:chain} (infinite schedules)        & \rocq{exec\_fun}, \rocq{exec\_chain}, \rocq{chain\_adequate}, \rocq{whole\_adequate} \\
     The run of a schedule                                & \rocq{Exec.v}, \rocq{Resume.v}                                      \\
+    The run of a group                                   & \rocq{move}, \rocq{turn}, \rocq{residual}, \rocq{run}, \rocq{link\_run} \\
+    Theorem~\ref{thm:group} (groups)                      & \rocq{group\_link}, \rocq{group\_closed}                            \\
+    The steps of its proof                               & \rocq{turn\_fwd}, \rocq{run\_fwd}, \rocq{run\_bwd}, \rocq{residual\_fwd} \\
+    Corollary~\ref{cor:group} (the order of linking)      & \rocq{group\_commutes}                                              \\
     Section~\ref{sec:preempt} (preemption)                & \rocq{preempt}, \rocq{pre}, \rocq{quiet}, \rocq{wait}, \rocq{fill}                  \\
     Lemma~\ref{lem:preempt} (preemption, 1 term)          & \rocq{pre\_sim}, \rocq{sim}, \rocq{Vr}, \rocq{St}                   \\
     Theorem~\ref{thm:preempt} (preemption)                & \rocq{preempt\_runs}, \rocq{preempt\_adequate}, \rocq{agree}
@@ -279,6 +283,162 @@ The relation ``stands for'' has these rules more:
 Theorem~\ref{thm:outcome} is the statement for 1 open thread.
 Its world gives a function to each free variable, and a state to each yield.
 Theorem~\ref{thm:schedule} is the statement for a full program.
+The next section has the statement for a part of a program that has threads.
+
+\subsection{Groups of Threads}\label{sec:group}
+
+A \emph{group} $\kappa=(m,p)$ is a state $m$ with a list $p$ of threads.
+A thread in $p$ has 1 of 3 forms:
+\begin{itemize}
+  \item It has no turn yet.
+  \item It is a function with the states of its script.
+  \item It is done, and it has a value.
+\end{itemize}
+The state and the threads can have unknown parts.
+So a group is a part of a program, and other threads can exist.
+
+\paragraph{Moves.}
+A \emph{move} is 1 of these 2 steps:
+\begin{itemize}
+  \item $\goM{i}$ is a turn of the thread $i$ of the group.
+  \item $\putM{a}{v}$ is a write of the value $v$ to the cell $a$ by a thread outside the group.
+\end{itemize}
+From here, $\theta$ is a list of moves. A schedule is a list of moves without writes.
+
+\paragraph{A turn of a group.}
+The trace of a turn is the trace of the thread up to the end of the turn.
+\begin{itemize}
+  \item A leaf ends the turn, and the thread is done.
+  \item A guard $\OthersE(m)$ ends the turn when $\nextf(m)$ is not defined and the history $m$ starts with the empty store.
+        The thread stops, and $m$ is the state for the next move.
+  \item At a guard for a different computation, the end of the turn is \emph{not known}.
+        An example is the call of an unknown function, because this function can yield.
+\end{itemize}
+So $\turnf{n}(i,\kappa)$ is a trace. Each leaf is a group after the turn, or it is the sign $\bot$ for an end that is not known.
+
+\paragraph{The run.}
+A run has the principle of linking.
+A turn runs when its end is known. When its end is not known, the turn stays as a term.
+A \emph{residual} is a pair $(\theta,\kappa)$ of the moves that remain and the group before these moves.
+The run of a group is a trace of residuals:
+\begin{alignat*}{2}
+  \grpf{n}(\varnothing,\kappa)              & \triangleq(\varnothing,\kappa)                                                                                  \\
+  \grpf{n}(\goM{i}\cons\theta,\kappa)       & \triangleq\turnf{n}(i,\kappa)\bindt\lambda\kappa'.\grpf{n}(\theta,\kappa') & \qquad & \text{for an end that is known}     \\
+  \grpf{n}(\goM{i}\cons\theta,\kappa)       & \triangleq\turnf{n}(i,\kappa)\bindt\lambda\_.(\goM{i}\cons\theta,\kappa)   & \qquad & \text{for an end that is not known} \\
+  \grpf{n}(\putM{a}{v}\cons\theta,(m,p))    & \triangleq\grpf{n}(\theta,(\memput{m}{a}{v},p))                            & \qquad & \text{when }m\text{ has the cell }a
+\end{alignat*}
+When it is not known that $m$ has the cell $a$, a write has a guard, as the term $\synput{e_1}{e_2}$ has.
+
+\paragraph{Linking into a run.}
+Let $I=(\sigma,m)$.
+Linking into a residual links each part of its moves and of its group.
+Then the run continues:
+\[
+  I\lk{n}(\theta,\kappa)\triangleq(I\lk{n}\theta)\bindt\lambda\theta'.(I\lk{n}\kappa)\bindt\lambda\kappa'.\grpf{n}(\theta',\kappa')
+\]
+Linking into a trace of residuals has the equations of linking into a trace, with this equation for a leaf.
+
+\paragraph{The theorem.}
+The interpreter runs the same moves from a group $\kappa_1=(\mu,q)$ of the interpreter.
+It runs each turn with a script, as the middle run of Theorem~\ref{thm:schedule} does.
+We write $(\theta_1,\kappa_1)\Downarrow\kappa_2$ when this run ends in $\kappa_2$ for some fuel.
+The relation ``stands for'' applies to moves, groups and residuals part by part.
+
+\begin{thm}[Groups]\label{thm:group}
+  Let $\sigma\stands{W}\rho$ and $m\stands{W}\mu$, and let $I=(\sigma,m)$.
+  Let $(\theta,\kappa)$ stand for $(\theta_1,\kappa_1)$ in the inner world $(\rho,\mu)$.
+  Let $t_n=\grpf{n}(\theta,\kappa)$.
+  \begin{enumerate}
+    \item If $(\theta_1,\kappa_1)\Downarrow\kappa_2$, then from some fuel $I\lk{n}t_n$ has a result in $W$.
+          The result stands for a residual $r$ with $r\Downarrow\kappa_2$.
+    \item If $I\lk{n}t_n$ has a result in $W$ and no move remains, then $(\theta_1,\kappa_1)\Downarrow\kappa_2$ for some $\kappa_2$.
+    \item If $W$ is empty and $(\theta_1,\kappa_1)\Downarrow\kappa_2$, then from some fuel $I\lk{n}t_n$ is 1 leaf $(\varnothing,\kappa')$, and $\kappa'\stands{}\kappa_2$.
+  \end{enumerate}
+\end{thm}
+\begin{proof}
+  \step{g1}{\assume{$V$ is a world and $\kappa\stands{V}\kappa_1$.}
+    \prove{\begin{pfenum}
+        \item If $(\goM{i},\kappa_1)\Downarrow\kappa_2$, then from some fuel $\turnf{n}(i,\kappa)$ has a result in $V$. This result stands for $\kappa_2$, or it is $\bot$.
+        \item If $\turnf{n}(i,\kappa)$ has a result in $V$ that is a group $\kappa'$, then $(\goM{i},\kappa_1)\Downarrow\kappa_2$ for some $\kappa_2$ with $\kappa'\stands{V}\kappa_2$.
+      \end{pfenum}}}
+  \begin{proof}
+    \pf\ The script of the thread stands for the script of the interpreter.
+    So Theorem~\ref{thm:outcome} applies to the run of its function in the world $V$.
+    A leaf stands for the value and the state of the interpreter.
+    A run that stops ends at a guard. This guard is $\OthersE(m')$ with a state $m'$ for the state of the interpreter, or its end is not known.
+  \end{proof}
+  \step{g2}{\assume{$V$ is a world, and $(\theta,\kappa)$ stands for $(\theta_1,\kappa_1)$ in $V$.}
+    \prove{\begin{pfenum}
+        \item If $(\theta_1,\kappa_1)\Downarrow\kappa_2$, then from some fuel $\grpf{n}(\theta,\kappa)$ has a result in $V$. It stands for a residual $r$ with $r\Downarrow\kappa_2$.
+        \item If $\grpf{n}(\theta,\kappa)$ has a result in $V$, and the result stands only for residuals $r$ with an end, then $(\theta_1,\kappa_1)$ has an end.
+      \end{pfenum}}}
+  \begin{proof}
+    \step{g21}{\case{The first move is a turn.}}
+    \begin{proof}
+      \pf\ By \stepref{g1}, there are 2 cases for the result of the turn.
+      For a group, use the induction hypothesis.
+      For $\bot$, the result of the run is $(\theta,\kappa)$, and it stands for $(\theta_1,\kappa_1)$.
+    \end{proof}
+    \step{g22}{\case{The first move is a write.}}
+    \begin{proof}
+      \pf\ The guard of the write has an answer in $V$ exactly when the interpreter has the cell. Then use the induction hypothesis.
+    \end{proof}
+    \qedstep
+    \begin{proof}
+      \pf\ By induction on $\theta$. Without a move, the result is $(\varnothing,\kappa)$.
+    \end{proof}
+  \end{proof}
+  \step{g3}{If $r$ stands for $r_1$ in $(\rho,\mu)$, then from some fuel the linking of the parts of $r$ has a result in $W$ that stands for $r_1$.}
+  \begin{proof}
+    \pf\ By the proof of Theorem~\ref{thm:outcome}, linking takes each value and each state from the inner world to $W$.
+  \end{proof}
+  \step{g4}{Statement 1 holds.}
+  \begin{proof}
+    \pf\ By \stepref{g2} in the inner world, $t_n$ has a result that stands for some $r$ with $r\Downarrow\kappa_2$.
+    By \stepref{g3}, its linking stands for $r$ in $W$. Then use \stepref{g2} in $W$.
+  \end{proof}
+  \step{g5}{Statement 2 holds.}
+  \begin{proof}
+    \pf\ By the steps of Theorem~\ref{thm:bwd-state}, the path of $I\lk{n}t_n$ in $W$ gives a path of $t_n$ in the inner world.
+    Let $r$ be the leaf of this path, and let it stand for $r_1$.
+    By \stepref{g3} and \stepref{g2} in $W$, $r_1$ has an end.
+    So $(\theta_1,\kappa_1)$ has an end by \stepref{g2} in the inner world.
+  \end{proof}
+  \step{g6}{Statement 3 holds.}
+  \begin{proof}
+    \pf\ In the empty world no guard passes and no shadow stands for a value.
+    So each state is known and no function is unknown, and the result of a turn is not $\bot$.
+    Thus no move remains, and the trace of \stepref{g4} is 1 leaf.
+  \end{proof}
+  \qedstep
+  \begin{proof}
+    \pf\ By \stepref{g4}, \stepref{g5} and \stepref{g6}.
+  \end{proof}
+\end{proof}
+
+\begin{cor}[The order of the run and the linking]\label{cor:group}
+  Let $W$ be empty in Theorem~\ref{thm:group}.
+  Then $I\lk{n}\grpf{n}(\theta,\kappa)$ and $I\lk{n}(\theta,\kappa)$ have the same results without moves that remain, for some fuel on each side.
+  2 results are the same when they have the same cells, choices and threads, and the same value for each thread that is done.
+\end{cor}
+\begin{proof}
+  \pf\ The trace with the 1 leaf $(\theta,\kappa)$ has a result in the inner world that stands for $(\theta_1,\kappa_1)$.
+  So the proof of Theorem~\ref{thm:group} also applies when this trace is in the place of $t_n$.
+  Thus the 2 linkings have the results of the interpreter, and no other results.
+\end{proof}
+
+The theorem has no condition on the code of the threads, on the moves or on the unknowns.
+A closed program is a group in the empty world.
+So the fact about the middle run in the proof of Theorem~\ref{thm:schedule} is an instance of the fact about runs in this proof.
+
+\begin{example}[ (An unknown function that yields)]\label{ex:group}
+  Let the first thread be $g\:x;\synput{x}{2}$ and the second thread be $\synput{y}{\synget{x}}$, where $g$ is free.
+  The run of the moves $\goM{0},\goM{1}$ keeps the 2 moves, because $g$ can yield.
+  The run of the moves $\goM{1},\goM{0}$ does the first move (\rocq{group\_waits}).
+  Let the linking give a function to $g$ that writes 1 to its argument.
+  Then $y$ gets 2 after the moves $\goM{0},\goM{1}$.
+  When this function also yields after its write, $y$ gets 1 (\rocq{group\_linked}).
+\end{example}
 
 \subsection{Infinite Schedules}\label{sec:infinite}
 
@@ -540,4 +700,10 @@ So a multirelation can be a domain for an analysis, and it is an abstraction of 
   \item \textbf{Failure.}
         A run that fails and a run that needs more fuel have the same result, that is no result.
         So a turn that has no end also has no result.
+  \item \textbf{A turn that waits.}
+        A group with a call of an unknown function does not run past this call.
+        The residual keeps the turn and all later moves.
+        The domain names the value and the state of a call that is done.
+        It has no name for the state of a call that stops.
+        Theorem~\ref{thm:group} does not need this name, but an analysis of a group before the linking needs it.
 \end{itemize}

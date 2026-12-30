@@ -16,6 +16,8 @@
     - [transfer]: linking carries the relation from the inner world to the
       outer world.
     - [transfer_z]: linking carries a computation that stops.
+    - [transfer_tree], [transfer_chain]: the same fact for a trace, and for a chain of
+      traces. The leaves can have each type.
     - [forward]: the 2 statements hold at each fuel.
     - [ev_lift]: evaluation respects the lift.
 
@@ -81,13 +83,14 @@ Proof.
 Qed.
 
 (** More fuel and a larger trace extend the result of linking into a trace. *)
-Lemma chain_link_tr σ m n n' t t' : wf_nv anyl 0 σ → wf_st anyl 0 m → n ≤ n' → tle t t' →
-  wft anyl (pw anyl) t →
-  tle (link_tr (linkb n) (linkv n) σ m t) (link_tr (linkb n') (linkv n') σ m t').
+Lemma chain_link_tree {A B} (PA : A → Prop) (lf lf' : A → trace B) σ m n n' t t' :
+  wf_nv anyl 0 σ → wf_st anyl 0 m → n ≤ n' → (∀ a, PA a → tle (lf a) (lf' a)) →
+  tle t t' → wft anyl PA t →
+  tle (link_tree (linkb n) (linkv n) σ m lf t)
+    (link_tree (linkb n') (linkv n') σ m lf' t').
 Proof.
-  intros.
-  apply tle_link_tr; auto; try apply wf_linkb; try apply wf_linkv; intros;
-    (apply tle_linkb || apply tle_linkv); auto.
+  intros. apply (tle_link_tree _ _ _ _ σ m) with (PA := PA); auto; try apply wf_linkb;
+    try apply wf_linkv; intros; (apply tle_linkb || apply tle_linkv); auto.
 Qed.
 
 (** The rule for [oret]. *)
@@ -305,15 +308,15 @@ Section trace.
   Context (K J : nat) (W : option (renv * rst)) (HW : wfw W) (HE : W = None ∨ EvL J)
     (L : K ≤ J) (IH : Fwd K).
   Context (σ : nv) (m : st) (ρ : renv) (μ : rst) (Hσ : Re J W σ ρ) (Hm : Rm J W m μ).
-  Context (o : out rvl).
-  Notation Wi := (Some (ρ, μ)). Notation O := (world J W (ends o)).
-  Notation Oi := (world K Wi (ends o)).
+  Notation Wi := (Some (ρ, μ)).
 
-  (** The same fact for a trace. *)
-  Lemma transfer_tr : (∀ t, wp Oi (leafo K Wi o) t →
-    from O (leafo J W o) (fun n => link_tr (linkb n) (linkv n) σ m t)) ∧
-    (∀ bs c k, wp Oi (leafo K Wi o) (sel c k bs) →
-      from O (leafo J W o) (fun n => link_tr (linkb n) (linkv n) σ m (sel c k bs))).
+  (** The same fact for a trace. The function [lf n] links into a leaf. *)
+  Lemma transfer_tree {A B} (Z : rst → Prop) (P : A → Prop) (P' : B → Prop)
+    (lf : nat → A → trace B) (Hf : ∀ a, P a → from (world J W Z) P' (fun n => lf n a)) :
+    (∀ t, wp (world K Wi Z) P t →
+      from (world J W Z) P' (fun n => link_tree (linkb n) (linkv n) σ m (lf n) t)) ∧
+    (∀ bs c k, wp (world K Wi Z) P (sel c k bs) → from (world J W Z) P'
+      (fun n => link_tree (linkb n) (linkv n) σ m (lf n) (sel c k bs))).
   Proof.
     pose proof (proj1 (Re_wf J W HW _ _ Hσ)) as Wσ.
     pose proof (proj1 (Rm_wf J W HW _ _ Hm)) as Wm.
@@ -322,14 +325,8 @@ Section trace.
     pose proof (chain_link σ m Wσ Wm) as C. pose proof (R_wf K Wi WWi) as Fi.
     pose proof (transfer K J W HW HE L IH σ m ρ μ Hσ Hm)
       as (_ & Ts & _ & _ & Tv & _ & Tm).
-    pose proof (transfer_z K J W HW HE L IH σ m ρ μ Hσ Hm (ends o)) as Tz.
+    pose proof (transfer_z K J W HW HE L IH σ m ρ μ Hσ Hm Z) as Tz.
     apply tree_mutind; simpl; auto; try tauto.
-    - intros [v m'] H. destruct o as [r μ'|]; [|contradiction]. destruct H as [H1 H2].
-      simpl in *.
-      eapply from_bind; [apply C; eapply Fi; eassumption|apply Tv; eassumption|cbv beta;
-        intros v' Hv'].
-      eapply from_bind; [apply C; eapply Fi; eassumption|apply Tm; eassumption|cbv beta;
-        intros m'' Hm'']. apply from_ret. split; auto.
     - intros u t IHt [(c & μ1 & -> & H1 & H2)|[[Ho (r1 & H1)] H2]].
       + assert (wf_comp anyl 0 c) as Wc.
         { destruct H1 as [? ? ? ? ? ? ? ? ? A1 A2 A3|? ? A1]; simpl;
@@ -343,7 +340,7 @@ Section trace.
       + eapply from_bind; [apply C; eapply Fi; eassumption|apply from_none, Tv;
           eassumption|cbv beta; intros u' Hu'].
         apply from_demand; auto. simpl. eauto.
-    - intros s bs IHb H. change (wp Oi (leafo K Wi o) (Match s bs)) in H.
+    - intros s bs IHb H. change (wp (world K Wi Z) P (Match s bs)) in H.
       apply wp_match in H as [[]|(c & k & (vs & H1 & H2) & H)].
       eapply from_bind; [apply C; eapply Fi; eassumption|apply from_none, Ts;
         eassumption|cbv beta; intros v Hv]. destruct (IHb _ _ H) as (n0 & E). exists n0.
@@ -351,10 +348,45 @@ Section trace.
       specialize (E n Ln).
       inversion Hv as [|? ? Hs| |? vs' ? Hvs|]; subst; simpl branch.
       + apply wp_match. right. exists c, (rlen vs). split; [simpl; eauto|].
-        rewrite (sel_brs (link_tr (linkb n) (linkv n) σ m)) by auto. auto.
-      + rewrite (R_len J W _ _ Hvs), (sel_brs (link_tr (linkb n) (linkv n) σ m)) by auto.
-        auto.
+        rewrite (sel_brs (link_tree (linkb n) (linkv n) σ m (lf n))) by auto. auto.
+      + rewrite (R_len J W _ _ Hvs),
+          (sel_brs (link_tree (linkb n) (linkv n) σ m (lf n))) by auto. auto.
     - intros c' n' t bs IH1 IH2 c n. destruct (_ && _); auto.
+  Qed.
+
+  (** The same fact for a chain of traces. *)
+  Lemma transfer_chain {A B} (Z : rst → Prop) (PA P : A → Prop) (P' : B → Prop)
+    (lf : nat → A → trace B) (t : nat → trace A) :
+    (∀ a, P a → from (world J W Z) P' (fun n => lf n a)) →
+    chain t → (∀ n, wft anyl PA (t n)) → from (world K Wi Z) P t →
+    from (world J W Z) P' (fun n => link_tree (linkb n) (linkv n) σ m (lf n) (t n)).
+  Proof.
+    intros Hf Ct Wt (n0 & F). specialize (F n0 (le_n _)).
+    destruct (proj1 (transfer_tree Z P P' lf Hf) _ F) as (n1 & F1).
+    exists (Nat.max n0 n1). intros n Ln. eapply wp_le; [|apply (F1 n); lia].
+    apply (chain_link_tree PA); [apply (Re_wf J W HW _ _ Hσ)|apply (Rm_wf J W HW _ _ Hm)|
+      apply le_n|intros a _; apply tle_refl|apply Ct; lia|apply Wt].
+  Qed.
+
+  (** The same fact for a chain of traces with a value and a state in each leaf. *)
+  Lemma transfer_tr (o : out rvl) (t : nat → trace (vl * st)) : chain t →
+    (∀ n, wft anyl (pw anyl) (t n)) → from (world K Wi (ends o)) (leafo K Wi o) t →
+    from (world J W (ends o)) (leafo J W o)
+      (fun n => link_tr (linkb n) (linkv n) σ m (t n)).
+  Proof.
+    pose proof (proj1 (Re_wf J W HW _ _ Hσ)) as Wσ.
+    pose proof (proj1 (Rm_wf J W HW _ _ Hm)) as Wm.
+    assert (wfw Wi)
+      as WWi by (split; [apply (Re_wf J W HW _ _ Hσ)|apply (Rm_wf J W HW _ _ Hm)]).
+    pose proof (chain_link σ m Wσ Wm) as C. pose proof (R_wf K Wi WWi) as Fi.
+    pose proof (transfer K J W HW HE L IH σ m ρ μ Hσ Hm)
+      as (_ & _ & _ & _ & Tv & _ & Tm).
+    apply (transfer_chain _ (pw anyl)). intros [v m'] H.
+    destruct o as [r μ'|]; [|contradiction]. destruct H as [H1 H2]. simpl in *.
+    eapply from_bind; [apply C; eapply Fi; eassumption|apply Tv; eassumption|cbv beta;
+      intros v' Hv'].
+    eapply from_bind; [apply C; eapply Fi; eassumption|apply Tm; eassumption|cbv beta;
+      intros m'' Hm'']. apply from_ret. split; auto.
   Qed.
 End trace.
 
@@ -781,15 +813,9 @@ Proof.
   intros J W σ m ρ μ e o HW HE L Hσ Hm E. apply from_S.
   assert (wfw (Some (ρ, μ)))
     as WWi by (split; [apply (Re_wf J W HW _ _ Hσ)|apply (Rm_wf J W HW _ _ Hm)]).
-  destruct (D k ρ μ e o WWi (EvL_of k IHf) (le_n _) E) as (n0 & F0).
-  specialize (F0 n0 (le_n _)).
-  destruct (proj1 (transfer_tr k J W HW HE ltac:(lia) IHf σ m ρ μ Hσ Hm o) _ F0)
-    as (n1 & F1).
-  exists (Nat.max n0 n1). intros n Ln. rewrite linkb_S.
-  eapply wp_le; [|apply (F1 n); lia].
-  apply chain_link_tr; auto;
-    [apply (Re_wf J W HW _ _ Hσ)|apply (Rm_wf J W HW _ _ Hm)|apply tle_denote;
-    lia|apply wf_denote; exact I].
+  apply (transfer_tr k J W HW HE ltac:(lia) IHf σ m ρ μ Hσ Hm o (fun n => denote n e));
+    [apply chain_denote|intros n; apply wf_denote; exact I|].
+  exact (D k ρ μ e o WWi (EvL_of k IHf) (le_n _) E).
 Qed.
 
 (** Evaluation respects the lift. *)

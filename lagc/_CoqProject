@@ -16,6 +16,7 @@ Start.v
 Compare.v
 Examples.v
 Symbolic.v
+LocalRun.v
 Link.v
 LinkExamples.v
 Features.v

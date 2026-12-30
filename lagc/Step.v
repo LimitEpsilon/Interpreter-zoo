@@ -11,7 +11,6 @@
     - [ids n L]: the threads [L] with their numbers, from the number [n]. The last thread
       is first, because a parallel composition starts its right branch before it runs its
       left branch.
-    - [nopar s]: the statement [s] has no parallel composition.
     - [at_leaf c s ρ]: the code [c] leads to the code of the active part [s].
     - [next θ f1 s f]: the function [f1] runs the statement [s], and then it runs [f].
     - [R θ cs s f I J]: the threads [I] run the statement [s], and then the last of them
@@ -80,18 +79,6 @@ Proof.
   inversion H as [|? ? Hb Hl]; subst. intros a [<-|Ha]; [|apply IH; auto].
   intros X. apply Hb, in_or_app. auto.
 Qed.
-
-(** The statement has no parallel composition. So it always has 1 thread. *)
-Fixpoint nopar (s : stmt) : Prop :=
-  match s with
-  | Co _ _ => False | Semi r s => nopar r ∧ nopar s
-  | If _ s | While _ s | Await _ s | Atomic s => nopar s
-  | Skip | Asgn _ _ | Call _ _ => True
-  end.
-Lemma nopar_ren δ s : nopar (ren δ s) → nopar s.
-Proof. induction s; simpl; tauto. Qed.
-Lemma nopar_leaves s : nopar s → leaves s = 1.
-Proof. induction s; simpl; tauto. Qed.
 
 (** A name of the translation is not a variable and not the module of the methods. *)
 Ltac loc := split; [discriminate|intros; discriminate].
@@ -173,15 +160,14 @@ Section step.
     intros L H μ C. apply enter_ok; auto. split; [exact I|apply H].
   Qed.
   (** The term for a statement starts the threads of its active parts. When [c] is true,
-      the thread [i] runs the first active part. A statement without a parallel
-      composition makes no join cell. *)
+      the thread [i] runs the first active part. *)
   Lemma launch s : ∀ (c : bool) X δ θ ρ f μ i, okS M X s → env θ X δ ρ →
     rread "k" ρ = Some (clo f) → clean μ →
       (∀ x a, θ x = Some a → a < List.length (cells μ)) →
     ∃ w L J μ' cs, fin (tr c s) ρ μ μ' w ∧
       (if c then w ≠ None else w = None ∧ val (tr c s) ρ μ runit μ') ∧
       clean μ' ∧ forks μ' = forks μ ++ map clo L ∧ cells μ' = cells μ ++ cs ∧
-      NoDup J ∧ (∀ j, In j J → List.length (cells μ) ≤ j) ∧ (nopar s → J = []) ∧
+      NoDup J ∧ (∀ j, In j J → List.length (cells μ) ≤ j) ∧
       R θ (cells μ') (ren δ s) f (self_ i w ++ ids (List.length (forks μ)) L) J.
   Proof.
     assert (∀ s, leaf s → ∀ (c : bool) X δ θ ρ f μ i, okS M X s → env θ X δ ρ →
@@ -189,7 +175,7 @@ Section step.
       ∃ w L J μ' cs, fin (tr c s) ρ μ μ' w ∧
         (if c then w ≠ None else w = None ∧ val (tr c s) ρ μ runit μ') ∧
         clean μ' ∧ forks μ' = forks μ ++ map clo L ∧ cells μ' = cells μ ++ cs ∧
-        NoDup J ∧ (∀ j, In j J → List.length (cells μ) ≤ j) ∧ (nopar s → J = []) ∧
+        NoDup J ∧ (∀ j, In j J → List.length (cells μ) ≤ j) ∧
         R θ (cells μ') (ren δ s) f (self_ i w ++ ids (List.length (forks μ)) L) J)
           as Leaf.
     { intros s0 Hl c X δ θ ρ f μ i K H Hk C. rewrite leaf_tr by exact Hl.
@@ -198,7 +184,7 @@ Section step.
       - exists (Some (run s0, ρ)), [], [], μ, []. split; [apply waits_yield|].
         split; [discriminate|]. split; [exact C|]. simpl. rewrite !app_nil_r.
         split; auto. split; auto. split; [constructor|]. split; [contradiction|].
-        split; [auto|]. eapply R_leaf; eauto. eapply run_leaf; eauto.
+        eapply R_leaf; eauto. eapply run_leaf; eauto.
       - exists None, [(run s0, ρ)], [], (rfork μ (clo (run s0, ρ))), [].
         assert (val (Fork (Fn "_" (run s0))) ρ μ runit (rfork μ (clo (run s0, ρ)))) as V
           by apply val_fork, val_fn.
@@ -206,8 +192,7 @@ Section step.
         { exact V. }
         split; [apply clean_fork; [exact C|apply H]|]. split; [reflexivity|].
         simpl. rewrite !app_nil_r. split; auto. split; [constructor|].
-        split; [contradiction|]. split; [auto|]. eapply R_leaf; eauto.
-        eapply run_leaf; eauto. }
+        split; [contradiction|]. eapply R_leaf; eauto. eapply run_leaf; eauto. }
     induction s as [|x a|b s IH|r IHr s IHs|b s IH|r IHr s IHs|s IH|m a|b s IH];
       try (intros; eapply Leaf; [exact I|eauto..]; fail); clear Leaf;
       intros c X δ θ ρ f μ i [K1 K2] H Hk C Hθ.
@@ -216,13 +201,12 @@ Section step.
       assert (env θ X δ ρ1)
         as H1 by (apply env_add; [exact H|loc|exact (en_cl _ _ _ _ _ H)]).
       destruct (IHr c X δ θ ρ1 (tr true s, ρ) μ i K1 H1 eq_refl C Hθ)
-        as (w & L & J & μ' & cs & F & W & C' & Fk & Cs & Nd & Lj & Np & HR).
+        as (w & L & J & μ' & cs & F & W & C' & Fk & Cs & Nd & Lj & HR).
       exists w, L, J, μ', cs. split; [eapply red_fin; [apply red_let, val_fn|exact F]|].
       split.
       { destruct c; [exact W|]. destruct W as [W V]. split; [exact W|].
         eapply red_val; [apply red_let, val_fn|exact V]. }
-      do 5 (split; [assumption|]). split; [intros [N _]; auto|]. cbn [ren].
-      eapply R_semi; [exact HR|].
+      do 5 (split; [assumption|]). cbn [ren]. eapply R_semi; [exact HR|].
       eapply next_semi; eauto.
     - (* a parallel composition *)
       set (j := List.length (cells μ)). set (μ0 := ralloc μ (rbool true)).
@@ -235,13 +219,12 @@ Section step.
       assert (∀ x a, θ x = Some a → a < List.length (cells μ0)) as Hθ0.
       { intros x a E. simpl. rewrite length_app. specialize (Hθ x a E). lia. }
       destruct (IHs false X δ θ ρ1 (join, ρj) μ0 0 K2 H1 eq_refl C0 Hθ0)
-        as (ws & Ls & Js & μ1 & cs1 & F1 & [-> V1] & C1 & Fk1 & Cs1 & Nd1 & Lj1 & _ &
-          HR1).
+        as (ws & Ls & Js & μ1 & cs1 & F1 & [-> V1] & C1 & Fk1 & Cs1 & Nd1 & Lj1 & HR1).
       clear F1.
       assert (cl ρj) as Cj by apply Hj.
       set (ρ2 := rcons "_" (rw_v runit) ρ1).
       destruct (IHr c X δ θ ρ2 (join, ρj) μ1 i K1) as
-        (w & Lr & Jr & μ2 & cs2 & F2 & W & C2 & Fk2 & Cs2 & Nd2 & Lj2 & _ & HR2).
+        (w & Lr & Jr & μ2 & cs2 & F2 & W & C2 & Fk2 & Cs2 & Nd2 & Lj2 & HR2).
       { apply env_add; [exact H1|loc|exact I]. }
       { reflexivity. } { exact C1. }
       { intros x a E. rewrite Cs1, length_app. specialize (Hθ0 x a E). lia. }
@@ -268,7 +251,7 @@ Section step.
       split.
       { intros j' [<-|A]; [auto|]. apply in_app_or in A as [A|A];
           [specialize (Lj2 _ A)|specialize (Lj1 _ A)]; lia. }
-      split; [intros []|]. cbn [ren]. rewrite ids_app, app_assoc.
+      cbn [ren]. rewrite ids_app, app_assoc.
       replace (List.length (forks μ) + List.length Ls) with (List.length (forks μ1))
         by (rewrite Fk1, length_app, length_map; reflexivity).
       eapply R_co; eauto; try reflexivity.
@@ -280,8 +263,7 @@ Section step.
 
   (** ** The end of a turn *)
   (** From the state [μ1] the turn of the thread [i] ends in [μ'], and the statement [s]
-      goes on. The turn changes only the join cells [J] and the cells that it makes. A
-      statement without a parallel composition gets no join cell. *)
+      goes on. The turn changes only the join cells [J] and the cells that it makes. *)
   Definition goes (θ : names) (e : tm) (ρ : renv) (μ μ1 : rst) (J : list nat) (i : nat)
     (I1 I2 : list (nat * cd)) (s : stmt) (f : cd) : Prop :=
     ∃ w L J' μ', fin e ρ μ μ' w ∧ (w = None → L = []) ∧ clean μ' ∧
@@ -289,7 +271,6 @@ Section step.
       (∀ a, a < List.length (cells μ1) → ¬ In a J →
         nth_error (cells μ') a = nth_error (cells μ1) a) ∧
       NoDup J' ∧ (∀ j, In j J' → In j J ∨ List.length (cells μ1) ≤ j) ∧
-      (J = [] → nopar s → J' = []) ∧
       R θ (cells μ') s f (I1 ++ (self_ i w ++ ids (List.length (forks μ1)) L) ++ I2) J'.
   (** A run can go to a different term first. *)
   Lemma goes_red θ e ρ μ e1 ρ1 μ0 μ1 J i I1 I2 s f : red e ρ μ e1 ρ1 μ0 →
@@ -304,12 +285,11 @@ Section step.
   Proof.
     intros K H Hk C A.
     destruct (launch s true X δ θ ρ f μ i K H Hk C (fun x a => agree_lt θ σ μ x a A))
-      as (w & L & J & μ' & cs & F & W & C' & Fk & Cs & Nd & Lj & Np & HR).
+      as (w & L & J & μ' & cs & F & W & C' & Fk & Cs & Nd & Lj & HR).
     exists w, L, J, μ'. split; [exact F|]. split; [contradiction|]. split; [exact C'|].
     split; [exact Fk|]. split; [rewrite Cs, length_app; lia|].
     split; [intros a La _; rewrite Cs; apply nth_error_app1, La|]. split; [exact Nd|].
-    split; [auto|]. split; [intros _ N; apply Np, (nopar_ren δ), N|].
-    simpl. rewrite app_nil_r. exact HR.
+    split; [auto|]. simpl. rewrite app_nil_r. exact HR.
   Qed.
   (** The continuation goes on with its statement. *)
   Lemma goes_next θ f1 s f μ i σ : next θ f1 s f → clean μ → agree θ σ μ →
@@ -320,8 +300,7 @@ Section step.
     - exists (Some (App (Var "w") unit_, up ρw)), [], [], μ.
       split; [apply waits_yield|]. split; [auto|]. split; [exact C|].
       split; [simpl; rewrite app_nil_r; auto|]. split; [auto|]. split; [auto|].
-      split; [constructor|]. split; [contradiction|]. split; [auto|].
-      eapply R_leaf; eauto.
+      split; [constructor|]. split; [contradiction|]. eapply R_leaf; eauto.
   Qed.
 
   (** The call of the continuation. *)
@@ -371,11 +350,9 @@ Section step.
       eapply goes_red; [eapply red_trans; [exact Rd|apply red_let, val_fn]|].
       destruct (goes_tr X δ θ (rcons "k" (rw_v (clo (again, up ρw))) (up ρw))
         (again, up ρw)
-        μ i s σ K) as (w & L & J & μ' & F1 & F2 & F3 & F4 & F5 & F6 & F7 & F8 & Np & F9);
-        auto.
+        μ i s σ K) as (w & L & J & μ' & F1 & F2 & F3 & F4 & F5 & F6 & F7 & F8 & F9); auto.
       { apply env_add; [exact H'|loc|apply H']. }
-      exists w, L, J, μ'. do 8 (split; [assumption|]).
-      split; [intros E [N _]; auto|]. eapply R_semi; [exact F9|].
+      exists w, L, J, μ'. do 8 (split; [assumption|]). eapply R_semi; [exact F9|].
       apply (next_loop θ X δ (While b s) ρ); auto; [split; auto|].
       intros μ2 C2. eapply red_app; [|apply val_c0]. apply val_var.
       cbn [snd up rread String.eqb Ascii.eqb Bool.eqb ρw]. apply knot_read, cl_any, H.
@@ -399,7 +376,7 @@ Section step.
       exists (Some (App (Var "w") unit_, up ρw)), [], [], μ.
       split; [apply waits_yield|]. split; [auto|]. split; [exact C|].
       split; [simpl; rewrite app_nil_r; auto|]. split; [auto|]. split; [auto|].
-      split; [constructor|]. split; [contradiction|]. split; [auto|].
+      split; [constructor|]. split; [contradiction|].
       apply (R_leaf θ _ X δ (Await b s) ρ); auto; [split; auto|].
       intros μ2 C2. eapply red_app; [|apply val_c0]. apply val_var.
       cbn [snd up rread String.eqb Ascii.eqb Bool.eqb ρw]. apply knot_read, cl_any, H.
@@ -430,10 +407,9 @@ Section step.
     incl J J1 →
     goes θ e ρ μ μ1 J1 i I1 I2 s f.
   Proof.
-    intros (w & L & J' & μ' & F1 & F2 & F3 & F4 & F5 & F6 & F7 & F8 & Np & F9) H.
+    intros (w & L & J' & μ' & F1 & F2 & F3 & F4 & F5 & F6 & F7 & F8 & F9) H.
     exists w, L, J', μ'. do 5 (split; [assumption|]). split; [auto|]. split; [exact F7|].
-    split; [intros j Hj; destruct (F8 j Hj); auto|]. split; [|exact F9].
-    intros ->. apply Np. destruct J as [|j J]; [auto|destruct (H j (or_introl eq_refl))].
+    split; [|exact F9]. intros j Hj. destruct (F8 j Hj); auto.
   Qed.
   (** An element of 2 lists is in the first list or in the second list. *)
   Lemma split_app {A} (I1 I2 Ir Is : list A) p : Ir ++ Is = I1 ++ p :: I2 →
@@ -468,10 +444,8 @@ Section step.
     - destruct (IH Dj Nd I1 I2 E) as (τ & k & μ1 & Lc & F1 & F2 & F3).
       exists τ, (Some (semi k s)), μ1, Lc. cbn [lval]. rewrite F1. split; [reflexivity|].
       split; [exact F2|]. destruct k as [r'|]; cbn [semi].
-      + destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & Np &
-                        G9).
-        exists w, L, J', μ'. do 8 (split; [assumption|]).
-        split; [intros E' [N' _]; auto|]. eapply R_semi; eauto.
+      + destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
+        exists w, L, J', μ'. do 8 (split; [assumption|]). eapply R_semi; eauto.
       + destruct F3 as (-> & -> & F3). eapply goes_red; [exact F3|].
         eapply goes_weak; [eapply goes_next; [exact N|apply F2|apply F2]|].
         intros ? [].
@@ -496,8 +470,7 @@ Section step.
         { intros j' Hj'. apply (ef_out _ _ _ _ _ _ _ _ F2). intros x. apply Ds, Hj'. }
         pose proof (ef_len _ _ _ _ _ _ _ _ F2) as Ll.
         destruct k as [r'|]; cbn [co].
-        * destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & Np &
-                          G9).
+        * destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
           exists w, L, (j :: J' ++ Js), μ'. do 5 (split; [assumption|]). split.
           { intros a La Na. apply G6; auto. intros Ha. apply Na. right.
             apply in_or_app. auto. }
@@ -512,7 +485,6 @@ Section step.
           { intros a [<-|Ha]; [left; left; auto|]. apply in_app_or in Ha as [Ha|Ha].
             - apply G8 in Ha as [Ha|Ha]; [|auto]. left. right. apply in_or_app. auto.
             - left. right. apply in_or_app. auto. }
-          split; [discriminate|].
           assert (∀ a, a < List.length (cells μ1) → ¬ In a Jr →
             nth_error (cells μ') a = nth_error (cells μ1) a) as G6' by exact G6.
           rewrite !app_assoc. eapply R_co; eauto.
@@ -530,7 +502,7 @@ Section step.
           split; [constructor; [intros Ha; apply Nj, in_or_app; auto|auto]|].
           split.
           { intros a [<-|Ha]; left; [left; auto|right; apply in_or_app; auto]. }
-          split; [discriminate|]. simpl. eapply R_one; eauto.
+          simpl. eapply R_one; eauto.
           { eapply R_frame; [exact H2|auto|]. intros a Ha. cbn. rewrite upd_ne; [auto|].
             intros ->. apply Nj, in_or_app. auto. }
           { cbn. apply upd_eq. lia. }
@@ -547,8 +519,7 @@ Section step.
         { intros j' Hj'. apply (ef_out _ _ _ _ _ _ _ _ F2). intros x. apply Dr, Hj'. }
         pose proof (ef_len _ _ _ _ _ _ _ _ F2) as Ll.
         destruct k as [r'|]; cbn [co].
-        * destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & Np &
-                          G9).
+        * destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
           exists w, L, (j :: Jr ++ J'), μ'. do 5 (split; [assumption|]). split.
           { intros a La Na. apply G6; auto. intros Ha. apply Na. right.
             apply in_or_app. auto. }
@@ -563,7 +534,7 @@ Section step.
           { intros a [<-|Ha]; [left; left; auto|]. apply in_app_or in Ha as [Ha|Ha].
             - left. right. apply in_or_app. auto.
             - apply G8 in Ha as [Ha|Ha]; [|auto]. left. right. apply in_or_app. auto. }
-          split; [discriminate|]. rewrite <- app_assoc. eapply R_co; eauto.
+          rewrite <- app_assoc. eapply R_co; eauto.
           { eapply R_frame; [exact H1|auto|]. intros a Ha. rewrite G6; [auto| |].
             - specialize (Jl _ Ha). lia. - intros Hb. eapply Nrs; eauto. }
           { rewrite G6; [exact E3'|lia|]. intros Ha. apply Nj, in_or_app. auto. }
@@ -577,7 +548,7 @@ Section step.
           split; [constructor; [intros Ha; apply Nj, in_or_app; auto|auto]|].
           split.
           { intros a [<-|Ha]; left; [left; auto|right; apply in_or_app; auto]. }
-          split; [discriminate|]. simpl. rewrite !app_nil_r. eapply R_one; eauto.
+          simpl. rewrite !app_nil_r. eapply R_one; eauto.
           { eapply R_frame; [exact H1|auto|]. intros a Ha. cbn. rewrite upd_ne; [auto|].
             intros ->. apply Nj, in_or_app. auto. }
           { cbn. apply upd_eq. lia. }
@@ -590,8 +561,7 @@ Section step.
       { rewrite (ef_out _ _ _ _ _ _ _ _ F2); [exact E3|]. intros x. apply Dj. left. auto.
       }
       pose proof (ef_len _ _ _ _ _ _ _ _ F2) as Ll. destruct k as [r'|].
-      + destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & Np &
-                        G9).
+      + destruct F3 as (w & L & J' & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
         exists w, L, (j :: J'), μ'. do 5 (split; [assumption|]). split.
         { intros a La Na. apply G6; auto. intros Ha. apply Na. right. auto. }
         split.
@@ -599,7 +569,7 @@ Section step.
         split.
         { intros a [<-|Ha]; [left; left; auto|].
           apply G8 in Ha as [Ha|Ha]; [left; right|right]; auto. }
-        split; [discriminate|]. eapply R_one; eauto. rewrite G6; [exact E3'|lia|auto].
+        eapply R_one; eauto. rewrite G6; [exact E3'|lia|auto].
       + destruct F3 as (-> & -> & F3). split; auto. split; auto.
         eapply red_trans; [exact F3|]. eapply join_last; eauto.
   Qed.

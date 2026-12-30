@@ -6,7 +6,7 @@
     ** Main definitions
 
     - [replay]: the view of a state without unknowns.
-    - [Ro J p o]: the outcome [p] of a trace stands for the outcome [o] of the
+    - [Ro J W p o]: the outcome [p] of a trace stands for the outcome [o] of the
       interpreter.
     - [link2]: link a term into an environment and a state with unknowns, and
       then link the result.
@@ -175,11 +175,13 @@ Proof.
   - exists (None, m). destruct o; simpl in E; [contradiction|subst; auto].
 Qed.
 
-(** The outcome [p] of a trace stands for the outcome [o] of the interpreter. *)
-Definition Ro (J : nat) (p : option vl * st) (o : out rvl) : Prop :=
+(** The outcome [p] of a trace stands for the outcome [o] of the interpreter, in the
+    world [W]. *)
+Definition Ro (J : nat) (W : option (renv * rst)) (p : option vl * st) (o : out rvl) :
+  Prop :=
   match o, p with
-  | Done r μ, (Some v, m) => Rv J None v r ∧ Rm J None m μ
-  | Stop μ, (None, m) => Rm J None m μ | _, _ => False
+  | Done r μ, (Some v, m) => Rv J W v r ∧ Rm J W m μ
+  | Stop μ, (None, m) => Rm J W m μ | _, _ => False
   end.
 
 (** More fuel keeps the outcome of linking in the empty world. *)
@@ -193,7 +195,7 @@ Qed.
 (** When the interpreter gives an outcome, linking in the empty world gives an
     outcome that stands for it. *)
 Lemma outcome_fwd J σ m ρ μ k e o : Re J None σ ρ → Rm J None m μ → ev k e ρ μ = Some o →
-  ∃ J' n0 p, Ro J' p o ∧ ∀ n, n0 ≤ n → outcome (linkb n σ m (den e)) = Some p.
+  ∃ J' n0 p, Ro J' None p o ∧ ∀ n, n0 ≤ n → outcome (linkb n σ m (den e)) = Some p.
 Proof.
   intros Hσ Hm E.
   destruct (adequacy_fwd None J _ _ ρ μ k e o I Hσ Hm E) as (J' & n0 & F).
@@ -206,7 +208,7 @@ Qed.
 (** When linking in the empty world gives an outcome, the interpreter gives the
     outcome that it stands for. *)
 Lemma outcome_bwd J σ m ρ μ n e p : Re J None σ ρ → Rm J None m μ →
-  outcome (linkb n σ m (den e)) = Some p → ∃ k o J', ev k e ρ μ = Some o ∧ Ro J' p o.
+  outcome (linkb n σ m (den e)) = Some p → ∃ k o J', ev k e ρ μ = Some o ∧ Ro J' None p o.
 Proof.
   intros Hσ Hm E. set (t := linkb n σ m (den e)) in *.
   assert (∃ k o, ev k e ρ μ = Some o) as (k & o & Ev).
@@ -228,7 +230,7 @@ Proof.
 Qed.
 
 (** An outcome shows the outcome that it stands for. *)
-Lemma seen_R J p o : Ro J p o → seen p = Some (view_out o).
+Lemma seen_R J p o : Ro J None p o → seen p = Some (view_out o).
 Proof.
   destruct o as [r μ|μ], p as [[v|] m]; try contradiction; unfold seen; simpl.
   - intros [A B]. rewrite (R_replay _ _ _ B). apply (R_empty J) in A. rewrite A. auto.
@@ -276,19 +278,14 @@ Theorem link_link W J K σ1 m1 ρ1 μ1 σ m ρ μ e : wfw W → Re J W σ1 ρ1 �
 Proof.
   intros HW H1 H2 Hσ Hm. pose proof (wf_inner W HW J σ1 m1 ρ1 μ1 H1 H2) as Wi. split.
   - intros k o E.
-    destruct (adequacy_fwd _ K σ m ρ μ k e o Wi Hσ Hm E) as (K' & n0 & F).
-    specialize (F n0 (le_n _)). set (J' := Nat.max J K').
-    destruct (proj1 (transfer_tr K' J' W HW (or_intror (ev_lift J')) (Nat.le_max_r _ _)
-      (proj1 (forward K')) σ1 m1 ρ1 μ1 (Re_up _ _ _ _ _ (Nat.le_max_l _ _) H1)
-      (Rm_up _ _ _ _ _ (Nat.le_max_l _ _) H2) o) _ F) as (n1 & F1).
-    exists J', (Nat.max n0 n1). intros n Ln. unfold link2.
-    eapply wp_le; [|apply (F1 n); lia].
+    destruct (adequacy_fwd _ K σ m ρ μ k e o Wi Hσ Hm E) as (K' & F).
     assert (good (den e)) as G by (exists e; reflexivity).
     pose proof (proj1 (Re_wf K _ Wi _ _ Hσ)) as A1.
-    pose proof (proj1 (Rm_wf K _ Wi _ _ Hm)) as A2.
-    refine (chain_link_tr σ1 m1 n n _ _ (proj1 (Re_wf J W HW _ _ H1))
-      (proj1 (Rm_wf J W HW _ _ H2)) (le_n _) (tle_linkb n0 n σ m _ _ A1 A2 G)
-      (wf_linkb n0 anyl σ m _ I A1 A2 G)). lia.
+    pose proof (proj1 (Rm_wf K _ Wi _ _ Hm)) as A2. exists (Nat.max J K').
+    apply (transfer_tr K' (Nat.max J K') W HW (or_intror (ev_lift _)) (Nat.le_max_r _ _)
+      (proj1 (forward K')) σ1 m1 ρ1 μ1 (Re_up _ _ _ _ _ (Nat.le_max_l _ _) H1)
+      (Rm_up _ _ _ _ _ (Nat.le_max_l _ _) H2) o (fun n => linkb n σ m (den e)));
+      [apply chain_linkb; auto|intros n; apply wf_linkb; auto; exact I|exact F].
   - intros J' Z n H.
     eapply (backward n (below n (world J' W Z) σ1 m1) (Some (ρ1, μ1)) K σ m ρ μ e Wi);
       auto.

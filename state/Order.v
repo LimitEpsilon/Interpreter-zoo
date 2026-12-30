@@ -161,18 +161,16 @@ Section link.
   Lemma tle_branch {A} v (bs bs' : brs vl shdw A) : all2 tle bs bs' →
     tle (branch v bs) (branch v bs').
   Proof. intros H. destruct v; simpl; eauto. apply tle_sel; auto. Qed.
-  (** Linking into a trace keeps the order. *)
-  Lemma tle_link_tr : (∀ t t', tle t t' → wft Q (pw Q) t →
-    tle (link_tr en lk σ0 m0 t) (link_tr en' lk' σ0 m0 t')) ∧
-    (∀ bs bs', all2 tle bs bs' → trall_brs (wf_vl Q 0) (wf_shdw Q 0) (pw Q) bs →
-       all2 tle (map (fun b => (fst b, link_tr en lk σ0 m0 (snd b))) bs)
-         (map (fun b => (fst b, link_tr en' lk' σ0 m0 (snd b))) bs')).
+  (** Linking into a trace keeps the order, when the function for the leaves does. *)
+  Lemma tle_link_tree {A B} (PA : A → Prop) (lf lf' : A → trace B)
+    (Hf : ∀ a, PA a → tle (lf a) (lf' a)) : (∀ t t', tle t t' → wft Q PA t →
+      tle (link_tree en lk σ0 m0 lf t) (link_tree en' lk' σ0 m0 lf' t')) ∧
+    (∀ bs bs', all2 tle bs bs' → trall_brs (wf_vl Q 0) (wf_shdw Q 0) PA bs →
+       all2 tle (map (fun b => (fst b, link_tree en lk σ0 m0 lf (snd b))) bs)
+         (map (fun b => (fst b, link_tree en' lk' σ0 m0 lf' (snd b))) bs')).
   Proof.
     apply tree_mutind; simpl; auto.
-    - intros [v m] t' -> [Hv Hm']. simpl in *.
-      eapply tle_bind; [apply tle_link_all; auto|apply W; auto|]. intros v' ?.
-      cbv beta in *.
-      eapply tle_bind; [apply tle_link_all; auto|apply W; auto|]. auto.
+    - intros a t' ->. simpl. auto.
     - intros u t IH t' (t1 & -> & H) []. simpl.
       eapply tle_bind; [apply tle_link_all; auto|apply W; auto|]. intros.
       apply tle_demand; auto.
@@ -182,6 +180,15 @@ Section link.
     - intros [|b bs]; simpl; auto.
     - intros c n t bs IH1 IH2 [|b' bs']; simpl; [tauto|]. intros (E & ? & ?) [].
       rewrite E. auto.
+  Qed.
+  Lemma tle_link_tr t t' : tle t t' → wft Q (pw Q) t →
+    tle (link_tr en lk σ0 m0 t) (link_tr en' lk' σ0 m0 t').
+  Proof.
+    apply tle_link_tree. intros [v m] [Hv Hm']. simpl in *.
+    eapply tle_bind; [apply tle_link_all; auto|apply W; auto|]. intros v' ?.
+    cbv beta in *.
+    eapply tle_bind; [apply tle_link_all; auto|apply W; auto|]. intros.
+    apply tle_refl.
   Qed.
 End link.
 

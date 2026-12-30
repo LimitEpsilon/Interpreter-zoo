@@ -136,7 +136,7 @@ Section whole.
   (** The configuration after [n] steps with the labels [ls], and its threads. *)
   Fixpoint walk (ls : nat → label) (n : nat) : option (config * ghost) :=
     match n with
-    | 0 => Some (lstart P, ghost0 P)
+    | 0 => Some (lstart P, ghost0 (main P))
     | S n => let? (c, g) := walk ls n in let? c' := gstep M (ls n) c in
       Some (c', gnext (who g (ls n)) (ls n) c c' g)
     end.
@@ -178,7 +178,7 @@ Section whole.
         θ' z = None.
   Proof.
     intros (μ & cds & S & Hb) Ma Fr.
-    destruct (sim_step M vM (vars P) θ0 HM θ c g μ cds l _ S Ma Fr)
+    destruct (sim_step M vM θ0 (vars P) HM θ c g μ cds l _ S Ma Fr)
       as (c' & b0 & w & μ' & L & E & Ei & F & Fk & S').
     eexists c', _. split; [exact E|]. split.
     - eexists μ', _. split; [exact S'|]. intros b.
@@ -263,7 +263,7 @@ Section whole.
         * intros r. rewrite Nu. simpl. unfold number at 2. simpl. lia.
   Qed.
 
-  Context (Start_ok : ∀ th, th 0 = 0 → known th 0 (lstart P) (ghost0 P) θ0).
+  Context (Start_ok : ∀ th, th 0 = 0 → known th 0 (lstart P) (ghost0 (main P)) θ0).
 
   (** ** From labels to a schedule *)
 
@@ -313,7 +313,7 @@ Section whole.
       turn. *)
   Fixpoint trail (th : nat → nat) (n : nat) : config * ghost :=
     match n with
-    | 0 => (lstart P, ghost0 P)
+    | 0 => (lstart P, ghost0 (main P))
     | S n => let (c, g) := trail th n in let l := step_of g (name n) (th (S n)) in
       match gstep M l c with
       | Some c' => (c', gnext (th (S n)) l c c' g) | None => (c, g) end
@@ -420,7 +420,7 @@ Section final.
 
   (** The first turn gives a state that agrees with the start of the source program. *)
   Lemma start_known : ∃ vM, good_table (methods P) vM (vars P) (index (vars P)) ∧
-    ∀ th, th 0 = 0 → known P ω vM th 0 (lstart P) (ghost0 P) (index (vars P)).
+    ∀ th, th 0 = 0 → known P ω vM th 0 (lstart P) (ghost0 (main P)) (index (vars P)).
   Proof.
     destruct (setup P ω HP) as (vM & HM & μ & cds & w & L & S & F & Fk & ->).
     exists vM. split; [exact HM|]. intros th T0.

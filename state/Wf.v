@@ -253,20 +253,26 @@ Section link.
   Lemma wf_branch {A} (PA : A → Prop) v (bs : brs vl shdw A) : wf_vl Q 0 v →
     trall_brs (wf_vl Q 0) (wf_shdw Q 0) PA bs → wft Q PA (branch v bs).
   Proof. destruct v; simpl; auto. intros. apply wf_sel; auto. Qed.
-  (** Linking keeps a trace well formed. *)
-  Lemma wf_link_tr : (∀ t, wft Q (pw Q) t → wft Q (pw Q) (link_tr en lk σ0 m0 t)) ∧
-    (∀ bs, trall_brs (wf_vl Q 0) (wf_shdw Q 0) (pw Q) bs →
-      trall_brs (wf_vl Q 0) (wf_shdw Q 0) (pw Q)
-      (map (fun b => (fst b, link_tr en lk σ0 m0 (snd b))) bs)).
+  (** Linking keeps a trace well formed, when the function for the leaves does. *)
+  Lemma wf_link_tree {A B} (PA : A → Prop) (PB : B → Prop) (lf : A → trace B)
+    (Hf : ∀ a, PA a → wft Q PB (lf a)) :
+    (∀ t, wft Q PA t → wft Q PB (link_tree en lk σ0 m0 lf t)) ∧
+    (∀ bs, trall_brs (wf_vl Q 0) (wf_shdw Q 0) PA bs →
+      trall_brs (wf_vl Q 0) (wf_shdw Q 0) PB
+      (map (fun b => (fst b, link_tree en lk σ0 m0 lf (snd b))) bs)).
   Proof.
     apply tree_mutind; simpl; auto.
-    - intros [v m] [Hv Hm']. eapply wft_bind; [apply wf_link_all; exact Hv|]. intros v' ?.
-      eapply wft_bind; [apply wf_link_all; exact Hm'|]. intros. simpl. unfold pw. auto.
     - intros u t IH [Hu Ht]. eapply wft_bind; [apply wf_link_all; exact Hu|]. intros.
       apply wft_demand; auto.
     - intros s bs IH [Hs Hb]. eapply wft_bind; [apply wf_link_all; exact Hs|]. intros.
       apply wf_branch; auto.
     - intros c n t bs IH1 IH2 []. auto.
+  Qed.
+  Lemma wf_link_tr t : wft Q (pw Q) t → wft Q (pw Q) (link_tr en lk σ0 m0 t).
+  Proof.
+    apply wf_link_tree. intros [v m] [Hv Hm'].
+    eapply wft_bind; [apply wf_link_all; exact Hv|]. intros v' ?.
+    eapply wft_bind; [apply wf_link_all; exact Hm'|]. intros. simpl. unfold pw. auto.
   Qed.
 End link.
 

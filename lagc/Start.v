@@ -7,10 +7,11 @@
 
     - [index xs x]: the position of the name [x] in [xs]. The address of a global variable
       is its position.
-    - [ghost0 P]: the threads after the first turn.
+    - [ghost0 s]: the threads after the first turn of the statement [s].
 
     ** Main results
 
+    - [start_turn]: the first turn of a thread that runs a statement.
     - [setup]: the state after the first turn agrees with the start of the source program.
     *)
 From Stdlib Require Import Utf8 String Bool Arith List Lia Permutation.
@@ -87,14 +88,54 @@ Proof.
         unfold μ1. cbn. rewrite length_app. simpl. do 2 f_equal. lia.
 Qed.
 
-(** The threads after the first turn. *)
-Definition ghost0 (P : prog) : ghost :=
-  let n := leaves (main P) in {| gi := 0 :: rev (seq 1 (pred n)); gc := []; gn := n |}.
+(** The threads after the first turn of the statement [s]. *)
+Definition ghost0 (s : stmt) : ghost :=
+  let n := leaves s in {| gi := 0 :: rev (seq 1 (pred n)); gc := []; gn := n |}.
+(** The only thread starts the statement [s]. Then the state agrees with the start of
+    this statement. *)
+Lemma start_turn M vM X θ ρ ρf μ c s σ : okS M X s → env vM θ X (fun x => x) ρ →
+  rread "k" ρ = Some (clo (unit_, ρf)) → clean μ → agree θ σ μ → forks μ = [clo c] →
+  ∃ b L μ', fin (tr true s) ρ μ μ' (Some b) ∧ forks μ' = forks μ ++ map clo L ∧
+    sim M vM θ θ ([St σ], [s]) (ghost0 s) μ' (upd [Some c] 0 (Some b) ++ map Some L).
+Proof.
+  intros K Env Ek C0 A Fk.
+  destruct (goes_tr M vM X (fun x => x) θ ρ (unit_, ρf) μ 0 s σ K Env Ek C0 A)
+    as (w & L & J & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & G9).
+  rewrite ren_id in G9. simpl in G9. rewrite app_nil_r in G9.
+  pose proof (R_leaves _ _ _ _ _ _ _ _ G9) as W. rewrite Fk in *.
+  change (len [clo c]) with 1 in *.
+  assert (∃ b, w = Some b) as [b ->].
+  { destruct w as [b|]; [eauto|]. rewrite (G2 eq_refl) in W. simpl in W.
+    pose proof (leaves_pos s). lia. }
+  rewrite length_app, ids_len in W. change (len (self_ 0 (Some b))) with 1 in W.
+  exists b, L, μ'. split; [exact G1|]. split; [exact G4|]. split.
+  - exists (self_ 0 (Some b) ++ ids 1 L), J, []. split.
+    { eapply agree_eq; [exact A|]. intros x a Ea. apply G6; [|auto].
+      eapply agree_lt; eauto. }
+    split.
+    { cbn [snd]. rewrite <- (app_nil_r (self_ _ _ ++ _)), <- (app_nil_r J).
+      econstructor; [exact G9|constructor]. }
+    split; [exact G7|]. split.
+    { intros j x Hj Ex. apply G8 in Hj as [[]|Hj]. eapply agree_lt in Ex; [|exact A].
+      lia. }
+    split; [auto|]. split; [constructor|]. split.
+    { eapply exact_perm; [|apply (exact_step [Some c] 0 c (Some b) L [])].
+      - simpl. rewrite app_nil_r. constructor. apply Permutation_sym, ids_perm.
+      - split; [repeat constructor; simpl; tauto|]. intros [|i] c'; simpl.
+        + split; [intros [[= <-]|[]]; auto|intros [= <-]; auto].
+        + split; [intros [[=]|[]]|]. destruct i; discriminate. }
+    split.
+    { unfold ghost0. cbn [gi]. rewrite map_app, ids_fst, <- W. reflexivity. }
+    split; [reflexivity|]. intros p. reflexivity.
+  - exact G3.
+  - unfold ghost0. cbn [gn]. rewrite length_app, upd_len, length_map. simpl. lia.
+  - rewrite G4, !length_app, upd_len, !length_map. reflexivity.
+Qed.
 
 (** The first turn ends in a state that agrees with the start of the source program. *)
 Lemma setup P ω : okP P → ∃ vM, good_table (methods P) vM (vars P) (index (vars P)) ∧
-  ∃ μ cds w L, sim (methods P) vM (index (vars P)) (index (vars P)) (lstart P) (ghost0 P)
-      μ cds ∧
+  ∃ μ cds w L, sim (methods P) vM (index (vars P)) (index (vars P)) (lstart P)
+      (ghost0 (main P)) μ cds ∧
     fin (trp P) (up rnil) (fst (rinit (trp P) ω)) μ w ∧
     forks μ = [clo (trp P, rnil)] ++ map clo L ∧
       cds = upd [Some (trp P, rnil)] 0 w ++ map Some L.
@@ -131,44 +172,13 @@ Proof.
       apply nth_error_Some. rewrite (index_nth _ _ _ Ea). discriminate.
     - intros x a Ea. rewrite index_zero, Ea. eauto.
     - intros x y a Hx Hy. apply index_nth in Hx, Hy. congruence. }
-  destruct (goes_tr (methods P) vM (vars P) (fun x => x) (index (vars P)) ρ3 (unit_, ρ2)
-    μ1 0
-    (main P) _ Km Env eq_refl D1 A)
-      as (w & L & J & μ' & G1 & G2 & G3 & G4 & G5 & G6 & G7 & G8 & _ & G9).
-  rewrite ren_id in G9. simpl in G9. rewrite app_nil_r in G9.
   assert (forks μ1 = [clo (trp P, rnil)]) as Fk by (rewrite E2; reflexivity).
-  exists μ', (upd [Some (trp P, rnil)] 0 w ++ map Some L), w, L.
-  pose proof (R_leaves _ _ _ _ _ _ _ _ G9) as W. rewrite Fk in *. 
-  change (len [clo (trp P, rnil)]) with 1 in *.
-  assert (∃ b, w = Some b) as [b ->].
-  { destruct w as [b|]; [eauto|]. rewrite (G2 eq_refl) in W. simpl in W.
-    pose proof (leaves_pos (main P)). lia. }
-  rewrite length_app, ids_len in W. change (len (self_ 0 (Some b))) with 1 in W.
-  split; [|split; [|split; [exact G4|reflexivity]]].
-  - split.
-    + exists (self_ 0 (Some b) ++ ids 1 L), J, []. split.
-      { eapply agree_eq; [exact A|]. intros x a Ea. apply G6; [|auto].
-        eapply agree_lt; eauto. }
-      split.
-      { cbn [lstart snd]. rewrite <- (app_nil_r (self_ _ _ ++ _)), <- (app_nil_r J).
-        econstructor; [exact G9|constructor]. }
-      split; [exact G7|]. split.
-      { intros j x Hj Ex. apply G8 in Hj as [[]|Hj]. eapply agree_lt in Ex; [|exact A].
-      lia. }
-      split; [auto|]. split; [constructor|]. split.
-      { eapply exact_perm;
-        [|apply (exact_step [Some (trp P, rnil)] 0 (trp P, rnil) (Some b) L [])].
-        - simpl. rewrite app_nil_r. constructor. apply Permutation_sym, ids_perm.
-        - split; [repeat constructor; simpl; tauto|]. intros [|i] c; simpl.
-          + split; [intros [[= <-]|[]]; auto|intros [= <-]; auto].
-          + split; [intros [[=]|[]]|]. destruct i; discriminate. }
-      split.
-      { unfold ghost0. cbn [gi]. rewrite map_app, ids_fst, <- W. reflexivity. }
-      split; [reflexivity|]. intros p. reflexivity.
-    + exact G3.
-    + unfold ghost0. cbn [gn]. rewrite length_app, upd_len, length_map. simpl. lia.
-    + rewrite G4, !length_app, upd_len, !length_map. reflexivity.
-  - eapply red_fin; [exact F1|]. unfold e.
-    eapply red_fin; [apply red_let, V|]. eapply red_fin; [apply red_let, val_fn|].
-    exact G1.
+  destruct (start_turn (methods P) vM (vars P) _ ρ3 ρ2 μ1 (trp P, rnil) (main P) _ Km Env
+    eq_refl D1 A Fk) as (b & L & μ' & G1 & G4 & S).
+  rewrite Fk in G4. exists μ', (upd [Some (trp P, rnil)] 0 (Some b) ++ map Some L),
+    (Some b), L.
+  split; [exact S|]. split; [|split; [exact G4|reflexivity]].
+  eapply red_fin; [exact F1|]. unfold e.
+  eapply red_fin; [apply red_let, V|]. eapply red_fin; [apply red_let, val_fn|].
+  exact G1.
 Qed.

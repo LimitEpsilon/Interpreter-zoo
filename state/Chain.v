@@ -111,28 +111,24 @@ End chain.
 (** ** The chain of the semantics *)
 
 (** The state and the threads [c] are related to a state of the interpreter. *)
-Definition fits (c : st * list thread) : Prop := ∃ J d, Rg J c d.
+Definition fits (c : st * list thread) : Prop := ∃ J d, Rg J None c d.
 
 (** Each turn keeps this relation. *)
 Lemma step_fits n i c c' : fits c → step n i c = Some c' → fits c'.
 Proof.
-  intros (J & d & H) E. destruct (step_bwd J n i c d c' H E) as (J' & _ & d' & H' & _).
-  exists J', d'. exact H'.
+  intros (J & d & H) E.
+  destruct (exec_bwd n [i] J c d c' H) as (J' & _ & d' & H' & _); [|exists J', d'; auto].
+  cbn [exec]. rewrite E. reflexivity.
 Qed.
 
 (** More fuel keeps the result of a turn. *)
 Lemma step_up n n' i c c' : fits c → n ≤ n' → step n i c = Some c' →
   step n' i c = Some c'.
 Proof.
-  destruct c as [m p]. intros (J & [μ q] & H) L. unfold step.
-  pose proof (R_pick J m p μ q i H) as X.
-  destruct (match nth i p start with start => _ | _ => _ end) as [[f s]|];
-    [|discriminate].
-  destruct (match nth i q mstart with mstart => _ | _ => _ end) as [[f' s']|];
-    [|contradiction].
-  destruct X as [Hf Hs]. pose proof (R_script J s s' Hs m μ (proj1 H)) as Hm.
-  destruct (outcome (ap (linkb n) f vunit (script s m))) as [o|] eqn:E; [|discriminate].
-  rewrite (call_up J f f' _ _ n n' o Hf Hm L E). auto.
+  intros (J & d & H) L E.
+  pose proof (chain_turn i c (Rg_wf J None c d I H) n n' L) as T. cbv beta in T.
+  unfold step in *. destruct (turn n i c); try discriminate. subst.
+  rewrite T. reflexivity.
 Qed.
 
 (** More fuel keeps the result of a run. *)

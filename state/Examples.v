@@ -11,10 +11,11 @@
     - [run_ev]: the result of a closed term in the interpreter.
     - [link_result]: run a term, and link its result into the denotation of a
       second term.
-    - [runs]: the cells and the values of the threads after a schedule. *)
+    - [runs]: the cells and the values of the threads after a schedule.
+    - [linked]: the same after the linking of a function into the run of a group. *)
 From Stdlib Require Import Utf8 String List.
 From State Require Import Syntax Domain Semantics Reference StandsFor Adequacy.
-From State Require Import Resume Exec Schedule Preempt.
+From State Require Import Resume Exec Schedule Group Preempt.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -253,6 +254,41 @@ Example dead_anchor :
   rexec 12 [0; 1] (rinit too_early (oracle [])) = None.
 Proof. vm_compute. auto. Qed.
 
+(** ** A group with an unknown function
+
+    The first thread is [g x; x := 2], and the second thread is [y := !x]. The function
+    [g] is unknown. *)
+Definition pair_ : config :=
+  let σ := nv_bd "x" (wvl_v (vl_ad 0)) (nv_bd "y" (wvl_v (vl_ad 1)) (nv_sh (Ans Init))) in
+  let f e := live (vl_clos "_" (den e) σ) [] in
+  (st_ref (st_ref (st_mt (oracle [])) (V0 "0")) (V0 "0"),
+    [f (Seq (App (Var "g") (Var "x")) (Put (Var "x") (C0 "2")));
+     f (Put (Var "y") (Get (Var "x")))]).
+Definition linked (π : list nat) (g : tm) : option (list vl * list (option vl)) :=
+  match link_run 12 (nv_bd "g" (wvl_v (vl_clos "r" (den g) nv_mt)) nv_mt)
+    (st_mt (oracle [])) (Exec.run 12 (map mv_go π) pair_) with
+  | Ret ([], c) => option_map (fun p => (vcells (fst p), snd p)) (see c) | _ => None
+  end.
+
+(** The end of the turn of the first thread is not known, so the run stops before this
+    turn. The number is the number of moves that remain. *)
+Example group_waits :
+  let residual_of π := option_map (fun r => List.length (fst r))
+    (last_leaf (Exec.run 12 (map mv_go π) pair_)) in
+  residual_of [0; 1] = Some 2 ∧ residual_of [1; 0] = Some 1.
+Proof. vm_compute. auto. Qed.
+
+(** The linking continues the run. When [g] yields, the second thread runs in the middle
+    of the call. *)
+Example group_linked :
+  linked [0; 1] (Put (Var "r") (C0 "1")) =
+    Some ([V0 "2"; V0 "2"], [Some (V0 "2"); Some (V0 "2")]) ∧
+  linked [0; 1] (Seq (Put (Var "r") (C0 "1")) Yield) =
+    Some ([V0 "1"; V0 "1"], [None; Some (V0 "1")]) ∧
+  linked [0; 1; 0] (Seq (Put (Var "r") (C0 "1")) Yield) =
+    Some ([V0 "2"; V0 "1"], [Some (V0 "2"); Some (V0 "1")]).
+Proof. vm_compute. auto. Qed.
+
 (** ** A recursive binding with an unknown function
 
     The binding is [x = f (fun _ => x)]. The function [f] is unknown, so the
@@ -349,7 +385,8 @@ Proof. vm_compute. reflexivity. Qed.
     the right side of [y] is not quiet, although each variable is quiet in [mixed]. *)
 Definition mixed : tm :=
   Let "c" (Ref (C0 "0")) (Link (Bind "x" (Seq (Put (Var "c") (Fn "_"
-    (Link (Bind "y" (Cstr "P" (tcons (Fork (Fn "_" (Var "y"))) (tcons (Var "x") tnil))) Mt)
+    (Link (Bind "y"
+        (Cstr "P" (tcons (Fork (Fn "_" (Var "y"))) (tcons (Var "x") tnil))) Mt)
       (Var "y")))) (C0 "1"))
     (Bind "z" (App (Get (Var "c")) (C0 "unit")) Mt)) (Var "z")).
 Example preempt_mixed :
